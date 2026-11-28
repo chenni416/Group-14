@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 116 個端點：**86 個已實作或部分實作**、30 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 116 個端點：**87 個已實作或部分實作**、29 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -151,7 +151,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/sprints/{sprint_id}/retro/actions/{action_id}/toggle` | `retros.toggleAction` | 501 | — | 無 |
 | POST | `/api/sprints/{sprint_id}/retro/close` | `retros.close` | 501 | — | 無 |
 
-## sprints（13／14 已實作）
+## sprints（14／14 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
@@ -164,7 +164,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | PUT | `/api/sprints/{sprint_id}/questions/{question_id}` | `sprints.answer` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | POST | `/api/sprints/{sprint_id}/end` | `sprints.end` | 已實作 | 記憶體 | Leader |
 | POST | `/api/sprints/{sprint_id}/start` | `sprints.start` | 已實作 | 記憶體 | Leader |
-| GET | `/api/sprints/{sprint_id}/burndown` | `sprints.burndown` | 501 | — | 無 |
+| GET | `/api/sprints/{sprint_id}/burndown` | `sprints.burndown` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | GET | `/api/backlog` | `sprints.backlog` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | PUT | `/api/backlog/{id}/decision` | `sprints.decideBacklog` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | DELETE | `/api/backlog/{id}` | `sprints.removeBacklog` | 已實作 | 資料庫＋記憶體（依身分） | Leader |

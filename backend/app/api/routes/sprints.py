@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 from app.ai.llm import Llm
 from app.api.deps import Db, ProjectId, ProjectStore
 from app.core.auth import CurrentMember, require_leader
-from app.core.errors import not_implemented
 from app.repo import Store
 from app.schemas.member import Member
 from app.schemas.sprint import (
@@ -37,6 +36,7 @@ from app.schemas.sprint import (
     StartSprintResult,
     UpdateSprintInput,
 )
+from app.services import burndown as burndown_service
 from app.services import planning_flow, projects, sprint_flow, sprints, task_lifecycle
 
 router = APIRouter(tags=["Sprint"])
@@ -172,8 +172,13 @@ def start(sprint_id: int, store: ProjectStore, me: CurrentMember) -> StartSprint
     summary="燃盡圖資料",
     response_model=list[BurndownPoint],
 )
-async def burndown(sprint_id: int) -> list[BurndownPoint]:
-    raise not_implemented("sprints.burndown")
+def burndown(
+    sprint_id: int, me: CurrentMember, store: Store, db: Db, project_id: ProjectId = None
+) -> list[BurndownPoint]:
+    scope = _scope(me, db, project_id)
+    if scope is None:
+        return burndown_service.for_store(store, sprint_id)
+    return burndown_service.for_database(db, scope[1], sprint_id)
 
 
 @router.get("/backlog", operation_id="sprints.backlog", summary="延續事項", response_model=list[BacklogItem])

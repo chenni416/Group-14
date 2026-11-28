@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     api_prefix: str = "/api"
+    # 當地時間與 UTC 的差（小時）：燃盡圖用它把完成時間換成當地日期（Sprint 的起訖日也是當地日期）；預設台灣 +8
+    utc_offset_hours: int = 8
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:5174", "http://localhost:5175"]
 
     # 資料庫：本機為 docker-compose 的 Postgres，雲端為 Supabase 的連線字串
