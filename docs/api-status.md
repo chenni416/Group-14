@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 116 個端點：**86 個已實作或部分實作**、30 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 116 個端點：**90 個已實作或部分實作**、26 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -44,17 +44,17 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | DELETE | `/api/docs/{id}` | `docs.remove` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | GET | `/api/docs/search` | `docs.search` | 已實作 | — | 無 |
 
-## execution（3／7 已實作）
+## execution（7／7 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
 | GET | `/api/execution-plans` | `execution.list` | 已實作 | 記憶體 | 登入 |
 | GET | `/api/tasks/{task_id}/execution-plan` | `execution.get` | 已實作 | 記憶體 | 登入 |
 | POST | `/api/tasks/{task_id}/execution-plan/suggest` | `execution.suggest` | 已實作 | 記憶體 | 登入 |
-| PUT | `/api/tasks/{task_id}/execution-plan` | `execution.save` | 501 | — | 無 |
-| POST | `/api/tasks/{task_id}/execution-plan/confirm` | `execution.confirm` | 501 | — | 無 |
-| POST | `/api/tasks/{task_id}/execution-plan/items/{item_id}/toggle` | `execution.toggleItem` | 501 | — | 無 |
-| POST | `/api/tasks/{task_id}/execution-plan/checkpoints/{checkpoint_id}/toggle` | `execution.toggleCheckpoint` | 501 | — | 無 |
+| PUT | `/api/tasks/{task_id}/execution-plan` | `execution.save` | 已實作 | 記憶體 | 登入 |
+| POST | `/api/tasks/{task_id}/execution-plan/confirm` | `execution.confirm` | 已實作 | 記憶體 | 登入 |
+| POST | `/api/tasks/{task_id}/execution-plan/items/{item_id}/toggle` | `execution.toggleItem` | 已實作 | 記憶體 | 登入 |
+| POST | `/api/tasks/{task_id}/execution-plan/checkpoints/{checkpoint_id}/toggle` | `execution.toggleCheckpoint` | 已實作 | 記憶體 | 登入 |
 
 ## github（4／4 已實作）
 
