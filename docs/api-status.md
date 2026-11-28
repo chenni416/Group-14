@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 116 個端點：**86 個已實作或部分實作**、30 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 116 個端點：**91 個已實作或部分實作**、25 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -76,16 +76,16 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/invitations/{id}/accept` | `invitations.accept` | 已實作 | 資料庫 | 登入（帳號） |
 | POST | `/api/invitations/{id}/decline` | `invitations.decline` | 已實作 | 資料庫 | 登入（帳號） |
 
-## issues（1／6 已實作）
+## issues（6／6 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
 | GET | `/api/issues` | `issues.list` | 已實作 | 資料庫 | 登入 |
-| POST | `/api/issues` | `issues.report` | 501 | — | 無 |
-| POST | `/api/issues/{id}/assign` | `issues.assign` | 501 | — | 無 |
-| POST | `/api/issues/{id}/respond` | `issues.respond` | 501 | — | 無 |
-| POST | `/api/issues/{id}/resolve` | `issues.resolve` | 501 | — | 無 |
-| POST | `/api/issues/{id}/replan` | `issues.replan` | 501 | — | 無 |
+| POST | `/api/issues` | `issues.report` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/issues/{id}/assign` | `issues.assign` | 已實作 | 資料庫 | Leader |
+| POST | `/api/issues/{id}/respond` | `issues.respond` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/issues/{id}/resolve` | `issues.resolve` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/issues/{id}/replan` | `issues.replan` | 已實作 | 資料庫 | 登入 |
 
 ## join_codes（9／9 已實作）
 
