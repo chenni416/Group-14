@@ -6,7 +6,7 @@
 
 - GitHub 登入的成員：讀寫 documents 資料表（app/services/documents.py）
 - 開發用的示範成員（X-Demo-User）：沿用記憶體版假資料（MemoryStore）
-- 搜尋還沒有 RAG，兩者都回傳固定的示意結果
+- 搜尋還沒有 RAG：示範成員回傳固定的示意結果，GitHub 登入的成員回傳空清單（不拿示意片段冒充專案文件）
 """
 
 from fastapi import APIRouter
@@ -66,5 +66,7 @@ def remove(id: str, me: CurrentMember, store: Store, db: Db, project_id: Project
 
 
 @router.get("/docs/search", operation_id="docs.search", summary="搜尋專案文件", response_model=list[SearchHit])
-async def search(q: str) -> list[SearchHit]:
+def search(q: str, me: CurrentMember) -> list[SearchHit]:
+    if projects.parse_uuid(me.id) is not None:
+        return []
     return workspace_flow.search_docs(q)

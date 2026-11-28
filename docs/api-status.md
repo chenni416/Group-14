@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 116 個端點：**86 個已實作或部分實作**、30 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 115 個端點：**86 個已實作或部分實作**、29 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -18,13 +18,12 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/tasks/{task_id}/acceptance/check` | `acceptance.check` | 已實作 | 記憶體 | 無 |
 | GET | `/api/tasks/{task_id}/acceptance/records` | `acceptance.records` | 501 | — | 無 |
 
-## auth（2／3 已實作）
+## auth（2／2 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
 | GET | `/api/me` | `auth.me` | 已實作 | 資料庫 | 登入（帳號） |
 | PATCH | `/api/me` | `auth.updateMe` | 已實作 | 資料庫 | 登入（帳號） |
-| POST | `/api/auth/switch` | `auth.switchUser` | 501 | — | 無 |
 
 ## comments（0／3 已實作）
 
@@ -42,7 +41,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/docs` | `docs.upload` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | POST | `/api/docs/links` | `docs.addLink` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | DELETE | `/api/docs/{id}` | `docs.remove` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
-| GET | `/api/docs/search` | `docs.search` | 已實作 | — | 無 |
+| GET | `/api/docs/search` | `docs.search` | 已實作 | — | 登入 |
 
 ## execution（3／7 已實作）
 
@@ -122,7 +121,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
-| GET | `/api/planning/minutes/sample` | `planning.getSampleMinutes` | 已實作 | — | 無 |
+| GET | `/api/planning/minutes/sample` | `planning.getSampleMinutes` | 已實作 | — | 登入 |
 | POST | `/api/planning/drafts` | `planning.generateDraft` | 已實作 | 記憶體 | Leader |
 | POST | `/api/planning/drafts/tasks` | `planning.generateTasks` | 已實作 | 記憶體 | 無 |
 | POST | `/api/planning/drafts/submit` | `planning.submitPlan` | 已實作 | 記憶體 | Leader |
