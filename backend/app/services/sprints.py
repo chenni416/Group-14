@@ -227,6 +227,8 @@ def defaults(db: Session, project_id: uuid.UUID) -> NewSprintDefaults:
             )
         )
     }
+    if last is not None:  # 沿用上一個 Sprint 的 Capacity，不用每次重填；沒有設定的成員用成員預設值
+        capacity = {member: int((last.capacity or {}).get(member, cap)) for member, cap in capacity.items()}
     text, count = _carry_text(db, project_id, None)
     if last is None:  # 專案的第一個 Sprint：從今天開始，兩週
         start = date.today().isoformat()

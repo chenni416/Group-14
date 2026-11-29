@@ -6,7 +6,7 @@ import { useSprintDefaults, useSprintMutations } from '@/features/sprints/hooks/
 import { useDocs, useMembers, useSprintContext } from '@/hooks/queries';
 import { sum } from '@/lib/format';
 import { CARRY_HEADER, carryLoad, carrySP } from '@/lib/planning';
-import { api } from '@/services';
+import { USE_MOCK, api } from '@/services';
 import { toast } from '@/stores/toast.store';
 import type { NewSprintDefaults, Sprint, SprintDoc } from '@/types';
 import { usePlanningMutations } from '../hooks/usePlanning';
@@ -265,12 +265,14 @@ export function SprintSetup({ sprint }: { sprint: Sprint | undefined }) {
                     <Upload className="h-3 w-3" strokeWidth={1.75} />
                     上傳
                   </Button>
-                  <Button
-                    size="xs"
-                    onClick={async () => patch({ minutes: withCarry(await api.planning.getSampleMinutes(), form.minutes) })}
-                  >
-                    範例
-                  </Button>
+                  {(USE_MOCK || import.meta.env.DEV) && (
+                    <Button
+                      size="xs"
+                      onClick={async () => patch({ minutes: withCarry(await api.planning.getSampleMinutes(), form.minutes) })}
+                    >
+                      範例
+                    </Button>
+                  )}
                   <input
                     ref={notesRef}
                     type="file"

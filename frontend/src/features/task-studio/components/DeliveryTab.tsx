@@ -1,5 +1,5 @@
 import { ExternalLink, GitPullRequest, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Textarea } from '@/components/ui';
 import { useAcceptanceCheck, useAcceptanceRecords, useExecutionPlans, useIssues } from '@/hooks/useCollab';
 import { useTaskActions } from '@/hooks/useTaskActions';
@@ -8,6 +8,7 @@ import { REVIEW_POLICIES } from '@/lib/constants';
 import { checklistProgress } from '@/lib/execution';
 import { mention, relativeTime } from '@/lib/format';
 import { canReview } from '@/lib/permissions';
+import { USE_MOCK } from '@/services';
 import { useUiStore } from '@/stores/ui.store';
 import type { AcceptanceCheck, AcVerdict, Member, SubmitDeliveryInput, Task } from '@/types';
 
@@ -46,8 +47,12 @@ function DeliveryForm({ task }: { task: Task }) {
     <Card className="space-y-4 p-5">
       <CardHeader title="提交交付並送審" description={`送出後將套用審查策略：${REVIEW_POLICIES[task.policy.mode].label}`} className="mb-0" />
       <Field label="PR 連結" htmlFor="dl-pr">
-        <Input id="dl-pr" value={form.prUrl} onChange={(e) => setForm({ ...form, prUrl: e.target.value })} placeholder="https://github.com/atlab/taskline/pull/123" />
-        <p className="mt-1 text-xs text-gray-500">原型中只記錄文字，不會連到 GitHub；PR 內容與測試結果由 mock 資料產生。</p>
+        <Input id="dl-pr" value={form.prUrl} onChange={(e) => setForm({ ...form, prUrl: e.target.value })} placeholder="https://github.com/owner/repo/pull/123" />
+        <p className="mt-1 text-xs text-gray-500">
+          {USE_MOCK
+            ? '原型中只記錄文字，不會連到 GitHub；PR 內容與測試結果由 mock 資料產生。'
+            : '已連結 GitHub 時，PR 狀態與測試結果由 GitHub 整合同步；否則只記錄連結。'}
+        </p>
       </Field>
       <div>
         <div className="mb-1.5 text-xs font-medium text-gray-500">交付物（逐項對應任務的 Deliverables）</div>
@@ -120,7 +125,7 @@ function DeliverySummary({ task }: { task: Task }) {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <ExternalLink className="h-4 w-4 text-gray-400" strokeWidth={1.75} />
         <span className="break-all font-mono text-xs text-gray-700">{d.prUrl}</span>
-        <Badge>mock</Badge>
+        {USE_MOCK && <Badge>mock</Badge>}
       </div>
       <div>
         <div className="mb-1 text-xs font-medium text-gray-500">交付物</div>
@@ -152,7 +157,17 @@ function VerdictBadge({ v }: { v: AcVerdict }) {
 function AcceptanceCheckCard({ task, check, editable }: { task: Task; check: AcceptanceCheck; editable: boolean }) {
   const drafts = useUiStore((s) => s.reviewDrafts[task.id]);
   const setDraft = useUiStore((s) => s.setReviewDraft);
-  const items = check.items.map((_, i) => drafts?.[i] ?? { reviewer: null, note: '' });
+  // 每條都帶上 Reviewer 目前看到的 AI 判斷與證據，核准或要求修改時一起送出，驗收紀錄才有 AI 當時的判斷
+  const items = check.items.map((c, i) => ({
+    reviewer: drafts?.[i]?.reviewer ?? null,
+    note: drafts?.[i]?.note ?? '',
+    ai: c.ai,
+    evidence: c.evidence,
+  }));
+  const stale = check.items.some((c, i) => drafts?.[i]?.ai !== c.ai || drafts?.[i]?.evidence !== c.evidence);
+  useEffect(() => {
+    if (editable && stale) setDraft(task.id, items);
+  }); // 只在 AI 檢查結果與草稿不一致時寫入一次（寫入後 stale 為 false，不會重複觸發）
   const patch = (i: number, p: Partial<{ reviewer: AcVerdict | null; note: string }>) =>
     setDraft(task.id, items.map((it, k) => (k === i ? { ...it, ...p } : it)));
   const test = TEST_STATUS[check.tests];
@@ -249,7 +264,7 @@ function AcceptanceCheckCard({ task, check, editable }: { task: Task; check: Acc
         </table>
       </div>
 
-      <Lines label="變更檔案（mock）" items={check.changedFiles} />
+      <Lines label={USE_MOCK ? '變更檔案（mock）' : '變更檔案'} items={check.changedFiles} />
       <Lines label="未完成項目" items={check.unfinished} />
       <Lines label="需要確認的問題" items={check.questions} />
       {editable && <Callout>在上方調整判斷後，用下方「核准」或「要求修改」送出，系統會把逐條判斷與證據存成驗收紀錄。</Callout>}
