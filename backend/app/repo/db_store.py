@@ -189,6 +189,9 @@ def _apply_task(row: TaskRow, t: Task) -> None:
     row.story = t.story
     row.origin = t.origin
     row.edited = t.edited
+    if t.state == "DONE" and row.state != "DONE":  # 變成完成的這一刻：記錄完成時間（燃盡圖用）
+        row.completed_at = datetime.now(UTC)
+        row.completion_source = "review"
     row.state = t.state
     row.assignee_member_id = _uuid(t.assignee_id)
     row.suggested_assignee_member_id = _uuid(t.suggested_assignee_id)
