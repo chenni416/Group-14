@@ -46,7 +46,7 @@ src/
 
 ## 串接後端
 
-後端（`../backend`）已依 `services/contracts.ts` 定義所有端點，路徑與 `services/http/index.ts` 一致，目前回傳 `501`，由各負責人逐步實作。
+後端（`../backend`）已依 `services/contracts.ts` 定義所有端點，路徑與 `services/http/index.ts` 一致，且都已實作（見 `../docs/api-status.md`）；檔案上傳到 Storage 與 GitHub PR 同步尚未完成。
 
 1. 啟動後端（見 `../backend/README.md`），API 文件在 http://localhost:8000/docs
 2. 在 `.env.local` 設定 `VITE_USE_MOCK=false`

@@ -47,7 +47,7 @@
 ```
 
 打開 http://localhost:5173 ，應該會被導向登入頁；登入後右上角顯示 GitHub 名稱與頭像。
-尚未實作的 API 會顯示「尚未實作」，屬於正常狀況；各端點的狀態見 [api-status.md](api-status.md)。
+各端點使用的資料來源與驗證方式見 [api-status.md](api-status.md)。
 
 ## 正式環境（`APP_ENV`）
 
