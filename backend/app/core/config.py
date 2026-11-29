@@ -37,11 +37,14 @@ class Settings(BaseSettings):
 
     # LLM：Anthropic（Claude）API（AI 功能使用這個；app/ai/llm.py）
     anthropic_api_key: str = ""
-    # claude-opus-5-5 能力最強；要降低費用可改 claude-sonnet-5-5（輸入與輸出的單價都約為一半）
-    anthropic_model: str = "claude-opus-5-5"
+    # 預設 claude-sonnet-5-5：速度與品質平衡，完整流程測試與提示詞評測都是用它。
+    # claude-opus-5-5 能力最強但較慢、較貴（單價約兩倍），拆解較多任務時可能逼近前端 120 秒的逾時
+    anthropic_model: str = "claude-sonnet-5-5"
     anthropic_timeout_seconds: float = 120.0
-    # 思考深度 low | medium | high | xhigh | max：越高越仔細但越慢、越貴。claude-opus-5-5 思考一直開著，沒有關閉的選項；
-    # 這個模型不接受 temperature、top_p、top_k，所以沒有這類設定
+    # 思考深度 low | medium | high | xhigh | max：越高越仔細但越慢、越貴。
+    # claude-sonnet-5-5、claude-opus-5-5 的思考一直開著，沒有關閉的選項；
+    # Sonnet 預設 high、Opus 預設 medium，所以這裡明確送出。
+    # 這兩個模型都不接受 temperature、top_p、top_k，所以沒有這類設定
     anthropic_effort: str = "medium"
     # 單次回覆的 token 上限（含思考）：太小會讓結構化輸出被截斷
     anthropic_max_tokens: int = 16000

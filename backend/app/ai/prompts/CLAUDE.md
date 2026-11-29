@@ -37,12 +37,12 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 項目 | 規定 |
 |---|---|
 | API | Anthropic Messages API，經 `app/ai/llm.py` 的 `LlmClient`；服務層只依賴 `LlmClient` 介面，測試用 `FakeLlm` 取代 |
-| 模型 | 環境變數 `ANTHROPIC_MODEL`（預設 `claude-opus-5-5`，要降低費用可改 `claude-sonnet-5-5`）；金鑰 `ANTHROPIC_API_KEY` **只放後端 `.env`**，不可 commit、不可傳到前端 |
+| 模型 | 環境變數 `ANTHROPIC_MODEL`（預設 `claude-sonnet-5-5`，也測過 `claude-opus-5-5` 可以連線；Opus 較慢、較貴）；金鑰 `ANTHROPIC_API_KEY` **只放後端 `.env`**，不可 commit、不可傳到前端 |
 | 結構化輸出 | `generate_json(system, user, schema)` 使用 `messages.parse(output_format=<pydantic 類別>)`，回傳已驗證的物件；`story_assistant` 使用 `generate_text` 回傳純文字 |
 | System prompt | `load_prompt(name)` = `prompts/{name}.md` ＋ `prompts/_safety.md`（只讀取指定名稱的檔案，本檔、README 與 COMPARISON 不會被送進模型） |
 | User message | 由服務層用 `_render.block(tag, content)` 組成：每段資料包在 `<tag>…</tag>`，空內容顯示「（無）」 |
 | 逾時與重試 | `ANTHROPIC_TIMEOUT_SECONDS`（預設 120 秒），SDK `max_retries=2`；錯誤轉成 `AI_RATE_LIMITED`(429)／`AI_TIMEOUT`(504)／`AI_UNAVAILABLE`(502)／`AI_REFUSED`(422)／`AI_BAD_OUTPUT`(502) |
-| 思考深度與取樣 | `ANTHROPIC_EFFORT`（預設 `medium`；`low`～`max`，越高越仔細也越慢越貴）。`claude-opus-5-5` **不接受 temperature、top_p、top_k**（傳了會 400），所以 v0.2 加入的 `OPENAI_TEMPERATURE` 兩個設定已移除，輸出穩定度靠提示詞與結構化輸出；思考一直開著，不能關閉 |
+| 思考深度與取樣 | `ANTHROPIC_EFFORT`（預設 `medium`；`low`～`max`，越高越仔細也越慢越貴）。`claude-sonnet-5-5`、`claude-opus-5-5` **不接受 temperature、top_p、top_k**（傳了會 400），所以 v0.2 加入的 `OPENAI_TEMPERATURE` 兩個設定已移除，輸出穩定度靠提示詞與結構化輸出；思考一直開著，不能關閉 |
 
 ### 2.1 模型只負責內容，識別碼由程式產生
 

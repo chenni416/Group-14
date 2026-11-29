@@ -3,7 +3,7 @@
 - 正式環境：`AnthropicLlm`（Claude；結構化輸出用 `output_config.format` 的 JSON schema，回傳已驗證的 pydantic 物件）
 - 測試：用 FastAPI 的 dependency_overrides 換成假的 LlmClient，不需要 API 金鑰
 
-Claude 的注意事項（預設模型 claude-opus-5-5）：
+Claude 的注意事項（預設模型 claude-sonnet-5-5；claude-opus-5-5 的規則相同）：
 - 不傳 temperature、top_p、top_k：這個模型不接受非預設值（會 400），輸出的穩定度靠提示詞與結構化輸出
 - 不傳 thinking：思考預設開啟，用 `output_config.effort` 控制深度（見 `ANTHROPIC_EFFORT`）
 - 不用 assistant prefill（會 400），格式一律靠結構化輸出約束
