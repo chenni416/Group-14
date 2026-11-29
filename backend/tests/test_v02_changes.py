@@ -1,12 +1,10 @@
 """[v0.2 修改] 的測試：既有負載、釐清回答傳遞、Story 助理收到 Story、Task 點數上限 8、temperature"""
 
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
 from app.ai import schemas as s
-from app.ai.llm import OpenAILlm, get_llm
+from app.ai.llm import get_llm
 from app.main import app
 from app.repo.seed import build_seed
 from app.schemas.member import Member
@@ -220,31 +218,30 @@ def test_task_points_snap_to_options(raw: int, expected: int) -> None:
     assert task_planning._snap_points(raw) == expected
 
 
-# ---------- 5. temperature ----------
+# ---------- 5. Claude 的請求與錯誤 ----------
+# 請求參數（沒有 temperature、帶 effort 與 JSON schema）、拒絕與截斷的處理，用真實 SDK 加假的 HTTP 伺服器驗證，
+# 見 tests/test_anthropic_wire.py
 
 
-def _fake_openai(captured: dict):
-    def parse(**kwargs):
-        captured["parse"] = kwargs
-        msg = SimpleNamespace(refusal=None, parsed=s.LlmDeferral(task_ids=[], reason="r"))
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg)], usage=None)
+def test_anthropic_errors_map_to_api_errors() -> None:
+    import anthropic
+    import httpx2
 
-    def create(**kwargs):
-        captured["create"] = kwargs
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))], usage=None)
+    from app.ai.llm import _to_api_error
 
-    return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse, create=create)))
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
+    def status(code: int, error: type[anthropic.APIStatusError]) -> anthropic.APIError:
+        return error("x", response=httpx2.Response(code, request=request), body=None)
 
-def test_openai_llm_sends_temperature() -> None:
-    captured: dict = {}
-    llm = OpenAILlm(_fake_openai(captured), "gpt-4.1", temperature=0.2, text_temperature=0.5)
-    llm.generate_json(system="s", user="u", schema=s.LlmDeferral)
-    llm.generate_text(system="s", user="u")
-    assert captured["parse"]["temperature"] == 0.2 and captured["create"]["temperature"] == 0.5
-
-
-def test_openai_llm_omits_temperature_when_unset() -> None:
-    captured: dict = {}
-    OpenAILlm(_fake_openai(captured), "o-model").generate_json(system="s", user="u", schema=s.LlmDeferral)
-    assert "temperature" not in captured["parse"]
+    cases = [
+        (status(429, anthropic.RateLimitError), 429, "AI_RATE_LIMITED"),
+        (status(401, anthropic.AuthenticationError), 503, "AI_NOT_CONFIGURED"),
+        (status(403, anthropic.PermissionDeniedError), 503, "AI_NOT_CONFIGURED"),
+        (anthropic.APITimeoutError(request=request), 504, "AI_TIMEOUT"),
+        (anthropic.APIConnectionError(request=request), 502, "AI_UNAVAILABLE"),
+        (status(500, anthropic.InternalServerError), 502, "AI_UNAVAILABLE"),
+    ]
+    for exc, http_status, code in cases:
+        err = _to_api_error(exc)
+        assert (err.status, err.code) == (http_status, code), type(exc).__name__

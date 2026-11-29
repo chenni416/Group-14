@@ -2,7 +2,6 @@
 
 from functools import lru_cache
 
-from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,20 +35,16 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     storage_bucket: str = "documents"
 
-    # LLM：OpenAI API（AI 功能目前使用這個；app/ai/llm.py）
-    openai_api_key: str = ""
-    openai_model: str = "gpt-4.1"
-    openai_timeout_seconds: float = 60.0
-    # [v0.2 修改] 取樣溫度：越低輸出越穩定。結構化輸出（切 Story、拆 Task、指派等）用低溫，純文字對話稍高。
-    # 換成不支援 temperature 的模型（例如推理模型）時，在 .env 設為空字串即不傳送此參數。
-    openai_temperature: float | None = 0.2
-    openai_text_temperature: float | None = 0.5
-
-    @field_validator("openai_temperature", "openai_text_temperature", mode="before")
-    @classmethod
-    def _blank_is_none(cls, v: object) -> object:
-        """[v0.2 修改] .env 中留空代表「不傳 temperature」"""
-        return None if isinstance(v, str) and not v.strip() else v
+    # LLM：Anthropic（Claude）API（AI 功能使用這個；app/ai/llm.py）
+    anthropic_api_key: str = ""
+    # claude-opus-5-5 能力最強；要降低費用可改 claude-sonnet-5-5（輸入與輸出的單價都約為一半）
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_timeout_seconds: float = 120.0
+    # 思考深度 low | medium | high | xhigh | max：越高越仔細但越慢、越貴。claude-opus-5-5 思考一直開著，沒有關閉的選項；
+    # 這個模型不接受 temperature、top_p、top_k，所以沒有這類設定
+    anthropic_effort: str = "medium"
+    # 單次回覆的 token 上限（含思考）：太小會讓結構化輸出被截斷
+    anthropic_max_tokens: int = 16000
 
     # 假資料：是否預先建好規劃中的 Sprint 3。設 false 就從畫面的「建立 Sprint」開始規劃（重新啟動後端才生效）
     seed_planning_sprint: bool = True

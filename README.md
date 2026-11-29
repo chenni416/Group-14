@@ -177,7 +177,7 @@ uv run uvicorn app.main:app --reload
 | 後端 | Python 3.12、FastAPI、SQLAlchemy 2、Alembic、uv |
 | 資料庫 | PostgreSQL（雲端使用 Supabase） |
 | 登入 | Supabase Auth（GitHub 登入） |
-| AI | OpenAI API（`gpt-4.1`，結構化輸出） |
+| AI | Anthropic Claude API（`claude-opus-5-5`，結構化輸出） |
 | 版本與審查 | GitHub Pull Request（見 [DECISIONS.md](DECISIONS.md)） |
 
 完整的架構與原因見 [docs/architecture.md](docs/architecture.md)。

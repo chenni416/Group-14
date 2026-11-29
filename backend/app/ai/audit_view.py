@@ -88,9 +88,15 @@ def _pre(value: Any) -> str:
 
 def _call(call: dict[str, Any]) -> str:
     err = call.get("error")
+    # 先前用 OpenAI 時的舊紀錄記的是 temperature，現在是 effort（思考深度）
+    tuning = (
+        f"effort <b>{escape(str(call['effort']))}</b>"
+        if "effort" in call
+        else f"temperature <b>{escape(str(call.get('temperature')))}</b>"
+    )
     meta = (
         f"<div class='stats'><span>模型 <b>{escape(str(call.get('model')))}</b></span>"
-        f"<span>temperature <b>{escape(str(call.get('temperature')))}</b></span>"
+        f"<span>{tuning}</span>"
         f"<span>輸出格式 <b>{escape(str(call.get('schema') or '純文字'))}</b></span>"
         f"<span>token <b>{call.get('prompt_tokens') or '—'}</b> 進 / <b>{call.get('completion_tokens') or '—'}</b> 出"
         f"（共 <b>{call.get('total_tokens') or '—'}</b>）</span>"

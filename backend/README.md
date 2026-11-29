@@ -58,11 +58,11 @@ backend/
 │   ├── schemas/             API 輸入輸出格式，對應 frontend/src/types
 │   ├── services/            商業邏輯。*_flow.py 讀寫記憶體（MemoryStore）；其餘多讀寫資料庫；*_ai.py／task_planning.py 是 AI 引擎
 │   ├── repo/                記憶體版資料層（MemoryStore）與種子資料；Sprint、任務、規劃目前還在這裡
-│   ├── ai/                  OpenAI 封裝（llm.py）、AI 稽核（audit.py）、prompts/、輸出格式（schemas.py）
+│   ├── ai/                  Anthropic（Claude）封裝（llm.py）、AI 稽核（audit.py）、prompts/、輸出格式（schemas.py）
 │   └── integrations/github/ GitHub App（API 呼叫、安裝流程 state 簽章）
 ├── scripts/route_status.py  產生 docs/api-status.md
 ├── alembic/                 資料表遷移
-├── tests/                   pytest（tests/db 需要本機 Postgres；tests/prompt_eval 需要 OpenAI 金鑰）
+├── tests/                   pytest（tests/db 需要本機 Postgres；tests/prompt_eval 需要 Anthropic 金鑰）
 ├── pyproject.toml           套件與 ruff、pytest 設定
 ├── uv.lock                  鎖定的套件版本
 ├── Dockerfile               部署用映像檔

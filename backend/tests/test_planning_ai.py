@@ -1,4 +1,4 @@
-"""AI 規劃功能：用假的 LLM 驗證串接邏輯，不呼叫 OpenAI"""
+"""AI 規劃功能：用假的 LLM 驗證串接邏輯，不呼叫模型"""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -138,7 +138,7 @@ def test_generate_draft_empty_result_is_error(client) -> None:
 def test_missing_api_key_returns_503(client, monkeypatch) -> None:
     from app.core import config
 
-    monkeypatch.setenv("OPENAI_API_KEY", "")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "")
     config.get_settings.cache_clear()
     get_llm.cache_clear()
     try:

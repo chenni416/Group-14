@@ -15,7 +15,7 @@
 ┌ system（系統提示詞）= 你寫的 <功能>.md + 共用的 _safety.md（自動附加）
 └ user（使用者訊息）  = 程式把資料組成的「標籤區塊」（見第 3 節）
             ↓
-        OpenAI 模型（gpt-4.1）
+        Claude 模型（claude-opus-5-5）
             ↓
    依 app/ai/schemas.py 的欄位輸出 JSON（文字類功能直接輸出文字）
             ↓
