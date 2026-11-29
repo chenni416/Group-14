@@ -7,7 +7,7 @@
    │  HTTPS，路徑與資料格式依 frontend/src/services/contracts.ts
 後端 FastAPI（backend/）
    ├─ PostgreSQL ──────── 業務資料（本機 docker-compose；雲端 Supabase）
-   ├─ 記憶體資料層 ─────── Sprint、任務、規劃（MemoryStore，遷移到資料庫前的過渡）
+   ├─ 請求範圍的資料層 ─── 任務、規劃、派工、審查（MemoryStore：請求開始從資料庫載入、成功後寫回；示範成員用全域記憶體）
    ├─ Supabase Auth ───── GitHub 登入，後端只驗證 JWT
    ├─ Anthropic API ───── LLM（Claude，claude-opus-5-5，結構化輸出）
    └─ GitHub App ──────── 安裝與 repo 連結（PR 同步與 webhook 尚未實作）
@@ -52,6 +52,7 @@
 | RAG／脈絡組裝 | 目前文件全文直接帶入 prompt（`DocSnippet`，見 `app/ai/context.py`）；要加入檢索時，只需要換掉取得片段的方式 | 資料庫映像檔已內建 pgvector |
 | GitHub PR／commit 同步、webhook | 資料表已建（`github_pull_requests`、`github_commits`、`github_webhook_events`），規格見 [github.md](github.md)；PR 合併到預設 branch 時任務自動完成 | 階段 4，尚未開始 |
 | 即時通知 | 目前前端每 60 秒輪詢 | |
+| 最新動態（Dashboard） | 後端還沒有動態紀錄，真實模式的畫面顯示「動態紀錄尚未提供」；需要先定義動態的來源（任務完成、審查、PR…） | |
 
 ## 開發順序建議
 

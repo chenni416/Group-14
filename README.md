@@ -81,7 +81,7 @@ Supabase 與 GitHub 登入的團隊設定（整個團隊只需做一次，已完
 - 腳本會直接指定模式，不需要手動修改 `frontend/.env.local` 的 `VITE_USE_MOCK`
 - 8000 port 被占用時：`BACKEND_PORT=8001 ./dev.sh full`
 - `full` 模式會先檢查 Supabase 設定，缺少時會提示重新執行 `./setup.sh`
-- 後端尚未實作的功能會顯示「尚未實作」，屬於正常狀況
+- 後端的 API 端點都已實作（見 [docs/api-status.md](docs/api-status.md)）；檔案上傳到 Storage 與 GitHub PR 同步尚未完成，見 [docs/architecture.md](docs/architecture.md) 的「尚未實作的設計」
 
 ### `doctor.sh`：環境檢查
 

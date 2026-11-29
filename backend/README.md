@@ -2,7 +2,7 @@
 
 Python 3.12 + FastAPI + SQLAlchemy 2 + Alembic，套件以 [uv](https://docs.astral.sh/uv/) 管理。
 
-前端 `frontend/src/services/contracts.ts` 的每個方法都有對應的路由。**哪些已實作、資料來源是資料庫還是記憶體、是否需要登入，見 [docs/api-status.md](../docs/api-status.md)**；尚未實作的端點呼叫時回傳 `501 NOT_IMPLEMENTED`。出問題時從哪裡開始查，見 [docs/where-to-look.md](../docs/where-to-look.md)。
+前端 `frontend/src/services/contracts.ts` 的每個方法都有對應的路由。**哪些已實作、資料來源是資料庫還是記憶體、是否需要登入，見 [docs/api-status.md](../docs/api-status.md)**；目前所有端點都已實作，新增端點在實作前回傳 `501 NOT_IMPLEMENTED`。出問題時從哪裡開始查，見 [docs/where-to-look.md](../docs/where-to-look.md)。
 
 ## 本機開發
 
@@ -56,8 +56,8 @@ backend/
 │   ├── db/session.py        資料庫連線與 session
 │   ├── models/              資料表定義（SQLAlchemy，28 張表）
 │   ├── schemas/             API 輸入輸出格式，對應 frontend/src/types
-│   ├── services/            商業邏輯。*_flow.py 讀寫記憶體（MemoryStore）；其餘多讀寫資料庫；*_ai.py／task_planning.py 是 AI 引擎
-│   ├── repo/                記憶體版資料層（MemoryStore）與種子資料；Sprint、任務、規劃目前還在這裡
+│   ├── services/            商業邏輯。*_flow.py、task_lifecycle.py、task_negotiation.py 操作 MemoryStore（請求範圍的專案資料）；projects、retros、issues、proposals、task_comments、burndown 等直接讀寫資料庫；*_ai.py／task_planning.py 是 AI 引擎
+│   ├── repo/                MemoryStore：GitHub 登入的成員每個請求由 db_store.py 從資料庫載入、成功後寫回；示範成員（X-Demo-User）用全域的 MemoryStore 與種子資料（seed.py）
 │   ├── ai/                  Anthropic（Claude）封裝（llm.py）、AI 稽核（audit.py）、prompts/、輸出格式（schemas.py）
 │   └── integrations/github/ GitHub App（API 呼叫、安裝流程 state 簽章）
 ├── scripts/route_status.py  產生 docs/api-status.md

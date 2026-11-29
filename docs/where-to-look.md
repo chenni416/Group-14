@@ -15,10 +15,10 @@
 後端 backend/app/main.py  middleware 由外到內：RequestId → AI 稽核 → CORS
   └─ api/routes/<服務>.py        解析請求、檢查登入與 Leader（core/auth.py）
       └─ services/*              商業邏輯
-          ├─ 資料庫版（projects、members、invitations、join_codes、notifications、documents、github_link）
+          ├─ 資料庫版（projects、members、invitations、join_codes、notifications、documents、github_link、sprints）
           │     └─ models/ → db/session.py → Supabase（Postgres）
-          ├─ 資料庫版（sprints：Sprint、延續事項）
-          ├─ 任務、規劃、派工、Prompt（*_flow.py，操作 MemoryStore）
+          ├─ 資料庫版（retros、issues、proposals、task_comments、burndown：直接讀寫資料表，不經 MemoryStore）
+          ├─ 任務、規劃、派工、審查、執行計畫、Prompt（*_flow.py、task_lifecycle、task_negotiation，操作 MemoryStore）
           │     ├─ GitHub 登入的成員：api/deps.py 的 ProjectStore ── repo/db_store.py
           │     │     請求開始從資料庫載入「目前專案」成 MemoryStore → 流程照舊修改 → 成功結束才把有變動的資料寫回
           │     └─ 示範成員（X-Demo-User）：repo/memory.py（全域、不分專案、重啟重置）＋ repo/seed.py
@@ -36,7 +36,7 @@
 | 403 `FORBIDDEN` | `core/auth.py` 的 `require_leader`：角色取自目前專案的 `project_members`。GitHub 連結的 Leader 檢查在 `services/github_link.py` |
 | 404 `NO_PROJECT` | 你還沒有任何專案（`services/projects.py` 的 `current_membership`） |
 | 403 `PROJECT_ACCESS_DENIED`、400 `INVALID_PROJECT_ID` | 前端送的 `X-Project-Id` 指向已刪除的專案、你已不是成員，或格式不是 uuid。**後端不會偷偷改用別的專案**。前端收到後會自動清掉目前專案、重新讀取並提示（`frontend/src/lib/projectRecovery.ts`、`app/providers.tsx`）。帳號層級的端點（`/me`、專案清單、邀請、通知）不檢查這個標頭，見 [api-status.md](api-status.md) 的「登入（帳號）」。目前專案存在 `frontend/src/stores/project.store.ts`（只有真正的 uuid 才會送出） |
-| 501 `NOT_IMPLEMENTED` | 該端點還沒實作，見 [api-status.md](api-status.md) |
+| 501 `NOT_IMPLEMENTED` | 目前所有端點都已實作，不應該看到；新加的端點還沒實作時才會回這個（`app/core/errors.py` 的 `not_implemented`），見 [api-status.md](api-status.md) |
 | 資料重啟後不見了、不同專案看到同一份資料 | 該端點用的是記憶體資料層（`app/repo/memory.py`，只有示範成員）；GitHub 登入的成員用 `repo/db_store.py`，改了資料卻沒存下來時看它的 `save()`（欄位對應在 `_apply_task` 等） |
 | `remaining connection slots`、`prepared statement ... does not exist` | `DATABASE_URL` 要用 port 6543（`app/db/session.py`、[database.md](database.md) 第 8 節） |
 | `alembic upgrade` 失敗、`alembic heads` 出現兩行 | 遷移分岔或遷移檔不在 `main`（[database.md](database.md) 第 8 節）；遷移檔在 `backend/alembic/versions/` |
@@ -44,7 +44,9 @@
 | AI 429／502／504、`AI_NOT_CONFIGURED` | `app/ai/llm.py` 的 `_to_api_error`；`backend/.env` 的 `ANTHROPIC_API_KEY` |
 | GitHub 連結失敗（`GITHUB_NOT_CONFIGURED`、`INVALID_STATE`、`INSTALLATION_NOT_YOURS`、`REPO_ALREADY_LINKED`） | `services/github_link.py`（流程與檢查）、`integrations/github/client.py`（呼叫 GitHub）、`integrations/github/state.py`（state 簽章，30 分鐘期限）；流程見 [github.md](github.md) 第 8 節 |
 | 邀請、邀請碼、加入申請 | `services/invitations.py`、`services/join_codes.py`，路由 `api/routes/invitations.py`、`join_codes.py` |
-| 通知少了或對不上 | 邀請類通知走資料庫（`services/notifications.py`），任務類型由流程呼叫 `MemoryStore.notify`，請求結束時由 `repo/db_store.py` 寫進 notifications。前端 `components/layout/NotificationBell.tsx` 每 60 秒輪詢 |
+| 通知少了或對不上 | 邀請類通知走資料庫（`services/notifications.py`）；派工、審查等任務通知由流程呼叫 `MemoryStore.notify`，請求結束時由 `repo/db_store.py` 寫進 notifications；問題、提案、留言 @ 的通知由各自的服務直接寫入（`services/issues.py`、`proposals.py`、`task_comments.py`）。前端 `components/layout/NotificationBell.tsx` 每 60 秒輪詢 |
+| 驗收紀錄、協商退回、執行計畫 | 驗收紀錄在 `services/task_lifecycle.py` 的 `_record_acceptance`，由 `repo/db_store.py` 寫進 `acceptance_records`；協商退回後的重送、復原、重新派工在 `services/task_negotiation.py`；執行計畫的儲存、確認、勾選在 `services/execution_flow.py` |
+| 回顧、問題回報、提案、留言、燃盡圖 | 各自的服務直接讀寫資料表：`services/retros.py`、`issues.py`、`proposals.py`、`task_comments.py`、`burndown.py`（燃盡圖依 `tasks.completed_at` 計算，時區用 `UTC_OFFSET_HOURS`） |
 | CORS 錯誤 | `app/main.py` 的 CORS 設定與 `CORS_ORIGINS`（`app/core/config.py`） |
 | 前端畫面的資料「怪怪的」 | 先確認模式：`frontend/src/services/index.ts` 的 `USE_MOCK`（預設 `true`＝全部是前端模擬資料）；`dev.sh full` 才會連真實後端 |
 | 前端打的端點後端沒有 | `backend/tests/test_app.py` 會比對 `frontend/src/services/http/index.ts` 與後端路由 |
