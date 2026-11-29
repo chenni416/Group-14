@@ -49,9 +49,9 @@ def test_cors_production_only_allows_listed_origins(monkeypatch) -> None:
 
 
 def test_not_implemented_uses_error_format() -> None:
-    res = client.get("/api/retros")  # 規劃流程以外的端點仍未實作
+    res = client.get("/api/tasks/S-221/comments")  # 留言尚未實作（這個測試改用其他仍是 501 的端點即可）
     assert res.status_code == 501
-    assert res.json() == {"code": "NOT_IMPLEMENTED", "message": "retros.list 尚未實作"}
+    assert res.json() == {"code": "NOT_IMPLEMENTED", "message": "comments.list 尚未實作"}
 
 
 def test_validation_error_uses_error_format() -> None:

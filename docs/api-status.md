@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 116 個端點：**86 個已實作或部分實作**、30 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 116 個端點：**92 個已實作或部分實作**、24 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -140,16 +140,16 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/proposals/{id}/comments` | `proposals.comment` | 501 | — | 無 |
 | POST | `/api/proposals/{id}/decide` | `proposals.decide` | 501 | — | 無 |
 
-## retros（0／6 已實作）
+## retros（6／6 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
-| GET | `/api/sprints/{sprint_id}/retro` | `retros.get` | 501 | — | 無 |
-| GET | `/api/retros` | `retros.list` | 501 | — | 無 |
-| POST | `/api/sprints/{sprint_id}/retro/entries` | `retros.submitEntry` | 501 | — | 無 |
-| POST | `/api/sprints/{sprint_id}/retro/actions` | `retros.addAction` | 501 | — | 無 |
-| POST | `/api/sprints/{sprint_id}/retro/actions/{action_id}/toggle` | `retros.toggleAction` | 501 | — | 無 |
-| POST | `/api/sprints/{sprint_id}/retro/close` | `retros.close` | 501 | — | 無 |
+| GET | `/api/sprints/{sprint_id}/retro` | `retros.get` | 已實作 | 資料庫 | 登入 |
+| GET | `/api/retros` | `retros.list` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/sprints/{sprint_id}/retro/entries` | `retros.submitEntry` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/sprints/{sprint_id}/retro/actions` | `retros.addAction` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/sprints/{sprint_id}/retro/actions/{action_id}/toggle` | `retros.toggleAction` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/sprints/{sprint_id}/retro/close` | `retros.close` | 已實作 | 資料庫 | Leader |
 
 ## sprints（13／14 已實作）
 
