@@ -8,6 +8,7 @@ ref_id 指向邀請（project_invitations）或申請（project_join_requests）
 """
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
@@ -46,6 +47,32 @@ def add(
             type="invite" if invite else "info",
             ref_id=ref_id,
             text=text,
+        )
+    )
+
+
+def add_for_task(
+    db: Session,
+    recipient_id: uuid.UUID,
+    sender_id: uuid.UUID,
+    type_: str,
+    task_id: uuid.UUID | None,
+    ref_id: uuid.UUID,
+    text: str,
+) -> None:
+    """新增一則和任務有關的通知（留言的 @、提案；不 commit）。收件人是發送者自己時不通知；
+    時間由程式寫入（含微秒），同一個交易裡發出的多則通知順序才固定"""
+    if recipient_id == sender_id:
+        return
+    db.add(
+        NotificationRow(
+            recipient_member_id=recipient_id,
+            sender_member_id=sender_id,
+            type=type_,
+            task_id=task_id,
+            ref_id=ref_id,
+            text=text,
+            created_at=datetime.now(UTC),
         )
     )
 

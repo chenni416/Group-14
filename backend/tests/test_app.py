@@ -3,8 +3,10 @@
 import re
 from pathlib import Path
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.core.errors import not_implemented, register_error_handlers
 from app.main import app
 
 client = TestClient(app)
@@ -49,9 +51,17 @@ def test_cors_production_only_allows_listed_origins(monkeypatch) -> None:
 
 
 def test_not_implemented_uses_error_format() -> None:
-    res = client.get("/api/tasks/S-221/comments")  # 留言尚未實作（這個測試改用其他仍是 501 的端點即可）
+    # 用暫時的應用程式驗證格式，不依賴任何一個真實端點（端點實作之後就不再是 501）
+    probe = FastAPI()
+    register_error_handlers(probe)
+
+    @probe.get("/probe")
+    def _probe() -> None:
+        raise not_implemented("probe.operation")
+
+    res = TestClient(probe).get("/probe")
     assert res.status_code == 501
-    assert res.json() == {"code": "NOT_IMPLEMENTED", "message": "comments.list 尚未實作"}
+    assert res.json() == {"code": "NOT_IMPLEMENTED", "message": "probe.operation 尚未實作"}
 
 
 def test_validation_error_uses_error_format() -> None:

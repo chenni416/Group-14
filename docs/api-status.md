@@ -26,13 +26,13 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | PATCH | `/api/me` | `auth.updateMe` | 已實作 | 資料庫 | 登入（帳號） |
 | POST | `/api/auth/switch` | `auth.switchUser` | 501 | — | 無 |
 
-## comments（0／3 已實作）
+## comments（3／3 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
-| GET | `/api/tasks/{task_id}/comments` | `comments.list` | 501 | — | 無 |
-| POST | `/api/tasks/{task_id}/comments` | `comments.add` | 501 | — | 無 |
-| POST | `/api/tasks/{task_id}/comments/read` | `comments.markRead` | 501 | — | 無 |
+| GET | `/api/tasks/{task_id}/comments` | `comments.list` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/tasks/{task_id}/comments` | `comments.add` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/tasks/{task_id}/comments/read` | `comments.markRead` | 已實作 | 資料庫 | 登入 |
 
 ## docs（5／5 已實作）
 
@@ -131,14 +131,14 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/sprints/{sprint_id}/defer-suggested` | `planning.deferSuggested` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | POST | `/api/sprints/{sprint_id}/rebalance` | `planning.rebalance` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 
-## proposals（1／4 已實作）
+## proposals（4／4 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
 | GET | `/api/proposals` | `proposals.list` | 已實作 | 資料庫 | 登入 |
-| POST | `/api/proposals` | `proposals.create` | 501 | — | 無 |
-| POST | `/api/proposals/{id}/comments` | `proposals.comment` | 501 | — | 無 |
-| POST | `/api/proposals/{id}/decide` | `proposals.decide` | 501 | — | 無 |
+| POST | `/api/proposals` | `proposals.create` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/proposals/{id}/comments` | `proposals.comment` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/proposals/{id}/decide` | `proposals.decide` | 已實作 | 資料庫 | Leader |
 
 ## retros（6／6 已實作）
 
