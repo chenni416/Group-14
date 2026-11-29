@@ -49,6 +49,20 @@
 打開 http://localhost:5173 ，應該會被導向登入頁；登入後右上角顯示 GitHub 名稱與頭像。
 尚未實作的 API 會顯示「尚未實作」，屬於正常狀況；各端點的狀態見 [api-status.md](api-status.md)。
 
+## 正式環境（`APP_ENV`）
+
+`backend/.env` 的 `APP_ENV` **預設是 `development`**。部署到正式環境時必須設成 `production`（或任何不是 `development` 的值），否則下面這些示範功能會全部開著：
+
+| 項目 | `development` | 其他（正式） |
+|---|---|---|
+| `X-Demo-User` 標頭（不登入就指定示範成員） | 可用 | 忽略，沒有登入一律 401 |
+| `GET /api/planning/minutes/sample`（範例會議紀錄，來自 `seed.py` 假資料） | 可用 | 404 |
+| CORS | 任何本機 port（`localhost`、`127.0.0.1`） | 只允許 `CORS_ORIGINS` 列出的網址 |
+
+`/api/docs/search` 在任何環境都需要登入；GitHub 登入的成員沒有 RAG，回傳空清單，不會拿示意片段冒充專案文件。
+
+部署後的檢查：不帶任何標頭呼叫 `/api/tasks` 應該回 401；帶 `X-Demo-User: m1` 也應該回 401。
+
 ## 常見問題
 
 | 狀況 | 原因 |

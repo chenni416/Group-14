@@ -14,6 +14,8 @@ from fastapi import APIRouter
 from app.ai.llm import Llm
 from app.api.deps import ProjectStore
 from app.core.auth import CurrentMember, require_leader
+from app.core.config import get_settings
+from app.core.errors import ApiError
 from app.ports import Members
 from app.schemas.planning import GenerateDraftInput, GenerateTasksInput, PlanningDraft, StoryAssistantBody, TaskDraft
 from app.schemas.sprint import CreatedResult, DeferredResult, UpdatedResult
@@ -26,7 +28,10 @@ router = APIRouter(tags=["Sprint 規劃"])
 @router.get(
     "/planning/minutes/sample", operation_id="planning.getSampleMinutes", summary="範例會議紀錄", response_model=str
 )
-async def get_sample_minutes() -> str:
+def get_sample_minutes(me: CurrentMember) -> str:
+    """範例是 seed.py 的假會議紀錄，只在開發環境提供；正式環境回 404（前端的「範例」按鈕也只在開發版顯示）"""
+    if get_settings().app_env != "development":
+        raise ApiError("找不到這個端點", status=404, code="NOT_FOUND")
     from app.repo.seed import SAMPLE_MINUTES
 
     return SAMPLE_MINUTES

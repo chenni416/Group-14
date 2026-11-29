@@ -1,8 +1,9 @@
-import { CircleCheck, Eye, GitPullRequest, Hand, type LucideIcon } from 'lucide-react';
-import { Avatar, Card, CardHeader } from '@/components/ui';
+import { Activity as ActivityIcon, CircleCheck, Eye, GitPullRequest, Hand, type LucideIcon } from 'lucide-react';
+import { Avatar, Card, CardHeader, EmptyState } from '@/components/ui';
 import { useMemberMap } from '@/hooks/queries';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import type { DemoActivity } from '@/stores/project.store';
+import { USE_MOCK } from '@/services';
 import { toast } from '@/stores/toast.store';
 
 /** 動態的種類：完成任務、發 PR、完成 Review、認領任務 */
@@ -40,6 +41,15 @@ const TYPE_STYLE: Record<ActivityType, { icon: LucideIcon; className: string }> 
 export function ActivityFeed({ items }: { items?: DemoActivity[] }) {
   const memberMap = useMemberMap();
   const drawer = useTaskDrawer();
+  // 真實後端還沒有動態紀錄：不顯示寫死的示意動態（mock 模式與示意專案才顯示）
+  if (!items && !USE_MOCK) {
+    return (
+      <Card>
+        <CardHeader title="最新動態" description="團隊成員最近的進度" />
+        <EmptyState icon={ActivityIcon} title="動態紀錄尚未提供" description="任務完成、審查等動態之後會顯示在這裡" />
+      </Card>
+    );
+  }
   // 只顯示最新 5 則，讓概況分頁不需往下捲動
   const list = (items ?? ACTIVITIES).slice(0, 5);
   const open = (taskId: string) => (items ? toast('示意專案的任務僅供展示') : drawer.open(taskId));

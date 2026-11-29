@@ -10,9 +10,7 @@ from fastapi import APIRouter
 
 from app.api.deps import Db
 from app.core.auth import AccountMember
-from app.core.config import get_settings
-from app.core.errors import ApiError, not_implemented
-from app.schemas.member import Member, SwitchUserInput, UpdateMeInput
+from app.schemas.member import Member, UpdateMeInput
 from app.services import members
 
 router = APIRouter(tags=["登入"])
@@ -32,16 +30,3 @@ def update_me(body: UpdateMeInput, member: AccountMember, db: Db) -> Member:
     return members.to_schema(row).model_copy(
         update={k: getattr(member, k) for k in ("role", "title", "domain", "tags", "capacity")}
     )
-
-
-@router.post(
-    "/auth/switch",
-    operation_id="auth.switchUser",
-    summary="開發用：切換示範身分（真實登入上線後移除）",
-    response_model=Member,
-)
-async def switch_user(body: SwitchUserInput) -> Member:
-    # 正式環境一律使用真正的登入，不提供切換身分
-    if get_settings().app_env != "development":
-        raise ApiError("找不到這個端點", status=404, code="NOT_FOUND")
-    raise not_implemented("auth.switchUser")

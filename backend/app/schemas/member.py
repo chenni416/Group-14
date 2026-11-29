@@ -48,12 +48,6 @@ class UpdateMemberInput(ApiModel):
     capacity: int | None = None
 
 
-class SwitchUserInput(ApiModel):
-    """開發用：切換示範身分（真實登入上線後移除）"""
-
-    member_id: str
-
-
 class UpdateMeInput(ApiModel):
     """修改自己的帳號設定"""
 

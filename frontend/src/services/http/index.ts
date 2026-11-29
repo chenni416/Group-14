@@ -8,7 +8,8 @@ import { AI_REQUEST, data, http } from './client';
 export const httpServices: Services = {
   auth: {
     me: () => data(http.get('/me')),
-    switchUser: (memberId) => data(http.post('/auth/switch', { memberId })),
+    // 切換身分只有 mock 模式（示範用）；真實登入一律用自己的 GitHub 帳號，UserSwitcher 不會呼叫這裡
+    switchUser: () => Promise.reject(new Error('正式環境不能切換身分')),
     updateMe: (input) => data(http.patch('/me', input)),
   },
   members: {
