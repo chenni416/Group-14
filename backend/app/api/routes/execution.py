@@ -14,9 +14,8 @@ from fastapi import APIRouter
 from app.ai.llm import Llm
 from app.api.deps import ProjectStore
 from app.core.auth import CurrentMember
-from app.core.errors import not_implemented
 from app.schemas.collab import ExecutionPlan, SaveExecutionPlanInput
-from app.services import task_flow
+from app.services import execution_flow, task_flow
 
 router = APIRouter(tags=["執行計畫"])
 
@@ -55,8 +54,8 @@ def suggest(task_id: str, store: ProjectStore, me: CurrentMember, llm: Llm) -> E
     summary="儲存執行計畫",
     response_model=ExecutionPlan,
 )
-async def save(task_id: str, body: SaveExecutionPlanInput) -> ExecutionPlan:
-    raise not_implemented("execution.save")
+def save(task_id: str, body: SaveExecutionPlanInput, store: ProjectStore, me: CurrentMember) -> ExecutionPlan:
+    return execution_flow.save_plan(store, me, task_id, body)
 
 
 @router.post(
@@ -65,8 +64,8 @@ async def save(task_id: str, body: SaveExecutionPlanInput) -> ExecutionPlan:
     summary="確認執行計畫",
     response_model=ExecutionPlan,
 )
-async def confirm(task_id: str) -> ExecutionPlan:
-    raise not_implemented("execution.confirm")
+def confirm(task_id: str, store: ProjectStore, me: CurrentMember) -> ExecutionPlan:
+    return execution_flow.confirm_plan(store, me, task_id)
 
 
 @router.post(
@@ -75,8 +74,8 @@ async def confirm(task_id: str) -> ExecutionPlan:
     summary="切換 Checklist 項目完成狀態",
     response_model=ExecutionPlan,
 )
-async def toggle_item(task_id: str, item_id: str) -> ExecutionPlan:
-    raise not_implemented("execution.toggleItem")
+def toggle_item(task_id: str, item_id: str, store: ProjectStore, me: CurrentMember) -> ExecutionPlan:
+    return execution_flow.toggle_item(store, me, task_id, item_id)
 
 
 @router.post(
@@ -85,5 +84,5 @@ async def toggle_item(task_id: str, item_id: str) -> ExecutionPlan:
     summary="切換 Checkpoint 達成狀態",
     response_model=ExecutionPlan,
 )
-async def toggle_checkpoint(task_id: str, checkpoint_id: str) -> ExecutionPlan:
-    raise not_implemented("execution.toggleCheckpoint")
+def toggle_checkpoint(task_id: str, checkpoint_id: str, store: ProjectStore, me: CurrentMember) -> ExecutionPlan:
+    return execution_flow.toggle_checkpoint(store, me, task_id, checkpoint_id)
