@@ -379,7 +379,7 @@ AI 指派時會計算「上一輪帶入的工作量」：上一輪 `carry = true
 
 | 欄位 | 型別 | 必填 | 預設 | 說明 |
 |---|---|---|---|---|
-| `completed_at` | timestamptz | | | |
+| `completed_at` | timestamptz | | | 任務變成完成的那一刻由 `db_store` 寫入；燃盡圖用它算每天完成的點數。這個欄位上線前就完成的任務是空的，燃盡圖改用 `updated_at` |
 | `completion_source` | text | | | `review`（系統內審查通過）、`github_merge`（PR 合併自動完成） |
 | `completed_by_pull_request_id` | uuid | | | 觸發自動完成的 PR → `github_pull_requests.id`（SET NULL） |
 | `created_at`、`updated_at` | timestamptz | ✓ | `now()` | |
@@ -580,25 +580,32 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 
 ## 6. 尚未完成的部分
 
-依前端型別與後端 API（`app/schemas/`）規劃的資料表都已建立。各功能改為讀寫資料表的進度：
+依前端型別與後端 API（`app/schemas/`）規劃的資料表都已建立，GitHub 登入的成員所有功能都已改為讀寫資料表：
 
 | 功能 | 資料表 | 狀態 |
 |---|---|---|
 | 登入、成員 | `members` | ✅ 已接上 |
 | 建立專案、專案設定、成員技術特徵 | `projects`、`project_members` | ✅ 已接上 |
-| 專案知識庫 | `documents`（`sprint_id` 為空） | ✅ 已接上；檔案尚未上傳到 Storage |
+| 專案知識庫 | `documents`（`sprint_id` 為空） | ✅ 已接上；只存 metadata，檔案尚未上傳到 Storage |
 | 成員邀請（GitHub 帳號、邀請碼） | `project_invitations`、`project_join_codes`、`project_join_requests` | ✅ 已接上 |
-| 通知 | `notifications` | ✅ 已接上（邀請、加入申請、任務派工） |
+| 通知 | `notifications` | ✅ 已接上（邀請、加入申請、派工、審查、問題、提案、留言 @） |
 | Sprint、任務、備忘（延後與跨 Sprint）、任務間相依 | `sprints`、`tasks`、`task_dependencies`、`backlog_items` | ✅ 已接上 |
-| 執行計畫（讀取、AI 建議） | `execution_plans` | ✅ 已接上；儲存、確認、勾選尚未實作（501） |
+| 執行計畫 | `execution_plans` | ✅ 已接上（AI 建議、儲存、確認、勾選） |
 | Prompt Studio | `prompt_threads`、`task_chat_messages` | ✅ 已接上 |
-| 驗收紀錄 | `acceptance_records` | ⏳ 資料表已建立，`acceptance.records` 為 501，審查通過時沒有寫入 |
-| 回顧 | `retros`、`retro_entries`、`retro_actions` | ⏳ 資料表已建立，端點全部 501 |
-| 問題回報（Blocker） | `issues`、`issue_responses` | ⏳ 資料表已建立，只有列表端點，其餘 501 |
-| 提案、留言 | `proposals`、`proposal_comments`、`task_comments` | ⏳ 資料表已建立，端點尚未實作（501） |
-| repo 綁定與進度同步 | `github_*`、`projects.github_*` | ⏳ GitHub 整合進行中 |
+| 驗收紀錄 | `acceptance_records` | ✅ 已接上：審查通過或要求修改時寫入，含 AI 當時的判斷與證據 |
+| 回顧 | `retros`、`retro_entries`、`retro_actions` | ✅ 已接上：第一次寫入時才建立，結束後唯讀 |
+| 問題回報（Blocker） | `issues`、`issue_responses` | ✅ 已接上：回報時推薦處理人並通知 |
+| 提案、留言 | `proposals`、`proposal_comments`、`task_comments` | ✅ 已接上：提案決策可寫入延續事項，留言 @ 會通知 |
+| 燃盡圖 | `tasks.completed_at` | ✅ 已接上：以當地工作日計算 |
+| repo 綁定 | `projects.github_*`、`github_installations` | ✅ 已接上 |
+| PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ⏳ 資料表已建立，同步與 webhook 尚未實作；`Task.pr` 只讀 |
 
-**資料怎麼讀寫**：任務、規劃、派工、審查相關的路由透過 `ProjectStore`（`app/api/deps.py`）取得專案資料。GitHub 登入的成員：請求開始時由 `app/repo/db_store.py` 從資料庫載入目前專案的資料，請求成功結束時把有變動的部分寫回並 commit，處理中發生錯誤則不寫回；`X-Demo-User` 示範成員用 `MemoryStore`（全域、重啟即重置，僅限 development）。`db_store` 目前沒有載入與寫回上表中標示 ⏳ 的資料表，新增這些功能時要一併擴充。
+**資料怎麼讀寫**有兩種：
+
+1. **請求範圍的專案資料**：任務、規劃、派工、審查、執行計畫、Prompt Studio、備忘、驗收紀錄與任務類通知，路由透過 `ProjectStore`（`app/api/deps.py`）取得 `MemoryStore`。GitHub 登入的成員：請求開始時由 `app/repo/db_store.py` 從資料庫載入目前專案的資料，請求成功結束時把有變動的部分寫回並 commit，處理中發生錯誤則不寫回；會修改資料的請求載入時鎖住專案列，同一專案的修改依序進行。`db_store` 涵蓋 `sprints`、`tasks`、`task_dependencies`、`backlog_items`、`execution_plans`、`prompt_threads`、`task_chat_messages`、`notifications`、`acceptance_records`。
+2. **直接讀寫資料表**：專案、成員、邀請、知識庫文件、GitHub 連結、回顧、問題回報、提案、留言、燃盡圖由各自的服務（`app/services/`）讀寫，不經 `MemoryStore`，寫入時鎖住相關的資料列。
+
+`X-Demo-User` 示範成員用 `MemoryStore`（全域、重啟即重置，僅限 development），回顧、問題回報、提案、留言對示範成員沒有資料（讀取回傳空的，寫入回 409）。
 
 各端點實際使用哪一種資料來源與驗證方式，見 [api-status.md](api-status.md)（自動產生）。
 
@@ -607,7 +614,9 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | 項目 | 說明 |
 |---|---|
 | Story 審核階段的草稿 | 目前只存在前端，重新整理會消失；如果需要保存，再新增資料表 |
-| Supabase Storage | 文件的 bucket（`documents`）尚未建立，實作上傳時設定 |
+| Supabase Storage | 文件的 bucket（`documents`）尚未建立，實作上傳時設定；刪除文件、Sprint 或專案時也要另外清檔案 |
+| 燃盡圖的歷史 | 任務延續到下一個 Sprint 時 `sprint_id` 會改成新的 Sprint，之後再看舊 Sprint 的燃盡圖，總點數會少了延續出去的任務；要保持當時的樣子需要另外保存每日快照 |
+| GitHub 合併 PR 自動完成任務 | 尚未實作；實作時要一併寫入 `completed_at` 與 `completion_source = github_merge` |
 | 專案沒有 Leader | Leader 的帳號被刪除時，專案會沒有 Leader；需要決定如何處理（例如自動指派最早加入的成員） |
 
 原本規劃但不建立的資料表：`planning_drafts`、`planning_chat_messages`（草稿直接存成 `tasks`，Story 助理的對話不保存）、`acceptance_checks`（AI 驗收檢查即時產生）。
