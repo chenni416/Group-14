@@ -4,13 +4,17 @@
 - App JWT：用 private key 簽發，代表 GitHub App 本身（查詢安裝資訊、換 installation token）
 - installation token：代表某個安裝，讀取被授權的 repo；一小時過期，這裡快取並在過期前重新換發
 - 使用者 token：安裝時一併取得的使用者授權，只用來確認「這個安裝是登入者可以存取的」
+
+讀取 repo 內容（branch、commit、PR、審查、CI）的函式在檔案後半，同步流程見 app/services/github_sync.py。
 """
 
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import jwt
@@ -184,3 +188,201 @@ def user_installation_ids(user_token: str) -> set[int]:
         if len(items) < 100:
             return ids
         page += 1
+
+
+# ---------- 讀取 repo 內容（同步 branch、commit、PR 用；皆以 installation token 呼叫） ----------
+
+MAX_PAGES = 10
+"""分頁上限：每頁 100 筆，最多讀 1000 筆，避免異常的 repo 拖垮同步"""
+
+
+@dataclass(frozen=True)
+class Branch:
+    name: str
+    sha: str
+
+
+@dataclass(frozen=True)
+class Commit:
+    sha: str
+    message: str
+    """commit 訊息第一行"""
+    author_name: str
+    author_login: str | None
+    author_github_id: int | None
+    url: str
+    committed_at: datetime
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    github_id: int
+    number: int
+    title: str
+    body: str
+    url: str
+    author_login: str
+    author_github_id: int | None
+    head_branch: str
+    base_branch: str
+    head_sha: str
+    state: str
+    """open、closed、merged（GitHub 的 closed 再依 merged_at 區分）"""
+    draft: bool
+    requested_reviewers: list[str]
+    opened_at: datetime
+    merged_at: datetime | None
+    closed_at: datetime | None
+    merge_commit_sha: str | None
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
+class PullRequestDetail:
+    """列表沒有提供、要另外查詢的 PR 資訊"""
+
+    additions: int
+    deletions: int
+    changed_files: list[str]
+    merged_by_login: str | None
+    merged_by_github_id: int | None
+    review_state: str
+    """none、approved、changes_requested、commented"""
+    checks_state: str
+    """none、pending、passed、failed"""
+
+
+def _ts(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")) if value else None
+
+
+def _repo_url(full_name: str, path: str) -> str:
+    return f"{API}/repos/{full_name}/{path}"
+
+
+def _get_json(url: str, token: str, **params: Any) -> Any:
+    res = _request("GET", url, token=token, params=params or None)
+    if res.status_code == 404:
+        raise ApiError("GitHub 上找不到這個 repo 或內容，可能已被刪除或沒有授權", status=404, code="GITHUB_NOT_FOUND")
+    if res.status_code in (401, 403):
+        raise ApiError("GitHub App 沒有讀取這個 repo 的權限，請重新連結", status=403, code="GITHUB_FORBIDDEN")
+    if res.status_code != 200:
+        raise _unavailable()
+    return res.json()
+
+
+def _paged(url: str, token: str, **params: Any) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for page in range(1, MAX_PAGES + 1):
+        batch = _get_json(url, token, per_page=100, page=page, **params)
+        items += batch
+        if len(batch) < 100:
+            break
+    return items
+
+
+def list_branches(token: str, full_name: str) -> list[Branch]:
+    return [Branch(name=b["name"], sha=b["commit"]["sha"]) for b in _paged(_repo_url(full_name, "branches"), token)]
+
+
+def _commit(data: dict[str, Any]) -> Commit:
+    info = data.get("commit") or {}
+    git_author = info.get("author") or {}
+    account = data.get("author") or {}  # GitHub 帳號；作者的 email 沒有綁定帳號時為空
+    return Commit(
+        sha=data["sha"],
+        message=(info.get("message") or "").split("\n", 1)[0],
+        author_name=git_author.get("name") or account.get("login") or "",
+        author_login=account.get("login"),
+        author_github_id=account.get("id"),
+        url=data.get("html_url") or "",
+        committed_at=_ts(git_author.get("date")) or datetime.now(UTC),
+    )
+
+
+def branch_commits(token: str, full_name: str, base: str, head: str) -> list[Commit]:
+    """head 有、base 沒有的 commit（也就是這個 branch 自己的 commit），新的在前。
+
+    用 compare 而不是列出 branch 上的所有 commit：後者會把 base 的整段歷史一起帶進來。
+    compare 最多回傳 250 筆，任務 branch 不會超過。
+    """
+    # branch 名稱可以含 /（feat/S221-x），GitHub 的 compare 直接接受；其他特殊字元才編碼
+    path = f"compare/{quote(base, safe='/')}...{quote(head, safe='/')}"
+    data = _get_json(_repo_url(full_name, path), token)
+    commits = [_commit(c) for c in data.get("commits", [])]
+    return sorted(commits, key=lambda c: c.committed_at, reverse=True)
+
+
+def _pull_request(data: dict[str, Any]) -> PullRequest:
+    user = data.get("user") or {}
+    state = "merged" if data.get("merged_at") else data["state"]
+    return PullRequest(
+        github_id=data["id"],
+        number=data["number"],
+        title=data.get("title") or "",
+        body=data.get("body") or "",
+        url=data.get("html_url") or "",
+        author_login=user.get("login") or "",
+        author_github_id=user.get("id"),
+        head_branch=data["head"]["ref"],
+        base_branch=data["base"]["ref"],
+        head_sha=data["head"]["sha"],
+        state=state,
+        draft=bool(data.get("draft")),
+        requested_reviewers=[r["login"] for r in data.get("requested_reviewers") or []],
+        opened_at=_ts(data.get("created_at")) or datetime.now(UTC),
+        merged_at=_ts(data.get("merged_at")),
+        closed_at=_ts(data.get("closed_at")),
+        merge_commit_sha=data.get("merge_commit_sha"),
+        updated_at=_ts(data.get("updated_at")) or datetime.now(UTC),
+    )
+
+
+def list_pull_requests(token: str, full_name: str) -> list[PullRequest]:
+    """所有 PR（含已關閉、已合併），最近更新的在前"""
+    items = _paged(_repo_url(full_name, "pulls"), token, state="all", sort="updated", direction="desc")
+    return [_pull_request(p) for p in items]
+
+
+def _review_state(reviews: list[dict[str, Any]]) -> str:
+    """每位審查者以最後一次審查為準：有人要求修改就是 changes_requested，否則有人核准就是 approved"""
+    latest: dict[str, str] = {}
+    for r in reviews:
+        state = r.get("state", "")
+        if state in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED"):
+            login = (r.get("user") or {}).get("login", "")
+            # 留言不會覆蓋同一個人之前的核准或要求修改
+            if state != "COMMENTED" or login not in latest:
+                latest[login] = state
+    states = set(latest.values())
+    if "CHANGES_REQUESTED" in states:
+        return "changes_requested"
+    if "APPROVED" in states:
+        return "approved"
+    return "commented" if states else "none"
+
+
+def _checks_state(runs: list[dict[str, Any]]) -> str:
+    if not runs:
+        return "none"
+    if any(r.get("status") != "completed" for r in runs):
+        return "pending"
+    ok = ("success", "neutral", "skipped")
+    return "passed" if all(r.get("conclusion") in ok for r in runs) else "failed"
+
+
+def pull_request_detail(token: str, full_name: str, pr: PullRequest) -> PullRequestDetail:
+    data = _get_json(_repo_url(full_name, f"pulls/{pr.number}"), token)
+    files = _paged(_repo_url(full_name, f"pulls/{pr.number}/files"), token)
+    reviews = _paged(_repo_url(full_name, f"pulls/{pr.number}/reviews"), token)
+    runs = _get_json(_repo_url(full_name, f"commits/{pr.head_sha}/check-runs"), token, per_page=100)
+    merged_by = data.get("merged_by") or {}
+    return PullRequestDetail(
+        additions=data.get("additions", 0),
+        deletions=data.get("deletions", 0),
+        changed_files=[f["filename"] for f in files],
+        merged_by_login=merged_by.get("login"),
+        merged_by_github_id=merged_by.get("id"),
+        review_state=_review_state(reviews),
+        checks_state=_checks_state(runs.get("check_runs", [])),
+    )
