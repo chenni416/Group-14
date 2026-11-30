@@ -598,7 +598,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | 提案、留言 | `proposals`、`proposal_comments`、`task_comments` | ✅ 已接上：提案決策可寫入延續事項，留言 @ 會通知 |
 | 燃盡圖 | `tasks.completed_at` | ✅ 已接上：以當地工作日計算 |
 | repo 綁定 | `projects.github_*`、`github_installations` | ✅ 已接上 |
-| PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ⏳ 資料表已建立，同步與 webhook 尚未實作；`Task.pr` 只讀 |
+| PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ✅ 手動同步已接上（`POST /github/sync`）；⏳ webhook 尚未實作；`Task.pr` 只讀 |
 
 **資料怎麼讀寫**有兩種：
 

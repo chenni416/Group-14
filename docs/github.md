@@ -16,7 +16,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 | 2-1 | 新使用者歡迎頁、沒有專案時的空白狀態、建立專案與加入專案頁、刪除專案、移除成員 | 完成（`feat/new-user-welcome`） |
 | 2-2 | 成員邀請（邀請碼＋Leader 同意、指定 GitHub 帳號） | 完成，設計見[第 7 節](#7-成員邀請的設計) |
 | 3 | 安裝 GitHub App、連結 repo（建立專案時填寫 repo、專案設定重新連結） | 完成（`feat/github-repo-connect`），流程見[第 8 節](#8-連結-repo-的流程) |
-| 4 | 同步 PR／審查／CI／commit、PR 合併自動完成任務、進度顯示 | 尚未開始 |
+| 4 | 同步 PR／審查／CI／commit、PR 合併自動完成任務、進度顯示 | 手動同步完成（`feat/S111-pr-commit-sync`），流程見[第 9 節](#9-同步-pr-與-commit)；webhook 尚未開始 |
 | 5 | 以實際 repo 端對端測試 | 尚未開始 |
 
 ## 目錄
@@ -27,6 +27,9 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 4. [共通規則](#4-共通規則)
 5. [建立順序與驗收方式](#5-建立順序與驗收方式)
 6. [已確認的決定](#6-已確認的決定)
+7. [成員邀請的設計](#7-成員邀請的設計)
+8. [連結 repo 的流程](#8-連結-repo-的流程)
+9. [同步 PR 與 commit](#9-同步-pr-與-commit)
 
 ---
 
@@ -496,3 +499,46 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 | Where can this GitHub App be installed | Any account |
 
 後端需要 `backend/.env` 的 `GITHUB_APP_ID`、`GITHUB_APP_SLUG`、`GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`、`GITHUB_PRIVATE_KEY_PATH`（`./setup.sh` 的 GitHub 整合步驟會詢問）。
+
+---
+
+## 9. 同步 PR 與 commit
+
+程式：`backend/app/services/github_sync.py`（流程與規則）、`backend/app/integrations/github/client.py`（GitHub API）、
+`backend/app/integrations/github/branch.py`（branch → 任務編號）。
+
+### 9.1 觸發方式
+
+- 目前：Active Board 的「同步 GitHub」按鈕（`POST /api/github/sync`），專案成員都可以按；專案需開啟 Git 整合並已連結 repo
+- 之後：webhook（`push`、`pull_request`、`pull_request_review`、`check_run`）收到事件後呼叫同一套邏輯，按鈕保留作為補救
+- 同步失敗（GitHub 無法連線、權限被收回）時整個請求不寫入，畫面顯示錯誤
+
+### 9.2 讀取內容
+
+| 資料 | GitHub API | 寫入 | 說明 |
+|---|---|---|---|
+| branch | `GET /repos/{repo}/branches` | — | 依命名規則對應任務；不符合規則或預設 branch 略過 |
+| commit | `GET /repos/{repo}/compare/{預設 branch}...{任務 branch}` | `github_commits` | 只取 branch 自己的 commit；branch 最新 commit 已記錄過就不再呼叫；force push 後不在 branch 上的 commit 移除 |
+| PR | `GET /repos/{repo}/pulls?state=all` | `github_pull_requests` | 全部寫入；`closed` 再依 `merged_at` 區分 `merged` |
+| PR 細節 | `pulls/{n}`、`pulls/{n}/files`、`pulls/{n}/reviews`、`commits/{sha}/check-runs` | 同上 | 只讀取對應到任務、且 GitHub 上有更新（或 CI 還在執行）的 PR |
+
+### 9.3 任務狀態規則
+
+每個任務只套用第一條符合的規則；只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已完成、已延後的任務不動。
+
+| 條件 | 結果 |
+|---|---|
+| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人與 Leader |
+| 有未關閉、不是草稿的 PR，任務在 `TODO`／`IN_PROGRESS` | 以 PR 自動填入交付內容（PR 連結、CI 結果；成員之前填的交付物勾選與說明保留），依 Review 策略送審 → `IN_REVIEW`；通知負責人 |
+| 任務 branch 上有 commit，任務在 `TODO` | → `IN_PROGRESS` |
+
+例外：
+- 審查者「要求修改」之後，branch 還沒有新的 commit：不會再自動送審，等成員推新的 commit
+- 依 Review 策略找不到審查者：停在 `IN_PROGRESS`，同步結果帶警告，由負責人處理
+- 自動送審後 PR 有更新：交付內容的 PR 連結與 CI 結果跟著更新
+
+### 9.4 畫面
+
+- 任務的「交付與驗收」顯示 PR（狀態、CI、GitHub 審查結果、增刪行數）與 branch 上的 commit（`GET /api/tasks/{id}/commits`）
+- 自動送審的交付內容標示「自動送審」
+
