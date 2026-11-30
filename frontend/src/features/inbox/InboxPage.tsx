@@ -7,8 +7,9 @@ import { useCurrentUser, useMemberMap, useNotifications, useSprintContext } from
 import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
 import { capOf, carryOwner, carrySP } from '@/lib/planning';
+import { useProjectStore } from '@/stores/project.store';
 import { useUiStore, type InboxFilter } from '@/stores/ui.store';
-import type { Task } from '@/types';
+import type { Notification, Task } from '@/types';
 import { NotificationItem } from './components/NotificationItem';
 
 const FILTERS = [
@@ -26,17 +27,43 @@ export function InboxPage() {
   const members = useMemberMap();
   const { inboxFilter, setInboxFilter } = useUiStore();
   const [negotiating, setNegotiating] = useState<Task | null>(null);
+  const currentId = useProjectStore((s) => s.currentId);
 
   if (isLoading || ctx.isLoading || !me) return <PageSkeleton />;
 
   const taskMap = new Map(ctx.allTasks.map((t) => [t.id, t]));
-  const list = (notifications ?? []).filter(
-    (n) =>
-      inboxFilter === 'all' ||
-      n.type === inboxFilter ||
-      (inboxFilter === 'review' && n.type === 'pool') ||
-      (inboxFilter === 'collab' && ['issue', 'proposal', 'plan', 'mention'].includes(n.type)),
-  );
+  const all = notifications ?? [];
+  // 只列這個專案的任務通知：通知是跨專案的，任務編號（例如 S-111）在不同專案會重複，
+  // 用目前專案的任務去對應別的專案的通知，會顯示錯的任務與狀態。
+  // 專案邀請、加入申請這類帳號層級的通知不在這裡處理（在加入專案頁與團隊頁）。
+  const isTaskNotice = (n: Notification) => n.taskId !== '' || n.type === 'proposal' || n.type === 'issue';
+  const inThisProject = (n: Notification) => !n.projectId || n.projectId === currentId;
+  // 同一個任務最新的一則指派通知
+  const latestInvite = new Map<string, Notification>();
+  for (const n of all) {
+    if (n.type !== 'invite' || !n.taskId) continue;
+    const prev = latestInvite.get(n.taskId);
+    if (!prev || n.createdAt > prev.createdAt) latestInvite.set(n.taskId, n);
+  }
+  // 舊版點通知鈴會把指派通知直接標成已處理，但任務其實還沒被接受：
+  // 任務仍在等成員確認時，最新的那則指派通知照待處理顯示，才看得到接受按鈕
+  const effective = (n: Notification): Notification =>
+    n.type === 'invite' &&
+    n.status === 'done' &&
+    latestInvite.get(n.taskId)?.id === n.id &&
+    taskMap.get(n.taskId)?.state === 'PENDING_MEMBER'
+      ? { ...n, status: 'pending' }
+      : n;
+  const list = all
+    .filter((n) => isTaskNotice(n) && inThisProject(n))
+    .filter(
+      (n) =>
+        inboxFilter === 'all' ||
+        n.type === inboxFilter ||
+        (inboxFilter === 'review' && n.type === 'pool') ||
+        (inboxFilter === 'collab' && ['issue', 'proposal', 'plan', 'mention'].includes(n.type)),
+    )
+    .map(effective);
   const mine = ctx.planningTasks.filter((t) => t.assigneeId === me.id);
   // 上輪帶入給我的任務（以本輪預估點數計）：確認後算已接受，其餘算待確認
   const myCarry = ctx.carryTasks.filter((t) => t.carry === true && carryOwner(t) === me.id);

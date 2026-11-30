@@ -10,6 +10,9 @@ import { readSwitchProject, switchProjectState } from '@/lib/projectSwitch';
 import { useProjectStore } from '@/stores/project.store';
 import { toast } from '@/stores/toast.store';
 
+/** 帳號層級的資料：切換專案時不會變，保留畫面上的資料，只在背景重新讀取 */
+const ACCOUNT_KEYS = new Set(['me', 'projects', 'notifications']);
+
 /** 滑鼠移上去時顯示的專案名稱 */
 function Tip({ label }: { label: string }) {
   return (
@@ -69,7 +72,10 @@ export function ProjectSwitcher() {
     navigate(location.pathname + location.search + location.hash, { replace: true, state: null });
     if (target.switchProject === useProjectStore.getState().currentId) return;
     setCurrentId(target.switchProject);
-    void qc.invalidateQueries();
+    // 專案範圍的資料（任務、Sprint、成員…）直接清掉再重新讀取，讀取期間顯示載入中；
+    // 只用 invalidate 會先顯示上一個專案的舊資料，等新資料回來才換掉（畫面會先錯幾秒）
+    void qc.resetQueries({ predicate: (q) => !ACCOUNT_KEYS.has(String(q.queryKey[0])) });
+    void qc.invalidateQueries({ predicate: (q) => ACCOUNT_KEYS.has(String(q.queryKey[0])) });
     if (target.switchName) toast(`已切換到「${target.switchName}」`);
   }, [location, navigate, qc, setCurrentId]);
 
