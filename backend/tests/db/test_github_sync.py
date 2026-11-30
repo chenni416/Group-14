@@ -1,0 +1,389 @@
+"""同步 GitHub 的 branch、commit、PR，並推進任務狀態（app/services/github_sync.py）。
+
+GitHub API 以假資料取代（monkeypatch app.integrations.github.client），不會連到 GitHub。
+"""
+
+import uuid
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import ApiError
+from app.integrations.github import client as gh
+from app.main import app
+from app.models import GithubCommit, GithubInstallation, GithubPullRequest, Notification, Project, ProjectMember
+from app.models import Task as TaskRow
+from app.repo import db_store
+from app.services import github_sync
+from tests.auth_helpers import bearer, make_token, use_fake_supabase
+
+client = TestClient(app)
+
+LEADER = make_token()
+MEMBER = make_token(sub="5f0c6a8e-1d2b-4c3a-9e8f-000000000999", github_id=2002, login="hubot")
+REPO_ID = 11
+T0 = datetime.now(UTC) - timedelta(days=3)
+
+
+def _commit(sha: str, at: datetime) -> gh.Commit:
+    return gh.Commit(
+        sha=sha,
+        message=f"feat: {sha}",
+        author_name="Amy",
+        author_login="amy",
+        author_github_id=42,
+        url=f"https://github.com/octocat/Taskline/commit/{sha}",
+        committed_at=at,
+    )
+
+
+def _pr(number: int, branch: str, **over: object) -> gh.PullRequest:
+    pr = gh.PullRequest(
+        github_id=9000 + number,
+        number=number,
+        title=f"PR {number}",
+        body="實作登入",
+        url=f"https://github.com/octocat/Taskline/pull/{number}",
+        author_login="amy",
+        author_github_id=42,
+        head_branch=branch,
+        base_branch="main",
+        head_sha="h1",
+        state="open",
+        draft=False,
+        requested_reviewers=[],
+        opened_at=T0,
+        merged_at=None,
+        closed_at=None,
+        merge_commit_sha=None,
+        updated_at=T0,
+    )
+    return replace(pr, **over)  # type: ignore[arg-type]
+
+
+class FakeGitHub:
+    def __init__(self) -> None:
+        self.branches: dict[str, list[gh.Commit]] = {}
+        self.prs: list[gh.PullRequest] = []
+        self.checks = "passed"
+        self.compare_calls: list[str] = []
+        self.detail_calls: list[int] = []
+
+    def installation_token(self, _installation_id: int) -> str:
+        return "ghs_test"
+
+    def list_branches(self, _token: str, _repo: str) -> list[gh.Branch]:
+        branches = [gh.Branch(name="main", sha="m0")]
+        return branches + [gh.Branch(name=n, sha=c[0].sha if c else "m0") for n, c in self.branches.items()]
+
+    def branch_commits(self, _token: str, _repo: str, base: str, head: str) -> list[gh.Commit]:
+        assert base == "main"
+        self.compare_calls.append(head)
+        return self.branches[head]
+
+    def list_pull_requests(self, _token: str, _repo: str) -> list[gh.PullRequest]:
+        return self.prs
+
+    def pull_request_detail(self, _token: str, _repo: str, pr: gh.PullRequest) -> gh.PullRequestDetail:
+        self.detail_calls.append(pr.number)
+        return gh.PullRequestDetail(
+            additions=12,
+            deletions=3,
+            changed_files=["backend/app/auth.py"],
+            merged_by_login="bob" if pr.state == "merged" else None,
+            merged_by_github_id=2002 if pr.state == "merged" else None,
+            review_state="none",
+            checks_state=self.checks,
+        )
+
+
+@pytest.fixture(autouse=True)
+def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeGitHub]:
+    use_fake_supabase(monkeypatch)
+    fake = FakeGitHub()
+    for name in ("installation_token", "list_branches", "branch_commits", "list_pull_requests", "pull_request_detail"):
+        monkeypatch.setattr(gh, name, getattr(fake, name))
+    yield fake
+    get_settings.cache_clear()
+
+
+# ---------- 準備資料 ----------
+
+
+def _linked_project(db: Session) -> tuple[dict[str, str], dict[str, str], uuid.UUID, str, str]:
+    """已連結 repo 的專案、Sprint 1 與第二位成員；回傳（Leader 標頭, 成員標頭, 專案 id, Leader id, 成員 id）"""
+    pid = client.post("/api/projects", headers=bearer(LEADER), json={"name": "Taskline", "prefix": "TL"}).json()["id"]
+    project = db.get(Project, uuid.UUID(pid))
+    assert project is not None
+    project.git_integration = True
+    project.github_link_status = "linked"
+    project.github_repo_id = REPO_ID
+    project.github_repo_full_name = "octocat/Taskline"
+    project.github_default_branch = "main"
+    db.add(
+        GithubInstallation(
+            installation_id=777,
+            account_id=1001,
+            account_login="octocat",
+            account_type="User",
+            repository_selection="selected",
+        )
+    )
+    db.flush()
+    project.github_installation_id = 777
+    member_id = client.get("/api/me", headers=bearer(MEMBER)).json()["id"]
+    db.add(
+        ProjectMember(project_id=project.id, member_id=uuid.UUID(member_id), role="Member", joined_at=datetime.now(UTC))
+    )
+    db.commit()
+    lh = {**bearer(LEADER), "X-Project-Id": pid}
+    mh = {**bearer(MEMBER), "X-Project-Id": pid}
+    leader_id = client.get("/api/me", headers=lh).json()["id"]
+    res = client.post(
+        "/api/sprints",
+        headers=lh,
+        json={
+            "name": "Sprint 1",
+            "startDate": "2026-12-01",
+            "endDate": "2026-12-14",
+            "goal": "完成登入",
+            "capacity": {leader_id: 20, member_id: 20},
+            "minutes": "討論登入。",
+            "docs": [],
+        },
+    )
+    assert res.status_code == 200, res.json()
+    return lh, mh, project.id, leader_id, member_id
+
+
+def _task(db: Session, h: dict[str, str], assignee: str, *, state: str = "TODO", policy: dict | None = None) -> str:
+    """建立任務並直接設定狀態（略過派工與 Sprint 啟動），回傳任務編號"""
+    body = {
+        "title": "實作登入",
+        "domain": "BE",
+        "storyPoints": 3,
+        "storyPointsReason": "",
+        "assigneeId": assignee,
+        "acceptanceCriteria": ["可以用 GitHub 登入"],
+        "policy": policy or {"mode": "pool", "targets": [], "rule": "any"},
+        "source": "",
+    }
+    res = client.post("/api/tasks", headers=h, json=body)
+    assert res.status_code == 200, res.json()
+    code = res.json()["id"]
+    row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    assert row is not None
+    row.state = state
+    row.deliverables = ["登入 API"]
+    db.commit()
+    return code
+
+
+def _branch(code: str) -> str:
+    return f"feat/S{code.removeprefix('S-')}-login"
+
+
+def _sync(db: Session, project_id: uuid.UUID) -> github_sync.SyncResult:
+    """和 POST /github/sync 相同：載入專案資料、同步、寫回"""
+    store, snap = db_store.load(db, project_id, lock=True)
+    result = github_sync.sync_project(db, store, project_id)
+    db_store.save(db, store, snap)
+    db.commit()
+    return result
+
+
+def _state(db: Session, code: str) -> str:
+    return db.scalar(select(TaskRow.state).where(TaskRow.code == code))  # type: ignore[return-value]
+
+
+def _get(h: dict[str, str], code: str) -> dict:
+    return next(t for t in client.get("/api/tasks", headers=h).json() if t["id"] == code)
+
+
+def _count(db: Session, model, *where) -> int:
+    return db.scalar(select(func.count()).select_from(model).where(*where)) or 0
+
+
+# ---------- commit ----------
+
+
+def test_commit_on_branch_moves_todo_to_in_progress(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader)
+    fake.branches[_branch(code)] = [_commit("c2", T0 + timedelta(hours=1)), _commit("c1", T0)]
+    fake.branches["docs/readme"] = [_commit("d1", T0)]  # 不符合命名規則：略過
+
+    result = _sync(db, pid)
+    assert _state(db, code) == "IN_PROGRESS"
+    assert [(t.task_id, t.from_state, t.to_state) for t in result.transitions] == [(code, "TODO", "IN_PROGRESS")]
+    assert (result.branches, result.commits) == (1, 2)
+    rows = db.scalars(select(GithubCommit).order_by(GithubCommit.committed_at)).all()
+    assert [r.sha for r in rows] == ["c1", "c2"]
+    assert all(r.task_code == code and r.branch == _branch(code) and r.task_id is not None for r in rows)
+    assert db.get(Project, pid).github_last_synced_at is not None  # type: ignore[union-attr]
+
+    # 再同步一次：branch 沒有變動，不再呼叫 compare，結果相同
+    again = _sync(db, pid)
+    assert fake.compare_calls == [_branch(code)]
+    assert (again.commits, again.transitions) == (0, [])
+    assert _count(db, GithubCommit) == 2
+
+
+def test_force_push_removes_commits_no_longer_on_branch(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_PROGRESS")
+    fake.branches[_branch(code)] = [_commit("c2", T0 + timedelta(hours=1)), _commit("c1", T0)]
+    _sync(db, pid)
+    fake.branches[_branch(code)] = [_commit("c3", T0 + timedelta(hours=2)), _commit("c1", T0)]
+    _sync(db, pid)
+    assert sorted(db.scalars(select(GithubCommit.sha))) == ["c1", "c3"]
+
+
+def test_planning_and_deferred_tasks_are_not_moved(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    assigned = _task(db, lh, leader, state="ASSIGNED")
+    deferred = _task(db, lh, leader, state="DEFERRED")
+    for code in (assigned, deferred):
+        fake.branches[_branch(code)] = [_commit(f"c-{code}", T0)]
+    result = _sync(db, pid)
+    assert (_state(db, assigned), _state(db, deferred)) == ("ASSIGNED", "DEFERRED")
+    assert result.transitions == []
+    assert _count(db, GithubCommit) == 2  # commit 仍然記錄
+
+
+# ---------- PR ----------
+
+
+def test_open_pr_fills_delivery_and_submits_for_review(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, member = _linked_project(db)
+    code = _task(db, lh, leader)
+    fake.branches[_branch(code)] = [_commit("c1", T0)]
+    fake.prs = [_pr(33, _branch(code)), _pr(34, "docs/readme")]
+
+    result = _sync(db, pid)
+    assert [(t.from_state, t.to_state) for t in result.transitions] == [
+        ("TODO", "IN_PROGRESS"),
+        ("IN_PROGRESS", "IN_REVIEW"),
+    ]
+    assert result.pull_requests == 1
+    assert fake.detail_calls == [33]  # 沒有對應到任務的 PR 不讀取細節
+    assert _count(db, GithubPullRequest) == 2
+
+    task = _get(lh, code)
+    assert task["state"] == "IN_REVIEW"
+    assert task["delivery"]["prUrl"] == "https://github.com/octocat/Taskline/pull/33"
+    assert task["delivery"]["auto"] is True
+    assert task["delivery"]["testNote"] == "CI 通過"
+    assert task["delivery"]["deliverables"] == [{"text": "登入 API", "provided": False}]
+    pr = task["pr"]
+    assert (pr["number"], pr["status"], pr["tests"], pr["changedFiles"], pr["summary"]) == (
+        33,
+        "open",
+        "passed",
+        ["backend/app/auth.py"],
+        "實作登入",
+    )
+    assert (pr["additions"], pr["deletions"], pr["headBranch"]) == (12, 3, _branch(code))
+    # 公共池審查：通知其他成員；負責人收到自動送審通知
+    assert (
+        _count(db, Notification, Notification.recipient_member_id == uuid.UUID(member), Notification.type == "pool")
+        == 1
+    )
+    assert (
+        _count(db, Notification, Notification.recipient_member_id == uuid.UUID(leader), Notification.type == "info")
+        == 1
+    )
+
+    # 再同步一次：PR 沒有更新，不重新讀取細節，也不重複送審
+    again = _sync(db, pid)
+    assert (fake.detail_calls, again.transitions) == ([33], [])
+
+
+def test_draft_pr_is_not_submitted(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_PROGRESS")
+    fake.prs = [_pr(33, _branch(code), draft=True)]
+    _sync(db, pid)
+    assert _state(db, code) == "IN_PROGRESS"
+
+
+def test_changes_requested_waits_for_new_commit(db: Session, fake: FakeGitHub) -> None:
+    lh, mh, pid, leader, member = _linked_project(db)
+    code = _task(db, lh, leader, policy={"mode": "target", "targets": [member], "rule": "any"})
+    fake.branches[_branch(code)] = [_commit("c1", T0)]
+    fake.prs = [_pr(33, _branch(code))]
+    _sync(db, pid)
+    assert _state(db, code) == "IN_REVIEW"
+
+    res = client.post(f"/api/tasks/{code}/review/request-changes", headers=mh, json={"note": "缺少錯誤處理"})
+    assert res.status_code == 200, res.json()
+    assert _state(db, code) == "IN_PROGRESS"
+
+    # PR 還開著，但要求修改後沒有新的 commit：不會馬上又被送審
+    fake.prs = [_pr(33, _branch(code), updated_at=T0 + timedelta(minutes=5))]
+    _sync(db, pid)
+    assert _state(db, code) == "IN_PROGRESS"
+
+    # 推了新的 commit：再次自動送審
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    fake.branches[_branch(code)] = [_commit("c2", later), _commit("c1", T0)]
+    fake.prs = [_pr(33, _branch(code), head_sha="h2", updated_at=later)]
+    _sync(db, pid)
+    assert _state(db, code) == "IN_REVIEW"
+
+
+def test_no_reviewer_keeps_task_in_progress_with_warning(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_PROGRESS", policy={"mode": "target", "targets": [], "rule": "any"})
+    fake.prs = [_pr(33, _branch(code))]
+    result = _sync(db, pid)
+    assert _state(db, code) == "IN_PROGRESS"
+    assert len(result.warnings) == 1 and code in result.warnings[0]
+    assert _get(lh, code)["delivery"] is None
+
+
+def test_merged_pr_completes_task_once(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_REVIEW")
+    merged_at = T0 + timedelta(days=1)
+    fake.prs = [_pr(33, _branch(code), state="merged", merged_at=merged_at, closed_at=merged_at)]
+
+    result = _sync(db, pid)
+    assert [(t.from_state, t.to_state) for t in result.transitions] == [("IN_REVIEW", "DONE")]
+    row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    pr = db.scalar(select(GithubPullRequest))
+    assert row is not None and pr is not None
+    assert (row.state, row.completion_source, row.completed_by_pull_request_id) == ("DONE", "github_merge", pr.id)
+    assert row.completed_at == merged_at
+    assert pr.completed_task and pr.merged_by_login == "bob"
+    task = _get(lh, code)
+    assert task["pr"]["status"] == "merged"
+    assert task["delivery"]["prUrl"].endswith("/pull/33")
+
+    # Leader（也是負責人）收到一則完成通知；重複同步不會再通知
+    notices = Notification.type == "info", Notification.recipient_member_id == uuid.UUID(leader)
+    assert _count(db, Notification, *notices) == 1
+    _sync(db, pid)
+    assert _count(db, Notification, *notices) == 1
+
+
+def test_pr_merged_into_other_branch_does_not_complete(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_REVIEW")
+    fake.prs = [_pr(33, _branch(code), state="merged", base_branch="dev", merged_at=T0, closed_at=T0)]
+    _sync(db, pid)
+    assert _state(db, code) == "IN_REVIEW"
+
+
+def test_requires_linked_repo(db: Session) -> None:
+    pid = client.post("/api/projects", headers=bearer(LEADER), json={"name": "Taskline", "prefix": "TL"}).json()["id"]
+    store, _snap = db_store.load(db, uuid.UUID(pid))
+    with pytest.raises(ApiError) as exc:
+        github_sync.sync_project(db, store, uuid.UUID(pid))
+    assert exc.value.code in ("GIT_INTEGRATION_OFF", "GITHUB_NOT_LINKED")

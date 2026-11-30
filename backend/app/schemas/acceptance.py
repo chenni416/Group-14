@@ -23,6 +23,8 @@ class Delivery(ApiModel):
     unfinished: str
     questions: str
     submitted_at: str
+    auto: bool = False
+    """由 GitHub 同步偵測到 PR 後自動送審（不是成員手動提交）"""
 
 
 class SubmitDeliveryInput(ApiModel):

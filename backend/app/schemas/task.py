@@ -27,11 +27,21 @@ NegotiateTarget = Literal["scope", "ac", "points", "assignee", "other"]
 
 class PullRequest(ApiModel):
     number: int
-    status: Literal["open", "merged"]
+    status: Literal["open", "merged", "closed"]
     url: str | None = None
     tests: Literal["passed", "failed", "none"] | None = None
+    """CI 結果；還在執行（pending）時為 none"""
     changed_files: list[str] | None = None
     summary: str | None = None
+    """PR 說明"""
+    # 以下由 GitHub 同步提供（示範資料沒有）
+    title: str | None = None
+    draft: bool = False
+    head_branch: str | None = None
+    review_state: Literal["none", "approved", "changes_requested", "commented"] = "none"
+    additions: int = 0
+    deletions: int = 0
+    synced_at: str | None = None
 
 
 class Negotiation(ApiModel):

@@ -147,8 +147,8 @@ def start_development(store: MemoryStore, me: Member, task_id: str) -> Task:
     return task
 
 
-def _send_to_review(store: MemoryStore, task: Task) -> None:
-    """依 Review 策略決定誰要審查，並發出通知"""
+def send_to_review(store: MemoryStore, task: Task) -> None:
+    """依 Review 策略決定誰要審查，並發出通知（成員送審與 GitHub 同步偵測到 PR 時共用）"""
     policy = task.policy
     if policy.mode == "target" and not policy.targets:
         raise ApiError("指定成員模式至少需選一位審查者", status=422, code="VALIDATION_ERROR")
@@ -191,7 +191,7 @@ def submit_for_review(store: MemoryStore, me: Member, task_id: str, body: Submit
             questions=body.questions,
             submitted_at=_now(),
         )
-    _send_to_review(store, task)
+    send_to_review(store, task)
     return task
 
 

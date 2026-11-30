@@ -14,7 +14,7 @@
 - 會修改資料的請求（非 GET）載入時鎖住專案列（SELECT … FOR UPDATE），同一專案的修改依序進行，避免互相覆蓋；
   代價是 AI 呼叫期間同專案的其他修改要等待
 - API 的 id 與資料庫 id 的對應：Task.id = tasks.code、Sprint.id = sprints.number、成員 id = members.id（uuid 字串）
-- 還沒有對應資料表欄位的資料不會保存：Task.pr 只有讀取（取自 github_pull_requests 最新一筆）
+- Task.pr 只有讀取（取自 github_pull_requests，由 services/github_sync.py 寫入），這裡不會寫回
 """
 
 import uuid
@@ -106,16 +106,20 @@ def _dump(model: BaseModel) -> dict[str, Any]:
 def _pull_request(row: PullRequestRow | None) -> PullRequest | None:
     if row is None:
         return None
-    tests = {"success": "passed", "passed": "passed", "failure": "failed", "failed": "failed"}.get(
-        row.checks_state, "none"
-    )
     return PullRequest(
         number=row.number,
-        status="merged" if row.state == "merged" else "open",
+        status=row.state,  # type: ignore[arg-type]
         url=row.url,
-        tests=tests,  # type: ignore[arg-type]
-        changed_files=None,
-        summary=None,
+        tests={"passed": "passed", "failed": "failed"}.get(row.checks_state, "none"),  # type: ignore[arg-type]
+        changed_files=list(row.changed_file_paths) or None,
+        summary=row.body or None,
+        title=row.title,
+        draft=row.draft,
+        head_branch=row.head_branch,
+        review_state=row.review_state,  # type: ignore[arg-type]
+        additions=row.additions,
+        deletions=row.deletions,
+        synced_at=_iso(row.synced_at),
     )
 
 
@@ -279,11 +283,13 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
     for d in db.scalars(select(DependencyRow).where(DependencyRow.task_id.in_(code_of))):
         if d.depends_on_task_id in code_of:
             deps.setdefault(d.task_id, []).append(TaskDependency(id=code_of[d.depends_on_task_id], reason=d.reason))
+    # 一個任務有多個 PR 時：沒有關閉的優先，其次是最新開的
     latest_pr: dict[uuid.UUID, PullRequestRow] = {}
-    for pr in db.scalars(
-        select(PullRequestRow)
-        .where(PullRequestRow.project_id == project_id, PullRequestRow.task_id.is_not(None))
-        .order_by(PullRequestRow.opened_at)
+    for pr in sorted(
+        db.scalars(
+            select(PullRequestRow).where(PullRequestRow.project_id == project_id, PullRequestRow.task_id.is_not(None))
+        ),
+        key=lambda r: (r.state != "closed", r.opened_at),
     ):
         latest_pr[pr.task_id] = pr  # type: ignore[index]
     for r in task_rows:
