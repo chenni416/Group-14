@@ -19,3 +19,47 @@ export interface LinkResult {
   repoFullName: string | null;
   repositories: GithubRepository[];
 }
+
+/** 同步 PR 與 commit（backend/app/services/github_sync.py） */
+export type SyncedTaskState = 'TODO' | 'IN_PROGRESS' | 'IN_REVIEW' | 'DONE';
+
+/** 同步時自動推進的任務狀態 */
+export interface TaskTransition {
+  taskId: string;
+  fromState: SyncedTaskState;
+  toState: SyncedTaskState;
+  reason: string;
+}
+
+export interface SyncResult {
+  syncedAt: string;
+  /** 對應到任務的 branch 數 */
+  branches: number;
+  /** 這次新增的 commit 數 */
+  commits: number;
+  /** 對應到任務的 PR 數 */
+  pullRequests: number;
+  transitions: TaskTransition[];
+  /** 沒有中斷同步、但需要人處理的情況，例如偵測到 PR 卻找不到審查者 */
+  warnings: string[];
+}
+
+/** 任務 branch 上的一個 commit */
+export interface BranchCommit {
+  sha: string;
+  message: string;
+  authorName: string;
+  authorLogin: string | null;
+  url: string;
+  branch: string;
+  committedAt: string;
+}
+
+export interface TaskCommits {
+  /** 任務規劃時的 branch 名稱 */
+  branch: string;
+  /** 新的在前 */
+  commits: BranchCommit[];
+  /** 專案最後一次同步時間；從未同步時為 null */
+  syncedAt: string | null;
+}

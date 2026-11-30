@@ -28,12 +28,21 @@ export type CarryStatus = 'pending' | 'accepted' | 'returned';
 
 export interface PullRequest {
   number: number;
-  status: 'open' | 'merged';
-  /** 以下皆為 mock 資料，不串 GitHub */
-  url?: string;
-  tests?: 'passed' | 'failed' | 'none';
-  changedFiles?: string[];
-  summary?: string;
+  status: 'open' | 'merged' | 'closed';
+  url?: string | null;
+  /** CI 結果；還在執行時為 none */
+  tests?: 'passed' | 'failed' | 'none' | null;
+  changedFiles?: string[] | null;
+  /** PR 說明 */
+  summary?: string | null;
+  /** 以下由 GitHub 同步提供（示範資料沒有） */
+  title?: string | null;
+  draft?: boolean;
+  headBranch?: string | null;
+  reviewState?: 'none' | 'approved' | 'changes_requested' | 'commented';
+  additions?: number;
+  deletions?: number;
+  syncedAt?: string | null;
 }
 
 /** 協商針對的項目 */

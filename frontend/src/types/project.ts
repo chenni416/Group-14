@@ -33,6 +33,8 @@ export interface Project {
   /** repo 連結狀態：none 尚未連結、pending 等待 repo 擁有者核准、linked 已連結、revoked 權限被收回 */
   githubLinkStatus?: GithubLinkStatus;
   githubRepoUrl?: string;
+  /** 最後一次同步 PR 與 commit 的時間；從未同步時為 null */
+  githubLastSyncedAt?: string | null;
   activeSprintId: number;
   /** 規劃中的 Sprint；null 表示目前沒有 */
   planningSprintId: number | null;

@@ -49,7 +49,9 @@ import type {
   StoryDraft,
   SubmitDeliveryInput,
   SubmitRetroEntryInput,
+  SyncResult,
   Task,
+  TaskCommits,
   TaskDraft,
   UpdateMeInput,
   UpdateMemberInput,
@@ -298,6 +300,10 @@ export interface GithubService {
   /** 從授權的 repo 中選擇要連結的 */
   chooseRepository(repoFullName: string): Promise<LinkResult>;
   unlink(): Promise<void>;
+  /** 同步 branch、commit、PR，並推進任務狀態（專案成員都可以觸發） */
+  sync(): Promise<SyncResult>;
+  /** 任務 branch 上的 commit */
+  taskCommits(taskId: string): Promise<TaskCommits>;
 }
 
 export interface Services {

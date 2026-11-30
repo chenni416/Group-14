@@ -206,4 +206,7 @@ export const github: GithubService = {
   completeInstallation: githubUnavailable,
   chooseRepository: githubUnavailable,
   unlink: githubUnavailable,
+  sync: githubUnavailable,
+  // 示範資料沒有連結 repo：沒有 commit
+  taskCommits: () => respond(() => ({ branch: '', commits: [], syncedAt: null })),
 };

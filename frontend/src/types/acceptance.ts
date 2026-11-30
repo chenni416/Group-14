@@ -10,6 +10,8 @@ export interface Delivery {
   unfinished: string;
   questions: string;
   submittedAt: string;
+  /** 由 GitHub 同步偵測到 PR 後自動送審（不是成員手動提交） */
+  auto?: boolean;
 }
 
 export interface SubmitDeliveryInput {
