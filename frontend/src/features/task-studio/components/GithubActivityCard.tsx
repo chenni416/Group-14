@@ -1,6 +1,7 @@
 import { ExternalLink, GitCommitHorizontal, GitPullRequest } from 'lucide-react';
 import { Avatar, Badge, Card, CardHeader, Skeleton } from '@/components/ui';
 import { useTaskCommits } from '@/hooks/useGithubSync';
+import { cn } from '@/lib/cn';
 import { TEST_STATUS } from '@/lib/collab';
 import type { Tone } from '@/lib/constants';
 import { relativeTime } from '@/lib/format';
@@ -80,21 +81,31 @@ function CommitRow({ commit, author }: { commit: BranchCommit; author: Member | 
   );
 }
 
-/** 交付與驗收：GitHub 同步到的 PR 與任務 branch 上的 commit（由看板的「同步 GitHub」更新） */
-export function GithubActivityCard({ task, memberMap }: { task: Task; memberMap: Map<string, Member> }) {
+/**
+ * 交付與驗收：GitHub 同步到的 PR 與任務 branch 上的 commit（由看板的「同步 GitHub」更新）。
+ * 放在固定高度的容器時傳入 h-full：PR 固定在上方，commit 列表在卡片內捲動。
+ */
+export function GithubActivityCard({ task, memberMap, className }: { task: Task; memberMap: Map<string, Member>; className?: string }) {
   const { data, isLoading } = useTaskCommits(task.id);
   const byLogin = new Map([...memberMap.values()].filter((m) => m.githubLogin).map((m) => [m.githubLogin!.toLowerCase(), m]));
   const commits = data?.commits ?? [];
   const synced = data?.syncedAt ? `上次同步 ${relativeTime(data.syncedAt)}` : '尚未同步';
 
   return (
-    <Card className="space-y-4 p-5">
-      <CardHeader title="GitHub" description={`${data?.branch || task.branch} · ${commits.length} 個 commit · ${synced}`} className="mb-0" />
-      {task.pr && <PullRequestRow pr={task.pr} />}
+    <Card className={cn('flex min-h-0 flex-col gap-4 p-5', className)}>
+      <CardHeader title="GitHub" description={`${commits.length} 個 commit · ${synced}`} className="mb-0 shrink-0" />
+      <div className="-mt-2 shrink-0 truncate font-mono text-xs text-gray-500" title={data?.branch || task.branch}>
+        {data?.branch || task.branch}
+      </div>
+      {task.pr && (
+        <div className="shrink-0">
+          <PullRequestRow pr={task.pr} />
+        </div>
+      )}
       {isLoading ? (
         <Skeleton className="h-16" />
       ) : commits.length ? (
-        <ul className="max-h-80 divide-y divide-gray-100 overflow-y-auto">
+        <ul className="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto">
           {commits.map((c) => (
             <CommitRow key={`${c.branch}-${c.sha}`} commit={c} author={c.authorLogin ? byLogin.get(c.authorLogin.toLowerCase()) : undefined} />
           ))}

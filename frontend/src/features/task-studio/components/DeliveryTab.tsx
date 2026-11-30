@@ -12,6 +12,7 @@ import { canReview } from '@/lib/permissions';
 import { USE_MOCK } from '@/services';
 import { useUiStore } from '@/stores/ui.store';
 import { BOARD_STATES, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
+import { AcceptanceCriteria } from './AcceptanceCriteria';
 import { GithubActivityCard } from './GithubActivityCard';
 
 interface Props {
@@ -332,9 +333,20 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
   const editable = canReview(task, me.id);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
+  const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
 
   return (
     <div className="space-y-6">
+      {/* 上方左右兩欄：左邊是 branch 的 commit 與 PR，右邊是驗收條件，兩欄同高、內容多時在卡片內捲動；
+          沒有連結 GitHub 時驗收條件占滿。視窗窄時上下排列，高度依內容 */}
+      {showGithub ? (
+        <div className="grid gap-6 lg:h-[22rem] lg:grid-cols-2">
+          <GithubActivityCard task={task} memberMap={memberMap} className="lg:h-full" />
+          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" />
+        </div>
+      ) : (
+        <AcceptanceCriteria task={task} showDescription={false} />
+      )}
       {task.state === 'IN_PROGRESS' && owner && <DeliveryForm task={task} githubLinked={githubLinked} />}
       {task.state === 'IN_PROGRESS' && !owner && (
         <Card>
@@ -348,7 +360,6 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
       )}
       {task.state === 'IN_PROGRESS' && task.delivery && !owner && <DeliverySummary task={task} />}
       {reviewing && <DeliverySummary task={task} />}
-      {githubLinked && (BOARD_STATES as readonly string[]).includes(task.state) && <GithubActivityCard task={task} memberMap={memberMap} />}
       {reviewing &&
         task.pr &&
         (isLoading || !check ? (
