@@ -26,6 +26,8 @@ interface Notice {
   link?: string | null;
   projectId?: string | null;
   read?: boolean;
+  /** 需要在「確認與認領」頁處理的通知：點擊只導向頁面，不標記已讀 */
+  actionable?: boolean;
 }
 
 /** Demo 用的寫死通知：根據 dependency 與自己的任務（只在 mock 模式顯示） */
@@ -36,18 +38,68 @@ const DEMO_NOTICES: Notice[] = [
   { id: 'n4', type: 'meeting', title: 'Sprint 會議提醒', detail: 'Sprint 3 規劃會議將於明天 14:00 開始', time: '昨天' },
 ];
 
-/** 資料庫的通知轉成畫面用的格式：邀請（type = invite）與團隊加入的動態（type = info） */
+/**
+ * 後端的通知只有一個狀態欄位：pending（待處理）／done（已處理）。
+ * 標記已讀會把通知改成 done，「確認與認領」頁就會把它當成已處理、隱藏接受與認領按鈕，
+ * 但任務本身沒有被接受。所以只有純資訊（info）的通知可以點擊就標記已讀；
+ * 其他通知在成員實際接受、認領、回應後，由後端改成 done。
+ */
+const isActionable = (n: Notification) => n.type !== 'info';
+
+/**
+ * 待處理的通知在通知鈴裡「看過了」的紀錄（只存在這台瀏覽器）。
+ * 只影響通知鈴的未讀標示，不會改變通知在「確認與認領」頁的待處理狀態。
+ */
+const SEEN_KEY = 'taskline.seenNotifications';
+const SEEN_LIMIT = 200;
+function loadSeen(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function saveSeen(ids: string[]) {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify(ids.slice(-SEEN_LIMIT)));
+  } catch {
+    // 無法寫入（例如無痕模式）時只在這次瀏覽有效
+  }
+}
+
+/** 任務相關通知的標題（都在「確認與認領」頁處理） */
+const TASK_TITLES: Partial<Record<Notification['type'], string>> = {
+  invite: '任務指派',
+  review: '審查請求',
+  pool: '可認領的審查',
+  returned: '協商退回',
+  plan: '任務調整',
+  issue: '問題回報',
+  proposal: '新提案',
+  mention: '有人提到你',
+};
+
+/**
+ * 資料庫的通知轉成畫面用的格式。
+ * - 專案邀請（type = invite、沒有任務）與團隊動態（type = info）：後端給 link（加入頁、團隊頁）
+ * - 任務相關的通知：後端沒有 link，點擊後前往「確認與認領」頁處理
+ * - 任務動態（type = info、有任務，例如「已接受任務指派」）：點擊後標為已讀，並前往「確認與認領」頁
+ */
 function toNotice(n: Notification): Notice {
-  const invite = n.type === 'invite';
+  const projectInvite = n.type === 'invite' && !n.taskId;
+  const taskNotice = n.type !== 'info' && !projectInvite;
+  const taskInfo = n.type === 'info' && Boolean(n.taskId);
   return {
     id: n.id,
-    type: invite ? 'invite' : 'team',
-    title: invite ? '專案邀請' : '團隊動態',
+    type: projectInvite ? 'invite' : n.type === 'review' || n.type === 'pool' ? 'review' : 'team',
+    title: taskNotice ? (TASK_TITLES[n.type] ?? '任務通知') : projectInvite ? '專案邀請' : taskInfo ? '任務動態' : '團隊動態',
     detail: n.text,
     time: relativeTime(n.createdAt),
-    link: n.link,
+    link: n.link ?? (taskNotice || taskInfo ? '/inbox' : null),
     projectId: n.projectId,
     read: n.status === 'done',
+    actionable: isActionable(n),
   };
 }
 
@@ -64,6 +116,14 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   /** 示範通知的已讀 id（只存在畫面上） */
   const [readIds, setReadIds] = useState<string[]>([]);
+  /** 待處理的通知已在通知鈴看過（不會改變它的待處理狀態） */
+  const [seenIds, setSeenIds] = useState<string[]>(loadSeen);
+  const markSeen = (ids: string[]) =>
+    setSeenIds((prev) => {
+      const next = [...prev.filter((id) => !ids.includes(id)), ...ids];
+      saveSeen(next);
+      return next;
+    });
   const ref = useRef<HTMLDivElement>(null);
   const drawer = useTaskDrawer();
   const navigate = useNavigate();
@@ -78,7 +138,7 @@ export function NotificationBell() {
     refetchInterval: 60_000,
   });
   const NOTICES: Notice[] = AUTH_ENABLED ? (data ?? []).map(toNotice) : DEMO_NOTICES;
-  const isRead = (n: Notice) => (AUTH_ENABLED ? Boolean(n.read) : readIds.includes(n.id));
+  const isRead = (n: Notice) => (AUTH_ENABLED ? Boolean(n.read) || seenIds.includes(n.id) : readIds.includes(n.id));
   const unread = NOTICES.filter((n) => !isRead(n)).length;
   const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.notifications });
 
@@ -101,7 +161,9 @@ export function NotificationBell() {
       }
       return;
     }
-    if (!n.read) {
+    // 待處理的通知只導向頁面，由使用者在頁面上決定是否接受（不在這裡標記已讀）
+    if (n.actionable) markSeen([n.id]);
+    else if (!n.read) {
       await api.notifications.markRead(n.id);
       void refresh();
     }
@@ -113,7 +175,12 @@ export function NotificationBell() {
 
   const markAll = async () => {
     if (!AUTH_ENABLED) return setReadIds(NOTICES.map((n) => n.id));
-    await api.notifications.markAllRead();
+    // 「全部標為已讀」也只處理純資訊的通知，避免待接受的任務被當成已處理
+    // 待處理的通知只在通知鈴標為看過，仍留在確認與認領頁等你處理
+    const unreadNotices = NOTICES.filter((n) => !isRead(n));
+    markSeen(unreadNotices.filter((n) => n.actionable).map((n) => n.id));
+    const infoIds = unreadNotices.filter((n) => !n.actionable).map((n) => n.id);
+    await Promise.all(infoIds.map((id) => api.notifications.markRead(id)));
     void refresh();
   };
 
