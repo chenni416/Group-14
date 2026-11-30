@@ -46,7 +46,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
      └─ github_installations；projects 寫入 repo 資訊
 
 ⑤ 系統讀取 repo 的 PR、審查、CI、commit，依 branch 名稱對應到任務
-     └─ github_pull_requests、github_commits（快取）
+     └─ github_pull_requests、github_commits（任務 branch 的 commit）
 
 ⑥ PR 合併到預設 branch 時，對應的任務自動改為完成（DONE）
      └─ tasks 寫入完成時間與來源；github_pull_requests 記錄合併資訊
@@ -86,7 +86,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 | `project_invitations` | 用 GitHub 帳號邀請成員 | 必要 | |
 | `github_installations` | GitHub App 安裝紀錄 | 必要 | |
 | `github_pull_requests` | PR 狀態快照 | 必要 | |
-| `github_commits` | 最近 commit 的快取 | 建議 | 第一版也可以每次即時讀取，不建這張 |
+| `github_commits` | 任務 branch 上的 commit | 必要 | 判斷任務開始開發、在「交付與驗收」列出 |
 | `github_webhook_events` | webhook 原始事件 | 必要（可晚一點建） | 部署後啟用 webhook 時使用 |
 | `tasks` | 任務 | 其他成員負責 | 只需要確認有 `code` 欄位，見 3.9 |
 
@@ -255,6 +255,7 @@ Leader 把 GitHub App 安裝到帳號或組織時建立。一個安裝可以授�
 | `repo_id` | bigint | ✓ | | 所屬 repo 的 GitHub id |
 | `number` | integer | ✓ | | PR 編號，例如 `#33` |
 | `title` | text | ✓ | | |
+| `body` | text | ✓ | `''` | PR 說明；AI 驗收檢查當作 PR 摘要 |
 | `url` | text | ✓ | | PR 網址 |
 | `author_login` | text | ✓ | | 開 PR 的人 |
 | `author_github_id` | bigint | | | 開 PR 的人的 GitHub id，用來對應 `members.github_id` |
@@ -267,6 +268,7 @@ Leader 把 GitHub App 安裝到帳號或組織時建立。一個安裝可以授�
 | `requested_reviewers` | text[] | ✓ | `'{}'` | 被要求審查的 GitHub 帳號 |
 | `checks_state` | text | ✓ | `'none'` | CI 結果：`none`、`pending`、`passed`、`failed`（`CHECK`），對應前端 `PullRequest.tests` |
 | `changed_files` | integer | ✓ | `0` | |
+| `changed_file_paths` | text[] | ✓ | `'{}'` | 變更的檔案路徑；AI 驗收檢查用 |
 | `additions` | integer | ✓ | `0` | |
 | `deletions` | integer | ✓ | `0` | |
 | `task_code` | text | | | 從 `head_branch` 解析出的任務編號，例如 `S-221`；解析不到時為空 |
@@ -287,9 +289,10 @@ Leader 把 GitHub App 安裝到帳號或組織時建立。一個安裝可以授�
 - `(project_id, task_code)`：依任務查詢 PR
 - `task_id`
 
-### 3.7 `github_commits`：最近 commit 的快取（建議）
+### 3.7 `github_commits`：任務 branch 上的 commit
 
-顯示專案最近動態用，只需要保留預設 branch 最近一段時間（例如 90 天或最近 500 筆）。第一版也可以不建這張，改為每次即時讀取。
+同步時讀取每個任務 branch 相對於預設 branch 多出的 commit（GitHub compare `{預設 branch}...{任務 branch}`），
+不會把預設 branch 的歷史一起帶進來。用途：任務在 `TODO` 時偵測到 commit 就改為 `IN_PROGRESS`；「交付與驗收」列出這個 branch 的 commit。
 
 | 欄位 | 型別 | 必填 | 預設 | 說明 |
 |---|---|---|---|---|
@@ -297,20 +300,22 @@ Leader 把 GitHub App 安裝到帳號或組織時建立。一個安裝可以授�
 | `project_id` | uuid | ✓ | | FK → `projects.id`，`ON DELETE CASCADE` |
 | `repo_id` | bigint | ✓ | | |
 | `sha` | text | ✓ | | commit SHA |
-| `branch` | text | ✓ | | 讀取時所在的 branch（預設 branch） |
+| `branch` | text | ✓ | | 任務 branch，例如 `feat/S221-planning-split` |
 | `message` | text | ✓ | | commit 訊息第一行 |
 | `author_login` | text | | | GitHub 帳號；作者沒有綁定 GitHub 時為空 |
 | `author_name` | text | ✓ | | git 設定的作者名稱 |
 | `author_github_id` | bigint | | | 對應 `members.github_id` |
 | `url` | text | ✓ | | |
 | `pull_request_number` | integer | | | 由 PR 合併產生時記錄 |
-| `task_code` | text | | | 從 commit 訊息或所屬 PR 解析的任務編號 |
+| `task_code` | text | | | 從 branch 名稱解析的任務編號 |
+| `task_id` | uuid | | | FK → `tasks.id`，`ON DELETE CASCADE` |
 | `committed_at` | timestamptz | ✓ | | |
 | `synced_at` | timestamptz | ✓ | `now()` | |
 
 索引與約束：
-- `UNIQUE (repo_id, sha)`
+- `UNIQUE (repo_id, branch, sha)`：同一個 commit 可能出現在多個任務 branch
 - `(project_id, committed_at DESC)`
+- `(task_id, committed_at DESC)`
 
 ### 3.8 `github_webhook_events`：webhook 原始事件
 
@@ -399,7 +404,7 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 | 邀請用什麼比對？ | **GitHub 帳號名稱**（存小寫），能查到 GitHub id 時一併比對 | `project_invitations.github_login`、`github_id` |
 | PR 合併後要自動把任務改成完成嗎？ | **要**，合併到預設 branch 即自動完成（規則見[第 1 節](#1-功能流程與資料表的關係)） | `tasks.completed_at`、`completion_source`、`completed_by_pull_request_id`；`github_pull_requests` 的合併欄位 |
 | 使用者名稱怎麼決定？ | 以 **GitHub 帳號名稱**作為使用者 ID 與預設名稱，可在設定頁修改顯示名稱 | `members.github_login`、`display_name` |
-| commit 要存資料庫嗎？ | 第一版可以每次即時讀取；需要顯示歷史或減少 API 呼叫時再啟用 `github_commits` | `github_commits` |
+| commit 要存資料庫嗎？ | **要**，存任務 branch 的 commit（不存預設 branch 的歷史），同步時寫入 | `github_commits` |
 
 ---
 

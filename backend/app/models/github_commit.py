@@ -1,6 +1,8 @@
-"""github_commits：預設 branch 最近 commit 的快取。
+"""github_commits：任務 branch 上的 commit。
 
-規格見 docs/github.md 3.7（建議）。顯示專案最近動態用，只保留最近一段時間（例如 90 天或最近 500 筆）。
+規格見 docs/github.md 3.7。同步時讀取每個任務 branch 相對於預設 branch 多出的 commit（compare），
+用來判斷任務是否開始開發（TODO → IN_PROGRESS），並在「交付與驗收」列出這個 branch 的 commit。
+同一個 commit 可能出現在多個 branch（例如從另一個任務 branch 切出來），所以唯一鍵包含 branch。
 """
 
 import uuid
@@ -21,7 +23,7 @@ class GithubCommit(Base):
     sha: Mapped[str] = mapped_column(Text)
     """commit SHA"""
     branch: Mapped[str] = mapped_column(Text)
-    """讀取時所在的 branch（預設 branch）"""
+    """所在的任務 branch，例如 feat/S221-planning-split"""
     message: Mapped[str] = mapped_column(Text)
     """commit 訊息第一行"""
     author_login: Mapped[str | None] = mapped_column(Text)
@@ -34,12 +36,16 @@ class GithubCommit(Base):
     pull_request_number: Mapped[int | None] = mapped_column(Integer)
     """由 PR 合併產生時記錄"""
     task_code: Mapped[str | None] = mapped_column(Text)
-    """從 commit 訊息或所屬 PR 解析的任務編號"""
+    """從 branch 名稱解析的任務編號，例如 S-221"""
+    task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("tasks.id", ondelete="CASCADE", use_alter=True))
+    """對應的任務；任務刪除時一起刪除"""
     committed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
-        UniqueConstraint("repo_id", "sha", name="uq_github_commits_repo_id_sha"),
+        UniqueConstraint("repo_id", "branch", "sha", name="uq_github_commits_repo_id_branch_sha"),
         # 依專案列出最近的 commit（新的在前）
         Index("ix_github_commits_project_id_committed_at", "project_id", text("committed_at DESC")),
+        # 「交付與驗收」依任務列出 commit
+        Index("ix_github_commits_task_id_committed_at", "task_id", text("committed_at DESC")),
     )

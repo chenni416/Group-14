@@ -39,6 +39,8 @@ class GithubPullRequest(Base):
     number: Mapped[int] = mapped_column(Integer)
     """PR 編號，例如 #33"""
     title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text, server_default="")
+    """PR 說明；AI 驗收檢查當作 PR 摘要"""
     url: Mapped[str] = mapped_column(Text)
     author_login: Mapped[str] = mapped_column(Text)
     """開 PR 的人"""
@@ -60,6 +62,8 @@ class GithubPullRequest(Base):
     checks_state: Mapped[str] = mapped_column(Text, server_default="none")
     """CI 結果：none、pending、passed、failed（對應前端 PullRequest.tests）"""
     changed_files: Mapped[int] = mapped_column(Integer, server_default="0")
+    changed_file_paths: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    """變更的檔案路徑；AI 驗收檢查用"""
     additions: Mapped[int] = mapped_column(Integer, server_default="0")
     deletions: Mapped[int] = mapped_column(Integer, server_default="0")
     task_code: Mapped[str | None] = mapped_column(Text)

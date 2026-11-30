@@ -45,7 +45,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `retros`、`retro_entries`、`retro_actions` | Sprint 回顧、成員填寫的內容、改善行動 | `Retro` |
 | `github_installations` | GitHub App 安裝紀錄 | — |
 | `github_pull_requests` | PR 狀態快照 | `PullRequest` |
-| `github_commits` | 預設 branch 最近 commit 的快取 | — |
+| `github_commits` | 任務 branch 上的 commit | — |
 | `github_webhook_events` | GitHub webhook 的原始事件 | — |
 
 共 28 張。另外 `alembic_version` 是 Alembic 記錄遷移進度的表。
