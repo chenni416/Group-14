@@ -147,3 +147,129 @@ def test_state_round_trip_and_expiry() -> None:
     assert verify_state(state) == (project_id, member_id)
     with pytest.raises(ApiError):
         verify_state(state, now=time.time() + STATE_TTL_SECONDS + 1)
+
+
+# ---------- 讀取 repo 內容 ----------
+
+
+def _commit_json(sha: str, date: str, message: str = "feat: x\n\nbody", login: str | None = "amy") -> dict:
+    return {
+        "sha": sha,
+        "html_url": f"https://github.com/o/r/commit/{sha}",
+        "commit": {"message": message, "author": {"name": "Amy", "date": date}},
+        "author": {"login": login, "id": 42} if login else None,
+    }
+
+
+def test_list_branches_paginates(monkeypatch: pytest.MonkeyPatch) -> None:
+    def branches(kwargs):
+        page = kwargs["params"]["page"]
+        count = 100 if page == 1 else 1
+        return 200, [{"name": f"b{page}-{i}", "commit": {"sha": "s"}} for i in range(count)]
+
+    use(monkeypatch, {("GET", "/repos/o/r/branches"): branches})
+    names = [b.name for b in gh.list_branches("tok", "o/r")]
+    assert len(names) == 101 and names[-1] == "b2-0"
+
+
+def test_branch_commits_uses_compare_and_sorts_newest_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = {
+        "commits": [
+            _commit_json("a1", "2026-11-01T10:00:00Z"),
+            _commit_json("a2", "2026-11-02T10:00:00Z", message="fix: y", login=None),
+        ]
+    }
+    fake = use(monkeypatch, {("GET", "/repos/o/r/compare/main...feat/S221-split"): (200, body)})
+    commits = gh.branch_commits("tok", "o/r", "main", "feat/S221-split")
+    assert fake.calls[0][1] == "/repos/o/r/compare/main...feat/S221-split"  # branch 的 / 不編碼
+    assert [c.sha for c in commits] == ["a2", "a1"]
+    assert commits[1].message == "feat: x"  # 只取第一行
+    assert commits[1].author_login == "amy" and commits[1].author_github_id == 42
+    assert commits[0].author_login is None and commits[0].author_name == "Amy"
+
+
+def test_branch_commits_missing_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    use(monkeypatch, {("GET", "/repos/o/r/compare/main...gone"): (404, {})})
+    with pytest.raises(ApiError) as exc:
+        gh.branch_commits("tok", "o/r", "main", "gone")
+    assert exc.value.code == "GITHUB_NOT_FOUND"
+
+
+def _pr_json(number: int, *, state: str = "open", merged_at: str | None = None, draft: bool = False) -> dict:
+    return {
+        "id": 9000 + number,
+        "number": number,
+        "title": f"PR {number}",
+        "body": None,
+        "html_url": f"https://github.com/o/r/pull/{number}",
+        "user": {"login": "amy", "id": 42},
+        "head": {"ref": "feat/S221-split", "sha": "h1"},
+        "base": {"ref": "main"},
+        "state": state,
+        "draft": draft,
+        "requested_reviewers": [{"login": "bob"}],
+        "created_at": "2026-11-01T10:00:00Z",
+        "merged_at": merged_at,
+        "closed_at": merged_at,
+        "merge_commit_sha": "m1" if merged_at else None,
+        "updated_at": "2026-11-03T10:00:00Z",
+    }
+
+
+def test_list_pull_requests_maps_merged_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    prs = [_pr_json(1), _pr_json(2, state="closed", merged_at="2026-11-03T10:00:00Z"), _pr_json(3, state="closed")]
+    fake = use(monkeypatch, {("GET", "/repos/o/r/pulls"): (200, prs)})
+    result = gh.list_pull_requests("tok", "o/r")
+    assert [p.state for p in result] == ["open", "merged", "closed"]
+    assert result[0].body == "" and result[0].requested_reviewers == ["bob"]
+    assert fake.calls[0][2]["params"]["state"] == "all"
+
+
+def test_pull_request_detail(monkeypatch: pytest.MonkeyPatch) -> None:
+    pr = gh._pull_request(_pr_json(5))
+    reviews = [
+        {"state": "CHANGES_REQUESTED", "user": {"login": "bob"}},
+        {"state": "APPROVED", "user": {"login": "bob"}},  # bob 後來核准了
+        {"state": "COMMENTED", "user": {"login": "bob"}},  # 之後的留言不覆蓋核准
+        {"state": "COMMENTED", "user": {"login": "cat"}},
+    ]
+    runs = {
+        "check_runs": [
+            {"status": "completed", "conclusion": "success"},
+            {"status": "completed", "conclusion": "skipped"},
+        ]
+    }
+    use(
+        monkeypatch,
+        {
+            ("GET", "/repos/o/r/pulls/5"): (200, {"additions": 10, "deletions": 2, "merged_by": None}),
+            ("GET", "/repos/o/r/pulls/5/files"): (200, [{"filename": "a.py"}, {"filename": "b.ts"}]),
+            ("GET", "/repos/o/r/pulls/5/reviews"): (200, reviews),
+            ("GET", "/repos/o/r/commits/h1/check-runs"): (200, runs),
+        },
+    )
+    detail = gh.pull_request_detail("tok", "o/r", pr)
+    assert detail.changed_files == ["a.py", "b.ts"]
+    assert (detail.additions, detail.deletions) == (10, 2)
+    assert detail.review_state == "approved"
+    assert detail.checks_state == "passed"
+
+
+def test_review_and_checks_state_rules() -> None:
+    assert gh._review_state([]) == "none"
+    assert (
+        gh._review_state(
+            [{"state": "APPROVED", "user": {"login": "a"}}, {"state": "CHANGES_REQUESTED", "user": {"login": "b"}}]
+        )
+        == "changes_requested"
+    )
+    assert gh._checks_state([]) == "none"
+    assert gh._checks_state([{"status": "in_progress"}]) == "pending"
+    assert gh._checks_state([{"status": "completed", "conclusion": "failure"}]) == "failed"
+
+
+def test_repo_forbidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    use(monkeypatch, {("GET", "/repos/o/r/branches"): (403, {})})
+    with pytest.raises(ApiError) as exc:
+        gh.list_branches("tok", "o/r")
+    assert exc.value.code == "GITHUB_FORBIDDEN"

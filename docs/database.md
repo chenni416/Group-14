@@ -45,7 +45,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `retros`、`retro_entries`、`retro_actions` | Sprint 回顧、成員填寫的內容、改善行動 | `Retro` |
 | `github_installations` | GitHub App 安裝紀錄 | — |
 | `github_pull_requests` | PR 狀態快照 | `PullRequest` |
-| `github_commits` | 預設 branch 最近 commit 的快取 | — |
+| `github_commits` | 任務 branch 上的 commit | — |
 | `github_webhook_events` | GitHub webhook 的原始事件 | — |
 
 共 28 張。另外 `alembic_version` 是 Alembic 記錄遷移進度的表。
@@ -598,7 +598,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | 提案、留言 | `proposals`、`proposal_comments`、`task_comments` | ✅ 已接上：提案決策可寫入延續事項，留言 @ 會通知 |
 | 燃盡圖 | `tasks.completed_at` | ✅ 已接上：以當地工作日計算 |
 | repo 綁定 | `projects.github_*`、`github_installations` | ✅ 已接上 |
-| PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ⏳ 資料表已建立，同步與 webhook 尚未實作；`Task.pr` 只讀 |
+| PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ✅ 手動同步已接上（`POST /github/sync`）；⏳ webhook 尚未實作；`Task.pr` 只讀 |
 
 **資料怎麼讀寫**有兩種：
 

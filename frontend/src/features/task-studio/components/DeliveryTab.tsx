@@ -1,6 +1,7 @@
 import { ExternalLink, GitPullRequest, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Textarea } from '@/components/ui';
+import { useProject } from '@/hooks/queries';
 import { useAcceptanceCheck, useAcceptanceRecords, useExecutionPlans, useIssues } from '@/hooks/useCollab';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { AC_VERDICT, TEST_STATUS, isOpenIssue } from '@/lib/collab';
@@ -10,7 +11,10 @@ import { mention, relativeTime } from '@/lib/format';
 import { canReview } from '@/lib/permissions';
 import { USE_MOCK } from '@/services';
 import { useUiStore } from '@/stores/ui.store';
-import type { AcceptanceCheck, AcVerdict, Member, SubmitDeliveryInput, Task } from '@/types';
+import { BOARD_STATES, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
+import { AcceptanceCriteria } from './AcceptanceCriteria';
+import { GithubActivityCard } from './GithubActivityCard';
+import { PullRequestDetail } from './PullRequestDetail';
 
 interface Props {
   task: Task;
@@ -18,14 +22,17 @@ interface Props {
   memberMap: Map<string, Member>;
 }
 
-/** G5（成員端）：送審時提交交付內容。PR 連結只是文字輸入，不串 GitHub。 */
-function DeliveryForm({ task }: { task: Task }) {
+/**
+ * G5（成員端）：送審時提交交付內容。
+ * 連結 GitHub 時，同步偵測到 PR 會自動填入並送審；這裡仍可手動送審（例如沒有連結 repo、或想先補充說明）。
+ */
+function DeliveryForm({ task, githubLinked }: { task: Task; githubLinked: boolean }) {
   const { submitReview } = useTaskActions();
   const { data: plans = [] } = useExecutionPlans();
   const { data: issues = [] } = useIssues();
   const prev = task.delivery;
   const [form, setForm] = useState<SubmitDeliveryInput>({
-    prUrl: prev?.prUrl ?? '',
+    prUrl: prev?.prUrl || task.pr?.url || '',
     deliverables: task.deliverables.map((text) => ({ text, provided: prev?.deliverables.find((d) => d.text === text)?.provided ?? false })),
     testNote: prev?.testNote ?? '',
     unfinished: prev?.unfinished ?? '',
@@ -51,7 +58,9 @@ function DeliveryForm({ task }: { task: Task }) {
         <p className="mt-1 text-xs text-gray-500">
           {USE_MOCK
             ? '原型中只記錄文字，不會連到 GitHub；PR 內容與測試結果由 mock 資料產生。'
-            : '已連結 GitHub 時，PR 狀態與測試結果由 GitHub 整合同步；否則只記錄連結。'}
+            : githubLinked
+              ? '開 PR 後到看板按「同步 GitHub」，系統會自動填入 PR 並送審；也可以在這裡手動送審。'
+              : '專案沒有連結 GitHub，只記錄 PR 連結。'}
         </p>
       </Field>
       <div>
@@ -121,12 +130,28 @@ function DeliverySummary({ task }: { task: Task }) {
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
   return (
     <Card className="space-y-3 p-5">
-      <CardHeader title="已提交的交付" description={`提交於 ${relativeTime(d.submittedAt)}`} className="mb-0" />
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <ExternalLink className="h-4 w-4 text-gray-400" strokeWidth={1.75} />
-        <span className="break-all font-mono text-xs text-gray-700">{d.prUrl}</span>
-        {USE_MOCK && <Badge>mock</Badge>}
-      </div>
+      <CardHeader
+        title="已提交的交付"
+        description={d.auto ? `GitHub 同步偵測到 PR，${relativeTime(d.submittedAt)}自動送審` : `提交於 ${relativeTime(d.submittedAt)}`}
+        action={d.auto ? <Badge tone="sky">自動送審</Badge> : undefined}
+        className="mb-0"
+      />
+      {/* 有同步到 PR 時顯示完整 PR；沒有連結 GitHub（手動送審）時只有成員填的連結 */}
+      {task.pr ? (
+        <PullRequestDetail pr={task.pr} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <ExternalLink className="h-4 w-4 text-gray-400" strokeWidth={1.75} />
+          {/^https?:\/\//.test(d.prUrl) ? (
+            <a href={d.prUrl} target="_blank" rel="noreferrer" className="break-all font-mono text-xs text-gray-700 hover:underline">
+              {d.prUrl}
+            </a>
+          ) : (
+            <span className="break-all font-mono text-xs text-gray-700">{d.prUrl}</span>
+          )}
+          {USE_MOCK && <Badge>mock</Badge>}
+        </div>
+      )}
       <div>
         <div className="mb-1 text-xs font-medium text-gray-500">交付物</div>
         <ul className="space-y-1 text-sm">
@@ -312,10 +337,23 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
   const reviewing = task.state === 'IN_REVIEW' || task.state === 'DONE';
   const { data: check, isLoading } = useAcceptanceCheck(task.id, reviewing && !!task.pr);
   const editable = canReview(task, me.id);
+  const { data: project } = useProject();
+  const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
+  const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
 
   return (
     <div className="space-y-6">
-      {task.state === 'IN_PROGRESS' && owner && <DeliveryForm task={task} />}
+      {/* 上方左右兩欄：左邊是 branch 的 commit 與 PR，右邊是驗收條件，兩欄同高、內容多時在卡片內捲動；
+          沒有連結 GitHub 時驗收條件占滿。視窗窄時上下排列，高度依內容 */}
+      {showGithub ? (
+        <div className="grid gap-6 lg:h-[22rem] lg:grid-cols-2">
+          <GithubActivityCard task={task} memberMap={memberMap} className="lg:h-full" />
+          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" />
+        </div>
+      ) : (
+        <AcceptanceCriteria task={task} showDescription={false} />
+      )}
+      {task.state === 'IN_PROGRESS' && owner && <DeliveryForm task={task} githubLinked={githubLinked} />}
       {task.state === 'IN_PROGRESS' && !owner && (
         <Card>
           <EmptyState icon={GitPullRequest} title="開發中" description="負責人提交交付並送審後，這裡會顯示交付內容與 AI 驗收檢查。" />

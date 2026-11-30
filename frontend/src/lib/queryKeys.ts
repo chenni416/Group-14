@@ -23,6 +23,8 @@ export const queryKeys = {
   retro: (sprintId: number) => ['retros', sprintId] as const,
   acceptanceCheck: (taskId: string) => ['tasks', taskId, 'acceptance'] as const,
   acceptanceRecords: (taskId: string) => ['tasks', taskId, 'records'] as const,
+  /** 放在 tasks 底下：同步後讓 tasks 失效時一起重新抓取 */
+  taskCommits: (taskId: string) => ['tasks', taskId, 'commits'] as const,
   notifications: ['notifications'] as const,
   comments: (taskId: string) => ['tasks', taskId, 'comments'] as const,
   chat: (taskId: string) => ['tasks', taskId, 'chat'] as const,

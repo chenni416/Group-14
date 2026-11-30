@@ -160,5 +160,7 @@ export const httpServices: Services = {
     completeInstallation: (input) => data(http.post('/github/installations', input)),
     chooseRepository: (repoFullName) => data(http.put('/github/repository', { repoFullName })),
     unlink: () => data(http.delete('/github/repository')),
+    sync: () => data(http.post('/github/sync')),
+    taskCommits: (taskId) => data(http.get(`/tasks/${taskId}/commits`)),
   },
 };
