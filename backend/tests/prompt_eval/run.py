@@ -2,7 +2,7 @@
 
     uv run python -m tests.prompt_eval.run --static    # 不呼叫 API：檢查提示詞與輸出欄位、輸入區塊是否一致
     uv run python -m tests.prompt_eval.run --dry-run   # 不呼叫 API：輸出每個案例的 system／user，可貼到網頁版測試
-    uv run python -m tests.prompt_eval.run             # 呼叫 API 跑全部案例（需要 .env 的 OPENAI_API_KEY）
+    uv run python -m tests.prompt_eval.run             # 呼叫 API 跑全部案例（需要 .env 的 ANTHROPIC_API_KEY）
     uv run python -m tests.prompt_eval.run --case C08 --repeat 3
     uv run python -m tests.prompt_eval.run --prompts-dir /tmp/v01/backend/app/ai/prompts --label v0.1
 
@@ -132,7 +132,7 @@ def run_live(cases: list[Case], repeat: int, label: str) -> int:
     summary = f"""# Prompt 測試結果：{label}
 
 - 時間：{datetime.now():%Y-%m-%d %H:%M}
-- 模型：{settings.openai_model}；temperature：{settings.openai_temperature}（文字 {settings.openai_text_temperature}）
+- 模型：{settings.anthropic_model}；思考深度（effort）：{settings.anthropic_effort}
 - 提示詞資料夾：{prompt_module._DIR}
 - 每個案例執行 {repeat} 次；自動檢查「全部 {repeat} 次都通過」才算通過
 - 自動檢查通過：**{total_pass}/{total}**

@@ -1,4 +1,4 @@
-"""AI 服務層：用假的 LLM 驗證輸出的校正與防呆（不呼叫 OpenAI）"""
+"""AI 服務層：用假的 LLM 驗證輸出的校正與防呆（不呼叫模型）"""
 
 from datetime import date
 

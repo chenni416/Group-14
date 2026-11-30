@@ -52,6 +52,15 @@ def test_find_and_mask_secrets() -> None:
     assert find_secrets([f"OPENAI_API_KEY={PLACEHOLDER}"]) == set()
 
 
+def test_anthropic_api_keys_are_found_and_masked() -> None:
+    """Anthropic 金鑰（sk-ant-…）也要遮蔽：寫在 .env 範例或直接出現在文件裡都一樣"""
+    key = "sk-ant-api03-AbCdEfGh1234567890-xyz_ABCDEF"
+    assert find_secrets([f"ANTHROPIC_API_KEY={key}"]) == {key}
+    assert find_secrets([f"貼在文件裡的金鑰 {key} 不要外流"]) == {key}
+    assert key not in mask(f"請用 {key} 呼叫")
+    assert find_secrets([f"ANTHROPIC_API_KEY={PLACEHOLDER}"]) == set()
+
+
 def test_chat_does_not_send_or_return_secret_values() -> None:
     leaked = s.LlmChat(
         answer="請在 .env 設定 GITHUB_WEBHOOK_SECRET=whsec_test_123456",

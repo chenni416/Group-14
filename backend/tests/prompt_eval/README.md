@@ -23,7 +23,7 @@
 uv run python -m tests.prompt_eval.run --static      # 靜態檢查
 uv run python -m tests.prompt_eval.run --dry-run     # 輸出每個案例的 system / user 到 results/，可貼到網頁版聊天測試
 
-# 2. 需要 backend/.env 的 OPENAI_API_KEY
+# 2. 需要 backend/.env 的 ANTHROPIC_API_KEY
 uv run python -m tests.prompt_eval.run                        # 全部案例各跑 1 次（約 16 次 API 呼叫）
 uv run python -m tests.prompt_eval.run --repeat 3 --label v0.2   # 每個案例跑 3 次，檢查穩定度
 uv run python -m tests.prompt_eval.run --case C08 --case C09     # 只跑指定案例
@@ -43,7 +43,7 @@ uv run python -m tests.prompt_eval.run --label v0.2
 
 1. **自動檢查**（`cases.py` 的 `check_*`）：檢查模型原始輸出與程式校正後的結果，例如行號是否存在、點數是否在允許值內、是否洩漏金鑰。`--repeat N` 時，**N 次都通過**才算通過。
 2. **人工評分**（`summary.md` 最後的表格）：自動檢查判斷不了的品質，例如「Story 能否獨立驗收」。看 `raw.jsonl` 的輸出後填 0（不符合）、1（部分符合）、2（符合）。
-3. **溫度與隨機性**：`OPENAI_TEMPERATURE` 預設 0.2，結果仍可能每次不同。判斷某個提示詞修改有沒有效果時，用 `--repeat 3` 比較通過次數，不要只看一次。
+3. **隨機性**：模型的輸出每次可能不同（`claude-sonnet-5-5`、`claude-opus-5-5` 都不能設定 temperature，也無法固定）。判斷某個提示詞修改有沒有效果時，用 `--repeat 3` 比較通過次數，不要只看一次。
 
 ## 案例分布
 

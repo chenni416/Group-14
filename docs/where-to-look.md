@@ -22,7 +22,7 @@
           │     ├─ GitHub 登入的成員：api/deps.py 的 ProjectStore ── repo/db_store.py
           │     │     請求開始從資料庫載入「目前專案」成 MemoryStore → 流程照舊修改 → 成功結束才把有變動的資料寫回
           │     └─ 示範成員（X-Demo-User）：repo/memory.py（全域、不分專案、重啟重置）＋ repo/seed.py
-          └─ AI（*_ai.py、task_planning.py）→ ai/llm.py → OpenAI；提示詞在 ai/prompts/*.md
+          └─ AI（*_ai.py、task_planning.py）→ ai/llm.py → Anthropic（Claude）；提示詞在 ai/prompts/*.md
 ```
 
 **判斷一個端點走哪條路：** 看 [api-status.md](api-status.md) 的「資料來源」欄。
@@ -41,7 +41,7 @@
 | `remaining connection slots`、`prepared statement ... does not exist` | `DATABASE_URL` 要用 port 6543（`app/db/session.py`、[database.md](database.md) 第 8 節） |
 | `alembic upgrade` 失敗、`alembic heads` 出現兩行 | 遷移分岔或遷移檔不在 `main`（[database.md](database.md) 第 8 節）；遷移檔在 `backend/alembic/versions/` |
 | AI 回傳怪異、數量對不上 | 開發環境開 `http://localhost:8000/api/dev/ai-logs/view`：每次呼叫的 prompt、模型原始輸出、程式丟棄或修正了什麼（`app/ai/audit.py`，檔案在 `backend/logs/ai-calls.jsonl`）。校正邏輯在 `services/task_planning.py`、`planning.py`、`sprint_ai.py` 等 `*_ai.py`；提示詞在 `app/ai/prompts/*.md`（改完要重啟後端） |
-| AI 429／502／504、`AI_NOT_CONFIGURED` | `app/ai/llm.py` 的 `_to_api_error`；`backend/.env` 的 `OPENAI_API_KEY` |
+| AI 429／502／504、`AI_NOT_CONFIGURED` | `app/ai/llm.py` 的 `_to_api_error`；`backend/.env` 的 `ANTHROPIC_API_KEY` |
 | GitHub 連結失敗（`GITHUB_NOT_CONFIGURED`、`INVALID_STATE`、`INSTALLATION_NOT_YOURS`、`REPO_ALREADY_LINKED`） | `services/github_link.py`（流程與檢查）、`integrations/github/client.py`（呼叫 GitHub）、`integrations/github/state.py`（state 簽章，30 分鐘期限）；流程見 [github.md](github.md) 第 8 節 |
 | 邀請、邀請碼、加入申請 | `services/invitations.py`、`services/join_codes.py`，路由 `api/routes/invitations.py`、`join_codes.py` |
 | 通知少了或對不上 | 邀請類通知走資料庫（`services/notifications.py`）；派工、審查等任務通知由流程呼叫 `MemoryStore.notify`，請求結束時由 `repo/db_store.py` 寫進 notifications；問題、提案、留言 @ 的通知由各自的服務直接寫入（`services/issues.py`、`proposals.py`、`task_comments.py`）。前端 `components/layout/NotificationBell.tsx` 每 60 秒輪詢 |

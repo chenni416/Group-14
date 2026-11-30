@@ -1,8 +1,8 @@
-"""AI 呼叫稽核紀錄：每個有呼叫 OpenAI 的 API 請求，寫成一筆完整紀錄（JSON Lines）。
+"""AI 呼叫稽核紀錄：每個有呼叫 LLM（Anthropic Claude）的 API 請求，寫成一筆完整紀錄（JSON Lines）。
 
 一筆紀錄包含：
 - request：前端送來的請求（路徑、身分、內容）
-- llm_calls：每一次呼叫模型的提示詞（system / user）、模型、temperature、token 用量、模型原始回傳、耗時、錯誤
+- llm_calls：每一次呼叫模型的提示詞（system / user）、模型、effort（思考深度）、token 用量、模型原始回傳、耗時、錯誤
 - adjustments：程式對模型輸出做的捨棄與修正（例如丟掉編造的行號、移除循環相依、驗算 capacity）
 - response：API 回給前端的狀態碼與內容（網頁收到的就是這份）
 
@@ -10,7 +10,7 @@
 開發環境可以用 `GET /api/dev/ai-logs` 查看最近的紀錄。
 
 實作方式：middleware 在每個請求開始時建立一個 Record 放進 ContextVar，
-`OpenAILlm` 與各服務在處理過程中呼叫 `llm_call()`、`note()` 加進去，請求結束時由 middleware 寫檔。
+`AnthropicLlm` 與各服務在處理過程中呼叫 `llm_call()`、`note()` 加進去，請求結束時由 middleware 寫檔。
 沒有呼叫模型的請求不會寫入。
 """
 

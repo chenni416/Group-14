@@ -43,7 +43,7 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
         {messages?.map((m) =>
           m.role === 'user' ? (
             <div key={m.id} className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-neutral-900 px-4 py-2.5 text-sm text-white">
-              {m.text}
+              <span className="whitespace-pre-wrap break-words">{m.text}</span>
             </div>
           ) : (
             <div key={m.id} className="max-w-[92%] rounded-2xl rounded-bl-md border border-violet-100 bg-violet-50/50 px-4 py-3 text-sm text-gray-700">
@@ -51,7 +51,7 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
                 <Sparkles className="h-3 w-3" strokeWidth={2} />
                 AI Generated
               </div>
-              {m.text}
+              <div className="whitespace-pre-wrap break-words">{m.text}</div>
               {m.promptAddition && (
                 <div className="mt-2 rounded-xl bg-white px-3 py-2 text-xs text-gray-600">
                   <span className="font-medium text-gray-900">+ Prompt v{m.promptVersion}：</span>

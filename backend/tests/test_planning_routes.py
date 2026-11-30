@@ -344,7 +344,7 @@ def test_start_without_planning_sprint_then_create_sprint_3() -> None:
 
     fresh = build_seed(planning_sprint=False)
     app.dependency_overrides[get_store] = lambda: fresh
-    app.dependency_overrides[get_llm] = lambda: object()  # 不呼叫模型；也不依賴本機有沒有 OPENAI_API_KEY
+    app.dependency_overrides[get_llm] = lambda: object()  # 不呼叫模型；也不依賴本機有沒有 ANTHROPIC_API_KEY
     client = TestClient(app, headers=LEADER)
 
     assert client.get("/api/project").json()["planningSprintId"] is None

@@ -6,7 +6,7 @@ export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 
 /**
  * 混合模式（展示用）：VITE_USE_MOCK=true 且 VITE_AI_BACKEND=true 時，
- * 畫面與資料沿用前端的模擬資料，只有 Planning Studio 的三個 AI 呼叫改打真實後端（會呼叫 OpenAI，並寫入後端的 AI 呼叫紀錄）：
+ * 畫面與資料沿用前端的模擬資料，只有 Planning Studio 的三個 AI 呼叫改打真實後端（會呼叫 Anthropic Claude，並寫入後端的 AI 呼叫紀錄）：
  *   - planning.generateDraft      AI 分析會議紀錄，切出 Story
  *   - planning.askStoryAssistant  與 AI 對話微調 Story
  *   - planning.generateTasks      依 Story 拆解 Task 並建議負責人

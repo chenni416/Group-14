@@ -7,26 +7,28 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.ai import audit, schemas
-from app.ai.llm import OpenAILlm, get_llm
+from app.ai.llm import AnthropicLlm, get_llm
 from app.main import app
 
 LEADER = {"X-Demo-User": "m1"}  # main 的登入驗證不再預設身分，測試以開發用假登入的 Leader 呼叫
 MINUTES = "討論對話功能\n需要保留對話紀錄\n\n手機版也要能用"
 
 
-def _stub_openai(parsed: schemas.LlmStoryDraft) -> SimpleNamespace:
-    """像真的 OpenAI SDK 一樣回傳 content（原始 JSON）、usage 與 model"""
+def _stub_anthropic(parsed: schemas.LlmStoryDraft) -> SimpleNamespace:
+    """像真的 Anthropic SDK 一樣回傳 content（原始 JSON）、usage、stop_reason 與 model"""
 
-    def parse(**_kwargs):
-        message = SimpleNamespace(refusal=None, parsed=parsed, content=parsed.model_dump_json())
-        usage = SimpleNamespace(prompt_tokens=120, completion_tokens=45, total_tokens=165)
+    def create(**_kwargs):
         return SimpleNamespace(
-            model="gpt-4.1-2025-04-14",
-            usage=usage,
-            choices=[SimpleNamespace(message=message, finish_reason="stop")],
+            model="claude-opus-5-5",
+            usage=SimpleNamespace(
+                input_tokens=100, output_tokens=45, cache_creation_input_tokens=0, cache_read_input_tokens=20
+            ),
+            stop_reason="end_turn",
+            stop_details=None,
+            content=[SimpleNamespace(type="text", text=parsed.model_dump_json())],
         )
 
-    return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
+    return SimpleNamespace(messages=SimpleNamespace(create=create))
 
 
 def _story(**over) -> schemas.LlmStory:
@@ -57,7 +59,7 @@ def _records(path) -> list[dict]:
 
 def test_one_record_per_request_with_everything(log_file) -> None:
     draft = schemas.LlmStoryDraft(stories=[_story(source_lines=[2, 99])])  # 99 是編造的行號
-    llm = OpenAILlm(_stub_openai(draft), "gpt-4.1", temperature=0.2)
+    llm = AnthropicLlm(_stub_anthropic(draft), "claude-opus-5-5", effort="medium")
     app.dependency_overrides[get_llm] = lambda: llm
 
     res = TestClient(app, headers=LEADER).post("/api/planning/drafts", json={"goal": "上線對話", "minutes": MINUTES})
@@ -67,9 +69,9 @@ def test_one_record_per_request_with_everything(log_file) -> None:
     # 請求
     assert rec["request"]["method"] == "POST" and rec["request"]["path"] == "/api/planning/drafts"
     assert rec["request"]["body"] == {"goal": "上線對話", "minutes": MINUTES}
-    # 模型呼叫：提示詞、模型、token、原始回傳
+    # 模型呼叫：提示詞、模型、token（輸入 = 一般輸入 + 快取讀取）、原始回傳
     (call,) = rec["llm_calls"]
-    assert call["model"] == "gpt-4.1-2025-04-14" and call["temperature"] == 0.2
+    assert call["model"] == "claude-opus-5-5" and call["effort"] == "medium"
     assert call["schema"] == "LlmStoryDraft"
     assert "<meeting_minutes>" in call["user_message"] and call["system_prompt"]
     assert (call["prompt_tokens"], call["completion_tokens"], call["total_tokens"]) == (120, 45, 165)
@@ -83,15 +85,15 @@ def test_one_record_per_request_with_everything(log_file) -> None:
     assert rec["response"]["body"] == res.json()
 
 
-def test_failed_openai_call_is_recorded_with_error(log_file) -> None:
-    import httpx
-    import openai
+def test_failed_anthropic_call_is_recorded_with_error(log_file) -> None:
+    import anthropic
+    import httpx2
 
-    def parse(**_kwargs):
-        raise openai.APITimeoutError(request=httpx.Request("POST", "https://api.openai.com"))
+    def create(**_kwargs):
+        raise anthropic.APITimeoutError(request=httpx2.Request("POST", "https://api.anthropic.com"))
 
-    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=parse)))
-    app.dependency_overrides[get_llm] = lambda: OpenAILlm(client, "gpt-4.1")
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    app.dependency_overrides[get_llm] = lambda: AnthropicLlm(client, "claude-opus-5-5")
 
     res = TestClient(app, headers=LEADER).post("/api/planning/drafts", json={"goal": "", "minutes": MINUTES})
 
@@ -110,7 +112,7 @@ def test_requests_without_llm_call_are_not_recorded(log_file) -> None:
 def test_empty_log_path_disables_recording(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(audit, "_log_path", lambda: None)
     draft = schemas.LlmStoryDraft(stories=[_story()])
-    app.dependency_overrides[get_llm] = lambda: OpenAILlm(_stub_openai(draft), "gpt-4.1")
+    app.dependency_overrides[get_llm] = lambda: AnthropicLlm(_stub_anthropic(draft), "claude-opus-5-5")
     try:
         assert (
             TestClient(app, headers=LEADER)
@@ -125,7 +127,7 @@ def test_empty_log_path_disables_recording(tmp_path, monkeypatch) -> None:
 
 def test_dev_endpoint_returns_recent_newest_first(log_file) -> None:
     draft = schemas.LlmStoryDraft(stories=[_story()])
-    app.dependency_overrides[get_llm] = lambda: OpenAILlm(_stub_openai(draft), "gpt-4.1")
+    app.dependency_overrides[get_llm] = lambda: AnthropicLlm(_stub_anthropic(draft), "claude-opus-5-5")
     client = TestClient(app, headers=LEADER)
     for goal in ("第一次", "第二次"):
         client.post("/api/planning/drafts", json={"goal": goal, "minutes": MINUTES})
@@ -137,7 +139,7 @@ def test_dev_endpoint_returns_recent_newest_first(log_file) -> None:
 
 def test_readable_html_view(log_file) -> None:
     draft = schemas.LlmStoryDraft(stories=[_story(source_lines=[2, 99])])
-    app.dependency_overrides[get_llm] = lambda: OpenAILlm(_stub_openai(draft), "gpt-4.1")
+    app.dependency_overrides[get_llm] = lambda: AnthropicLlm(_stub_anthropic(draft), "claude-opus-5-5")
     client = TestClient(app, headers=LEADER)
     client.post("/api/planning/drafts", json={"goal": "<b>上線對話</b>", "minutes": MINUTES})
 
@@ -145,7 +147,7 @@ def test_readable_html_view(log_file) -> None:
 
     assert res.status_code == 200 and res.headers["content-type"].startswith("text/html")
     html = res.text
-    assert "POST /api/planning/drafts" in html and "gpt-4.1-2025-04-14" in html and "165" in html
+    assert "POST /api/planning/drafts" in html and "claude-opus-5-5" in html and "165" in html
     assert "捨棄編造的來源行號" in html and "99" in html  # 程式修正以中文說明
     assert "&lt;b&gt;上線對話&lt;/b&gt;" in html and "<b>上線對話</b>" not in html  # 內容已跳脫，不會被當成 HTML
 

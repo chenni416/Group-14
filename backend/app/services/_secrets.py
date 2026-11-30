@@ -15,7 +15,7 @@ _ENV_LINE = re.compile(
     r"^(\s*(?:export\s+)?[A-Z][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*\s*[=:]\s*)(['\"]?)([^\s'\"#]+)\2",
     re.MULTILINE,
 )
-# 常見金鑰格式（不論出現在哪裡）：OpenAI、GitHub webhook／token、JWT
+# 常見金鑰格式（不論出現在哪裡）：OpenAI／Anthropic（sk-…、sk-ant-…）、GitHub webhook／token、JWT
 _KNOWN_FORMATS = re.compile(
     r"\b(?:sk-[A-Za-z0-9_-]{8,}|whsec_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]{10,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+)"

@@ -9,7 +9,7 @@
    ├─ PostgreSQL ──────── 業務資料（本機 docker-compose；雲端 Supabase）
    ├─ 請求範圍的資料層 ─── 任務、規劃、派工、審查（MemoryStore：請求開始從資料庫載入、成功後寫回；示範成員用全域記憶體）
    ├─ Supabase Auth ───── GitHub 登入，後端只驗證 JWT
-   ├─ OpenAI API ──────── LLM（gpt-4.1，結構化輸出）
+   ├─ Anthropic API ───── LLM（Claude，預設 claude-sonnet-5-5，結構化輸出）
    └─ GitHub App ──────── 安裝與 repo 連結（PR 同步與 webhook 尚未實作）
 ```
 
@@ -23,7 +23,7 @@
 | ORM 與遷移 | SQLAlchemy 2 + Alembic | 資料表變更寫成遷移檔放進 Git，由後端統一管理 |
 | 登入 | Supabase Auth（GitHub 登入） | 登入流程不需自行實作；後端只驗證 JWT，之後要更換只改 `app/core/auth.py` |
 | repo 資料 | GitHub App + webhook | 不依賴使用者的登入 token，成員沒有登入時進度也會同步 |
-| LLM | OpenAI API（`gpt-4.1`） | 結構化輸出（pydantic）可直接驗證；文件量小，先將需要的資料直接帶入 prompt，不做向量檢索。服務層只依賴 `app/ai/llm.py` 的 `LlmClient`，要換模型只改這裡 |
+| LLM | Anthropic Claude API（預設 `claude-sonnet-5-5`） | 結構化輸出（pydantic）可直接驗證；文件量小，先將需要的資料直接帶入 prompt，不做向量檢索。服務層只依賴 `app/ai/llm.py` 的 `LlmClient`，要換模型只改這裡 |
 | API 規格 | 以後端為準 | 後端實作穩定後，前端改用 `openapi-typescript` 由 OpenAPI 產生型別 |
 
 ## 資料夾責任

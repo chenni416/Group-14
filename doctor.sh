@@ -194,7 +194,7 @@ fi
 if [ -f "$BACKEND_ENV" ]; then
   check_key "$BACKEND_ENV" SUPABASE_URL
   check_key "$BACKEND_ENV" DATABASE_URL "DATABASE_URL（資料庫密碼）"
-  check_key "$BACKEND_ENV" OPENAI_API_KEY "OPENAI_API_KEY（AI 功能）" optional
+  check_key "$BACKEND_ENV" ANTHROPIC_API_KEY "ANTHROPIC_API_KEY（AI 功能）" optional
   check_key "$BACKEND_ENV" GITHUB_CLIENT_SECRET "GITHUB_CLIENT_SECRET（GitHub 整合）" optional
   if [ -f "$FRONTEND_ENV" ]; then
     FRONT_URL="$(env_value "$FRONTEND_ENV" VITE_SUPABASE_URL)"
