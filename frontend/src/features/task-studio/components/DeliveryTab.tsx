@@ -14,6 +14,7 @@ import { useUiStore } from '@/stores/ui.store';
 import { BOARD_STATES, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
 import { AcceptanceCriteria } from './AcceptanceCriteria';
 import { GithubActivityCard } from './GithubActivityCard';
+import { PullRequestDetail } from './PullRequestDetail';
 
 interface Props {
   task: Task;
@@ -132,20 +133,25 @@ function DeliverySummary({ task }: { task: Task }) {
       <CardHeader
         title="已提交的交付"
         description={d.auto ? `GitHub 同步偵測到 PR，${relativeTime(d.submittedAt)}自動送審` : `提交於 ${relativeTime(d.submittedAt)}`}
+        action={d.auto ? <Badge tone="sky">自動送審</Badge> : undefined}
         className="mb-0"
       />
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <ExternalLink className="h-4 w-4 text-gray-400" strokeWidth={1.75} />
-        {/^https?:\/\//.test(d.prUrl) ? (
-          <a href={d.prUrl} target="_blank" rel="noreferrer" className="break-all font-mono text-xs text-gray-700 hover:underline">
-            {d.prUrl}
-          </a>
-        ) : (
-          <span className="break-all font-mono text-xs text-gray-700">{d.prUrl}</span>
-        )}
-        {d.auto && <Badge tone="sky">自動送審</Badge>}
-        {USE_MOCK && <Badge>mock</Badge>}
-      </div>
+      {/* 有同步到 PR 時顯示完整 PR；沒有連結 GitHub（手動送審）時只有成員填的連結 */}
+      {task.pr ? (
+        <PullRequestDetail pr={task.pr} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <ExternalLink className="h-4 w-4 text-gray-400" strokeWidth={1.75} />
+          {/^https?:\/\//.test(d.prUrl) ? (
+            <a href={d.prUrl} target="_blank" rel="noreferrer" className="break-all font-mono text-xs text-gray-700 hover:underline">
+              {d.prUrl}
+            </a>
+          ) : (
+            <span className="break-all font-mono text-xs text-gray-700">{d.prUrl}</span>
+          )}
+          {USE_MOCK && <Badge>mock</Badge>}
+        </div>
+      )}
       <div>
         <div className="mb-1 text-xs font-medium text-gray-500">交付物</div>
         <ul className="space-y-1 text-sm">
