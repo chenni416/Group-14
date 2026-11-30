@@ -387,3 +387,54 @@ def test_requires_linked_repo(db: Session) -> None:
     with pytest.raises(ApiError) as exc:
         github_sync.sync_project(db, store, uuid.UUID(pid))
     assert exc.value.code in ("GIT_INTEGRATION_OFF", "GITHUB_NOT_LINKED")
+
+
+# ---------- API ----------
+
+
+def test_sync_and_task_commits_api(db: Session, fake: FakeGitHub) -> None:
+    lh, mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader)
+    fake.branches[_branch(code)] = [_commit("c2", T0 + timedelta(hours=1)), _commit("c1", T0)]
+
+    # 一般成員也可以觸發同步
+    res = client.post("/api/github/sync", headers=mh)
+    assert res.status_code == 200, res.json()
+    body = res.json()
+    assert body["transitions"] == [
+        {"taskId": code, "fromState": "TODO", "toState": "IN_PROGRESS", "reason": "branch 上有新的 commit"}
+    ]
+    assert (body["branches"], body["commits"], body["syncedAt"] != "") == (1, 2, True)
+    assert _get(lh, code)["state"] == "IN_PROGRESS"
+
+    res = client.get(f"/api/tasks/{code}/commits", headers=mh)
+    assert res.status_code == 200, res.json()
+    commits = res.json()
+    assert [c["sha"] for c in commits["commits"]] == ["c2", "c1"]  # 新的在前
+    assert commits["commits"][0]["authorLogin"] == "amy"
+    assert commits["syncedAt"] == body["syncedAt"]
+    assert client.get("/api/tasks/S-999/commits", headers=mh).status_code == 404
+
+
+def test_sync_api_requires_linked_repo(db: Session) -> None:
+    pid = client.post("/api/projects", headers=bearer(LEADER), json={"name": "Taskline", "prefix": "TL"}).json()["id"]
+    res = client.post("/api/github/sync", headers={**bearer(LEADER), "X-Project-Id": pid})
+    assert res.status_code == 422
+    assert res.json()["code"] in ("GIT_INTEGRATION_OFF", "GITHUB_NOT_LINKED")
+
+
+def test_sync_failure_writes_nothing(db: Session, fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader)
+    fake.branches[_branch(code)] = [_commit("c1", T0)]
+
+    def down(*_args: object) -> list:
+        raise ApiError("暫時無法連線到 GitHub，請稍後再試", status=502, code="GITHUB_UNAVAILABLE")
+
+    monkeypatch.setattr(gh, "list_pull_requests", down)
+    res = client.post("/api/github/sync", headers=lh)
+    assert (res.status_code, res.json()["code"]) == (502, "GITHUB_UNAVAILABLE")
+    # 正式環境的 get_db 在請求結束時關閉 session，沒有 commit 的寫入一起丟棄；測試共用 session，手動 rollback
+    db.rollback()
+    assert _state(db, code) == "TODO"
+    assert _count(db, GithubCommit) == 0

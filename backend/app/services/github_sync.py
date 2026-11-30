@@ -33,7 +33,7 @@ from app.models import Project as ProjectRow
 from app.models import Task as TaskRow
 from app.repo.memory import MemoryStore
 from app.schemas.acceptance import DeliverableItem, Delivery
-from app.schemas.github import SyncResult, TaskTransition
+from app.schemas.github import BranchCommit, SyncResult, TaskCommits, TaskTransition
 from app.schemas.task import Task
 from app.services.task_lifecycle import send_to_review
 
@@ -329,3 +329,37 @@ def _complete(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
             notified.add(m.id)
     for member_id in notified:
         ctx.store.notify(member_id, "info", task.id, "", text)
+
+
+# ---------- 查詢 ----------
+
+
+def task_commits(db: Session, project_id: uuid.UUID, code: str) -> TaskCommits:
+    """任務 branch 上的 commit（新的在前），給「交付與驗收」顯示"""
+    task = db.scalar(select(TaskRow).where(TaskRow.project_id == project_id, TaskRow.code == code))
+    if task is None:
+        raise ApiError("找不到這個任務", status=404, code="NOT_FOUND")
+    project = db.get(ProjectRow, project_id)
+    rows = db.scalars(
+        select(CommitRow).where(CommitRow.task_id == task.id).order_by(CommitRow.committed_at.desc(), CommitRow.sha)
+    ).all()
+    return TaskCommits(
+        branch=task.branch,
+        commits=[
+            BranchCommit(
+                sha=r.sha,
+                message=r.message,
+                author_name=r.author_name,
+                author_login=r.author_login,
+                url=r.url,
+                branch=r.branch,
+                committed_at=r.committed_at.isoformat(timespec="seconds"),
+            )
+            for r in rows
+        ],
+        synced_at=_iso(project.github_last_synced_at) if project else None,
+    )
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat(timespec="seconds") if value else None

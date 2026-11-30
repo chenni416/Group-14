@@ -46,6 +46,8 @@ class Project(ApiModel):
     github_link_status: Literal["none", "pending", "linked", "revoked"] = "none"
     """repo 連結狀態：none 尚未連結、pending 等待 repo 擁有者核准、linked 已連結、revoked 權限被收回"""
     github_repo_url: str = ""
+    github_last_synced_at: str | None = None
+    """最後一次同步 PR 與 commit 的時間；從未同步時為空"""
     active_sprint_id: int
     planning_sprint_id: int | None
     """規劃中的 Sprint；null 表示目前沒有"""

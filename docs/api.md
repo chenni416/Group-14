@@ -195,7 +195,7 @@
 
 ## github
 
-GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）
+GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與同步 PR、commit（專案成員都可以觸發；規則見 `backend/app/services/github_sync.py`）
 
 | 方法 | HTTP | 路徑 |
 |---|---|---|
@@ -203,3 +203,5 @@ GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）
 | `github.completeInstallation` | POST | `/api/github/installations` |
 | `github.chooseRepository` | PUT | `/api/github/repository` |
 | `github.unlink` | DELETE | `/api/github/repository` |
+| `github.sync` | POST | `/api/github/sync` |
+| `github.taskCommits` | GET | `/api/tasks/{id}/commits` |

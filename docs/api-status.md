@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 115 個端點：**115 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 117 個端點：**117 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -55,7 +55,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/tasks/{task_id}/execution-plan/items/{item_id}/toggle` | `execution.toggleItem` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks/{task_id}/execution-plan/checkpoints/{checkpoint_id}/toggle` | `execution.toggleCheckpoint` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 
-## github（4／4 已實作）
+## github（6／6 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
@@ -63,6 +63,8 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/github/installations` | `github.completeInstallation` | 已實作 | 資料庫 | 登入（帳號） |
 | PUT | `/api/github/repository` | `github.chooseRepository` | 已實作 | 資料庫 | 登入 |
 | DELETE | `/api/github/repository` | `github.unlink` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/github/sync` | `github.sync` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
+| GET | `/api/tasks/{id}/commits` | `github.taskCommits` | 已實作 | 資料庫 | 登入 |
 
 ## invitations（6／6 已實作）
 

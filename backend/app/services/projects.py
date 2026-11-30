@@ -349,6 +349,9 @@ def to_schema(row: ProjectRow, db: Session | None = None) -> Project:
         git_integration=row.git_integration,
         github_link_status=row.github_link_status,
         github_repo_url=row.github_repo_url or "",
+        github_last_synced_at=row.github_last_synced_at.isoformat(timespec="seconds")
+        if row.github_last_synced_at
+        else None,
         active_sprint_id=active,
         planning_sprint_id=planning,
     )
