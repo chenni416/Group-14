@@ -84,17 +84,19 @@ const TASK_TITLES: Partial<Record<Notification['type'], string>> = {
  * 資料庫的通知轉成畫面用的格式。
  * - 專案邀請（type = invite、沒有任務）與團隊動態（type = info）：後端給 link（加入頁、團隊頁）
  * - 任務相關的通知：後端沒有 link，點擊後前往「確認與認領」頁處理
+ * - 任務動態（type = info、有任務，例如「已接受任務指派」）：點擊後標為已讀，並前往「確認與認領」頁
  */
 function toNotice(n: Notification): Notice {
   const projectInvite = n.type === 'invite' && !n.taskId;
   const taskNotice = n.type !== 'info' && !projectInvite;
+  const taskInfo = n.type === 'info' && Boolean(n.taskId);
   return {
     id: n.id,
     type: projectInvite ? 'invite' : n.type === 'review' || n.type === 'pool' ? 'review' : 'team',
-    title: taskNotice ? (TASK_TITLES[n.type] ?? '任務通知') : projectInvite ? '專案邀請' : '團隊動態',
+    title: taskNotice ? (TASK_TITLES[n.type] ?? '任務通知') : projectInvite ? '專案邀請' : taskInfo ? '任務動態' : '團隊動態',
     detail: n.text,
     time: relativeTime(n.createdAt),
-    link: n.link ?? (taskNotice ? '/inbox' : null),
+    link: n.link ?? (taskNotice || taskInfo ? '/inbox' : null),
     projectId: n.projectId,
     read: n.status === 'done',
     actionable: isActionable(n),
