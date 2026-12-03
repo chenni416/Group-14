@@ -30,9 +30,13 @@ export interface AcceptanceItemState {
   aiAt: string | null;
   /** AI 檢查時 PR 的 head commit；和目前 PR 的 headSha 不同就代表結果過期了 */
   aiCommit: string | null;
+  /** AI 判斷時引用的「檔案:行號」（已驗證確實出現在送給 AI 的程式碼裡） */
+  aiRef: string | null;
+  /** 重新判斷之前的結論；原本符合、現在變成不符時標示「比上次差」 */
+  aiPrev: AcVerdict | null;
 }
 
-export const EMPTY_ITEM: AcceptanceItemState = { checked: false, byId: null, at: null, ai: null, aiReason: '', aiAt: null, aiCommit: null };
+export const EMPTY_ITEM: AcceptanceItemState = { checked: false, byId: null, at: null, ai: null, aiReason: '', aiAt: null, aiCommit: null, aiRef: null, aiPrev: null };
 
 export interface SubmitDeliveryInput {
   prUrl: string;
@@ -48,6 +52,8 @@ export interface AcceptanceItem {
   ai: AcVerdict;
   /** 證據：PR 的檔案、變更摘要或測試結果（mock） */
   evidence: string;
+  /** AI 引用的「檔案:行號」（已驗證）；沒有讀到程式碼或找不到對應程式碼時為 null */
+  ref?: string | null;
   /** Reviewer 調整後的判斷；null 表示沿用 AI */
   reviewer: AcVerdict | null;
   note: string;
@@ -67,6 +73,12 @@ export interface AcceptanceCheck {
   unfinished: string[];
   questions: string[];
   changedFiles: string[];
+  /** 這次 AI 實際讀了哪些檔案的程式碼變更 */
+  codeFiles?: string[];
+  /** 略過的檔案與原因（敏感檔案、鎖定檔、太大…） */
+  codeSkipped?: string[];
+  /** 沒有讀到程式碼時的說明；空字串表示有讀到 */
+  codeNote?: string;
   summary: string;
 }
 

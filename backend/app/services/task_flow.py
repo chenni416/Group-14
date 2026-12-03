@@ -11,6 +11,7 @@ from app.schemas.collab import ChatMessage, ExecutionPlan, PromptState
 from app.schemas.member import Member
 from app.schemas.task import Task
 from app.services import acceptance_ai, acceptance_ticks, chat_ai, execution_ai
+from app.services.code_context import CodeContext
 
 
 def _owner_only(task: Task, member: Member, action: str) -> None:
@@ -43,9 +44,11 @@ def suggest_execution_plan(
 # ---------- G5：驗收檢查 ----------
 
 
-def check_acceptance(store: MemoryStore, task_id: str, llm: LlmClient) -> AcceptanceCheck:
+def check_acceptance(
+    store: MemoryStore, task_id: str, llm: LlmClient, code: CodeContext | None = None, code_note: str = ""
+) -> AcceptanceCheck:
     task = store.find_task(task_id)
-    result = acceptance_ai.check_delivery(task, llm)
+    result = acceptance_ai.check_delivery(task, llm, code, code_note)
     acceptance_ticks.record_ai_check(task, result)  # 結論存下來，重新整理後還在；也用來判斷之後是否過期
     return result
 

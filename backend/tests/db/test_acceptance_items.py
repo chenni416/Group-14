@@ -126,8 +126,8 @@ def test_ai_check_is_saved_without_touching_ticks(db: Session) -> None:
     llm = FakeLlm(
         s.LlmAcceptance(
             items=[
-                s.LlmAcItem(ac_index=0, verdict="met", evidence="auth.py 有 GitHub 登入"),
-                s.LlmAcItem(ac_index=1, verdict="mismatch", evidence="找不到 401"),
+                s.LlmAcItem(ac_index=0, verdict="met", evidence="auth.py 有 GitHub 登入", ref=None),
+                s.LlmAcItem(ac_index=1, verdict="mismatch", evidence="找不到 401", ref=None),
             ],
             goal_match=[],
             summary="3 條中 1 條看起來符合",
@@ -187,3 +187,45 @@ def test_migration_backfill_moves_old_json_ticks(db: Session) -> None:
     assert sorted(rows) == [1, 2]
     assert str(rows[1].checked_by_member_id) == me and rows[1].checked_at is not None
     assert rows[2].checked and rows[2].checked_by_member_id is None
+
+
+def test_ref_and_previous_verdict_are_saved(db: Session) -> None:
+    """AI 引用的程式碼位置存下來；重新判斷時記住上一次的結論（畫面標示「比上次差」）"""
+    from app.services.code_context import ChangedFile, build_code_context
+
+    h, pid, code, _ = _setup(db, state="IN_REVIEW")
+    row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    row.delivery = Delivery(
+        pr_url="https://github.com/o/r/pull/1",
+        deliverables=[],
+        test_note="",
+        unfinished="",
+        questions="",
+        submitted_at="2026-12-02T00:00:00+00:00",
+    ).model_dump(mode="json", by_alias=True)
+    db.commit()
+    patch = "@@ -1,1 +1,3 @@\n import x\n+def login():\n+    return 1"
+    ctx = build_code_context([ChangedFile("app/auth.py", "modified", patch)], ["可以用 GitHub 登入"])
+
+    def run(verdict: str, ref: str | None) -> None:
+        llm = FakeLlm(
+            s.LlmAcceptance(
+                items=[s.LlmAcItem(ac_index=0, verdict=verdict, evidence="理由", ref=ref)],  # type: ignore[arg-type]
+                goal_match=[],
+                summary="摘要",
+            )
+        )
+        store, snap = db_store.load(db, pid, lock=True)
+        task_flow.check_acceptance(store, code, llm, ctx)
+        db_store.save(db, store, snap)
+        db.commit()
+
+    run("met", "app/auth.py:2")
+    first = _task(h, code)["acceptanceItems"][0]
+    assert first["ai"] == "met" and first["aiRef"] == "app/auth.py:2" and first["aiPrev"] is None
+
+    run("mismatch", None)
+    second = _task(h, code)["acceptanceItems"][0]
+    assert second["ai"] == "mismatch" and second["aiRef"] is None and second["aiPrev"] == "met"
+    row = db.scalars(select(TaskAcceptanceItem).where(TaskAcceptanceItem.position == 0)).one()
+    assert row.ai_prev_verdict == "met" and row.ai_ref is None

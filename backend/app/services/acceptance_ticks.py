@@ -51,6 +51,13 @@ def record_ai_check(task: Task, check: AcceptanceCheck) -> None:
     now = _now()
     for i, result in enumerate(check.items[: len(items)]):
         items[i] = items[i].model_copy(
-            update={"ai": result.ai, "ai_reason": result.evidence, "ai_at": now, "ai_commit": commit}
+            update={
+                "ai": result.ai,
+                "ai_reason": result.evidence,
+                "ai_at": now,
+                "ai_commit": commit,
+                "ai_ref": result.ref,
+                "ai_prev": items[i].ai,  # 重新判斷之前的結論；原本符合、現在不符時畫面標示「比上次差」
+            }
         )
     task.acceptance_items = items

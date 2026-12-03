@@ -331,6 +331,8 @@ export const acceptance: AcceptanceService = {
         aiReason: result.items[i]?.evidence ?? '',
         aiAt: new Date().toISOString(),
         aiCommit: null,
+        aiRef: null,
+        aiPrev: task.acceptanceItems?.[i]?.ai ?? null,
       }));
       return result;
     }, 500),

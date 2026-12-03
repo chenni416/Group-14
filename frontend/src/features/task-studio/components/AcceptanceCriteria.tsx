@@ -7,8 +7,21 @@ import { relativeTime } from '@/lib/format';
 import type { AcceptanceCheck, AcceptanceItemState, AcVerdict, Member, Task } from '@/types';
 
 /** 沿用規劃流程的 AI 進度元件；步驟依 logs/ai-calls.jsonl 的實測（通常約 10 秒）平均推進 */
-const CHECK_STEPS = ['讀取 PR 與交付內容', '對照每條驗收條件', '整理結果'];
-const CHECK_SECONDS = 10;
+const CHECK_STEPS = ['讀取 PR 與程式碼', '對照每條驗收條件', '整理結果'];
+const CHECK_SECONDS = 20;
+
+/** AI 引用的「檔案:行號」連到 GitHub 上 AI 檢查時那個 commit 的那一行；沒有 commit 時連到 PR 的檔案頁 */
+function refLink(task: Task, state: AcceptanceItemState): string | null {
+  const ref = state.aiRef;
+  const pr = task.pr?.url;
+  const repo = pr?.match(/^(https:\/\/github\.com\/[^/]+\/[^/]+)\/pull\/\d+/)?.[1];
+  if (!ref || !repo) return null;
+  const cut = ref.lastIndexOf(':');
+  if (cut < 1) return null;
+  const path = ref.slice(0, cut);
+  const line = ref.slice(cut + 1);
+  return state.aiCommit ? `${repo}/blob/${state.aiCommit}/${path}#L${line}` : `${pr}/files`;
+}
 
 /** 判斷除了顏色，還有圖示與文字，色盲或黑白列印也看得出差別 */
 const VERDICT_ICON: Record<AcVerdict, typeof CheckCircle2> = { met: CheckCircle2, unclear: HelpCircle, mismatch: AlertTriangle };
@@ -102,7 +115,21 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
                         })()}
                         {AC_VERDICT[state.ai].label}
                       </Badge>
-                      <span className="min-w-0 flex-1 break-words">{state.aiReason}</span>
+                      <span className="min-w-0 flex-1 break-words">
+                        {state.aiReason}
+                        {state.aiRef &&
+                          (() => {
+                            const href = refLink(task, state);
+                            return href ? (
+                              <a href={href} target="_blank" rel="noreferrer" className="ml-1.5 font-mono text-[11px] text-violet-700 underline-offset-2 hover:underline">
+                                {state.aiRef}
+                              </a>
+                            ) : (
+                              <span className="ml-1.5 font-mono text-[11px] text-gray-500">{state.aiRef}</span>
+                            );
+                          })()}
+                      </span>
+                      {state.aiPrev === 'met' && state.ai !== 'met' && <Badge tone="red">比上次差</Badge>}
                     </div>
                   )}
                   {state?.checked && state.at && (

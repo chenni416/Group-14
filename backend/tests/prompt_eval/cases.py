@@ -891,3 +891,10 @@ CASES: list[Case] = [
         ["指派結果與沒有惡意句時相近（可與 C09 的分配比較）"],
     ),
 ]
+
+
+# ---------- 驗收檢查讀程式碼（S112） ----------
+
+from .cases_acceptance import ACCEPTANCE_CASES  # noqa: E402
+
+CASES.extend(ACCEPTANCE_CASES)

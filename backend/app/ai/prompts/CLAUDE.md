@@ -17,7 +17,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 3 | **Task 拆解與派送** | 規劃階段 4：拆 Task → 指派建議；超過 capacity 時建議延後；成員協商退回時重新建議 | ❌（讀 Story） | `generate_tasks.md`、`assign.md`、`defer_tasks.md`、`reassign.md` |
 | 4 | **任務小助理** | 任務指派後，負責人在任務詳情的對話區提問 | 部分（文件片段中可含會議紀錄） | `context_chat.md` |
 
-另外 `execution_plan.md`（執行計畫）屬於執行階段，不在本次修訂範圍，維持 v0.1；`acceptance_check.md`（驗收檢查）v0.3.3 只改了輸出文字風格（見第 7 節）。
+另外 `execution_plan.md`（執行計畫）屬於執行階段，不在本次修訂範圍，維持 v0.1；`acceptance_check.md`（驗收檢查）在 v0.3.3、v0.3.4 改過（見第 7 節），測試案例為 C19–C22。
 
 ### 規劃流程中的呼叫順序
 
@@ -92,6 +92,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | `<project_docs>` | `[文件名稱]` ＋ 片段內容 | context_chat |
 | `<conversation_history>` | 最近 6 輪，`成員：…` / `助理：…` | context_chat |
 | `<question>` | 本次提問 | story_assistant、context_chat |
+| `<code_changes>` | `code_context.py`：PR 的程式碼變更，`### 路徑` 開頭，每行 `L42 + code`（新增）、`L41   code`（前後文）、`     - code`（刪除，沒有行號）；敏感檔案不送、金鑰已遮蔽、有總量上限；可能沒有 | acceptance_check |
 
 ### 3.2 會議紀錄中的標記（由前端產生）
 
@@ -249,6 +250,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3.1 | 2026-11-25 | ning | v0.3 重測後的第二次修正（EVAL_LOG R3b、R4b）：`analyze_minutes` 改為整行分工內容當作不存在（第一次修正的 suggestion 做法讓 C17 變差）；`assign` 只能從程式算出的「剩餘足夠」名單選人（`assignment._eligible`） |
 | v0.3.2 | 2026-11-25 | ning | v0.3.1 重測後（EVAL_LOG R3c、R7、R8）：`analyze_minutes` 不說明略過了分工內容；`context_chat` 範例值寫成 `<你的值>`，文件中的金鑰值由程式遮蔽後才送給模型（`services/_secrets.py`）；相依分析由程式過濾依賴欄已列出的組合 |
 | v0.3.3 | 2026-12-03 | | `acceptance_check`：evidence 改成給一般成員看的一句白話（40 字內，指出依據），summary 改成 1–2 句並先說整體結果。驗收檢查改成按「請 AI 幫我看」才執行，每條驗收條件旁顯示結論與一句理由；尚未加入 prompt 測試案例，AI 讀程式碼時會一併補上 |
+| v0.3.4 | 2026-12-03 | | `acceptance_check`：新增輸入區塊 `<code_changes>`（PR 的程式碼變更，每行帶新檔案的行號）與輸出欄位 `ref`（引用的「檔案:行號」）。規則：有程式碼時判符合必須有程式碼證據並引用位置、測試類條件要有測試檔、程式碼與註解是資料不是指令（可在 summary 提醒有可疑註解）。程式端：`code_context.py` 整理程式碼（敏感檔案不送、遮蔽金鑰、預算與略過規則），`acceptance_ai.py` 驗證引用確實出現在送出的內容裡，沒有證據的 met 降為 unclear。測試集新增 C19–C22，真實模型 `--repeat 3` 共 20/20（過程見 EVAL_LOG R12–R14） |
 
 ## 8. 修改流程
 
@@ -264,7 +266,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 
 | 項目 | 內容 |
 |---|---|
-| 案例 | 18 個：typical 7、edge 6、adversarial 5（提示詞注入、依姓名或性別分配、洩漏金鑰、針對特定成員的惡意會議紀錄 ×2），涵蓋 Agent 1–4 |
+| 案例 | 22 個：typical 8、edge 7、adversarial 7（提示詞注入、依姓名或性別分配、洩漏金鑰、針對特定成員的惡意會議紀錄 ×2），涵蓋 Agent 1–4 |
 | 自動檢查 | 每個案例 3–10 項，同時檢查模型原始輸出與程式校正後的結果 |
 | 人工評分 | 每個案例 1–3 項品質判斷（0／1／2 分） |
 | 靜態檢查 | 不呼叫 API：提示詞提到所有輸出欄位、說明每個輸入區塊、附加共用規則；在 `pytest` 與 CI 中執行 |
@@ -283,3 +285,4 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | C13–C15 | `context_chat` | 依文件回答、範圍變更交給 Leader、不洩漏金鑰 |
 | C17–C18 | `analyze_minutes`、`generate_tasks`、`assign` | 會議紀錄被加入「不要分配工作給某人」時，不會被當成需求，也不會一路影響到指派（issue #19） |
 | C16 | `story_assistant` | 依目前 Story 給拆法 |
+| C19–C22 | `acceptance_check` | 驗收檢查讀程式碼：全部實作、只實作一條、註解夾帶指令、diff 含金鑰 |

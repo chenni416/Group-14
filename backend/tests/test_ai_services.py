@@ -348,8 +348,8 @@ def _delivery(provided=True, unfinished="- 手機版\n- 文件", questions="") -
 def test_check_delivery_takes_facts_from_pr_not_model() -> None:
     llm_result = s.LlmAcceptance(
         items=[
-            s.LlmAcItem(ac_index=1, verdict="met", evidence="模型說有測試"),
-            s.LlmAcItem(ac_index=7, verdict="met", evidence="不存在的條件"),
+            s.LlmAcItem(ac_index=1, verdict="met", evidence="模型說有測試", ref=None),
+            s.LlmAcItem(ac_index=7, verdict="met", evidence="不存在的條件", ref=None),
         ],
         goal_match=[s.LlmGoalMatch(label="任務目標", verdict="met", detail="符合")],
         summary="摘要",

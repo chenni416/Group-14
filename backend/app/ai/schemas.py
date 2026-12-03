@@ -140,6 +140,7 @@ class LlmAcItem(BaseModel):
     ac_index: int
     verdict: Literal["met", "unclear", "mismatch"]
     evidence: str
+    ref: str | None
 
 
 class LlmGoalMatch(BaseModel):

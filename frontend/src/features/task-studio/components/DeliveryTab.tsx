@@ -206,6 +206,9 @@ function CheckDetails({ check }: { check: AcceptanceCheck }) {
               <span className="text-gray-700">{g.detail}</span>
             </div>
           ))}
+          {check.codeNote && <Callout tone="warning">{check.codeNote}</Callout>}
+          <Lines label="AI 讀了這些檔案的程式碼" items={check.codeFiles ?? []} />
+          <Lines label="略過的檔案" items={check.codeSkipped ?? []} />
           <Lines label={USE_MOCK ? '變更檔案（mock）' : '變更檔案'} items={check.changedFiles} />
           <Lines label="未完成項目" items={check.unfinished} />
           <Lines label="需要確認的問題" items={check.questions} />

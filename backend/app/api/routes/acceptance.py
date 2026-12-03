@@ -10,11 +10,11 @@
 from fastapi import APIRouter
 
 from app.ai.llm import Llm
-from app.api.deps import ProjectStore
+from app.api.deps import Db, ProjectId, ProjectStore
 from app.core.auth import CurrentMember
 from app.schemas.acceptance import AcceptanceCheck, AcceptanceRecord, SetAcTickInput
 from app.schemas.task import Task
-from app.services import acceptance_ticks, task_flow
+from app.services import acceptance_code, acceptance_ticks, projects, task_flow
 
 router = APIRouter(tags=["驗收"])
 
@@ -25,8 +25,17 @@ router = APIRouter(tags=["驗收"])
     summary="AI 驗收檢查",
     response_model=AcceptanceCheck,
 )
-def check(task_id: str, store: ProjectStore, llm: Llm) -> AcceptanceCheck:
-    return task_flow.check_acceptance(store, task_id, llm)
+def check(
+    task_id: str, store: ProjectStore, llm: Llm, me: CurrentMember, db: Db, project_id: ProjectId = None
+) -> AcceptanceCheck:
+    member_id = projects.parse_uuid(me.id)
+    if member_id is None:  # 示範資料沒有連結 GitHub
+        return task_flow.check_acceptance(store, task_id, llm)
+    # 向 GitHub 讀這個 PR 的程式碼變更；讀不到時不會失敗，AI 退回只看 PR 摘要與檔名，並在結果裡說明原因
+    code, note = acceptance_code.load_code_context(
+        db, projects.require_current_project_id(db, member_id, project_id), store.find_task(task_id)
+    )
+    return task_flow.check_acceptance(store, task_id, llm, code, note)
 
 
 @router.put(

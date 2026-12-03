@@ -64,7 +64,14 @@ def test_acceptance_records_are_saved_and_reloaded(db: Session) -> None:
         ("changes", "缺錯誤處理", team.lead_id),
     ]
     assert records[1]["items"] == [
-        {"ac": "符合需求", "ai": "met", "evidence": "有 try/catch", "reviewer": "unclear", "note": "沒看到錯誤訊息"}
+        {
+            "ac": "符合需求",
+            "ai": "met",
+            "evidence": "有 try/catch",
+            "ref": None,
+            "reviewer": "unclear",
+            "note": "沒看到錯誤訊息",
+        }
     ]
     assert records[0]["items"][0]["reviewer"] == "met"
 

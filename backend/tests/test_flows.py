@@ -258,9 +258,9 @@ def test_acceptance_check_on_seed_delivery(client) -> None:
         FakeLlm(
             s.LlmAcceptance(
                 items=[
-                    s.LlmAcItem(ac_index=0, verdict="met", evidence="schema 已附"),
-                    s.LlmAcItem(ac_index=1, verdict="met", evidence="說有"),
-                    s.LlmAcItem(ac_index=2, verdict="met", evidence="測試通過"),
+                    s.LlmAcItem(ac_index=0, verdict="met", evidence="schema 已附", ref=None),
+                    s.LlmAcItem(ac_index=1, verdict="met", evidence="說有", ref=None),
+                    s.LlmAcItem(ac_index=2, verdict="met", evidence="測試通過", ref=None),
                 ],
                 goal_match=[s.LlmGoalMatch(label="任務目標", verdict="met", detail="符合")],
                 summary="摘要",

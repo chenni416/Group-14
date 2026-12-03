@@ -200,6 +200,8 @@ def _acceptance_items(rows: list[AcceptanceItemRow]) -> list[AcceptanceItemState
                 ai_reason=r.ai_reason,
                 ai_at=_iso(r.ai_checked_at),
                 ai_commit=r.ai_commit_sha,
+                ai_ref=r.ai_ref,
+                ai_prev=r.ai_prev_verdict,  # type: ignore[arg-type]
             )
         )
     return out
@@ -541,6 +543,8 @@ def _save_acceptance_items(db: Session, store: MemoryStore, snap: Snapshot, task
                     ai_reason=item.ai_reason,
                     ai_checked_at=_datetime(item.ai_at),
                     ai_commit_sha=item.ai_commit,
+                    ai_ref=item.ai_ref,
+                    ai_prev_verdict=item.ai_prev,
                     updated_at=now,
                 )
             )

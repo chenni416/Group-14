@@ -34,10 +34,15 @@ class TaskAcceptanceItem(Base):
     ai_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ai_commit_sha: Mapped[str | None] = mapped_column(Text)
     """AI 檢查時 PR 的 head commit"""
+    ai_ref: Mapped[str | None] = mapped_column(Text)
+    """AI 判斷時引用的「檔案:行號」"""
+    ai_prev_verdict: Mapped[str | None] = mapped_column(Text)
+    """重新判斷之前的結論，用來標示「比上次差」"""
 
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         CheckConstraint("position >= 0", name="position"),
         CheckConstraint("ai_verdict IN ('met', 'unclear', 'mismatch')", name="ai_verdict"),
+        CheckConstraint("ai_prev_verdict IN ('met', 'unclear', 'mismatch')", name="ai_prev_verdict"),
     )
