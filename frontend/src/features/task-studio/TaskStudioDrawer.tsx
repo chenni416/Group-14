@@ -8,7 +8,7 @@ import { defaultTab, useTaskDrawer, type DrawerTab } from '@/hooks/useTaskDrawer
 import { cn } from '@/lib/cn';
 import { isOpenIssue } from '@/lib/collab';
 import type { Task } from '@/types';
-import { AcceptanceCriteria } from './components/AcceptanceCriteria';
+import { SpecCriteria } from './components/SpecCriteria';
 import { ChatPanel } from './components/ChatPanel';
 import { DeliveryTab } from './components/DeliveryTab';
 import { ExecutionPlanTab } from './components/ExecutionPlanTab';
@@ -110,7 +110,7 @@ export function TaskStudioDrawer() {
             <div className="space-y-6">
               <TaskMeta task={task} assignee={members.get(task.assigneeId)} />
               <TaskScope task={task} me={me} members={members} taskMap={taskMap} />
-              <AcceptanceCriteria task={task} />
+              <SpecCriteria task={task} me={me} memberMap={members} />
               <ReviewPolicyForm task={task} user={me} members={memberList} />
             </div>
           )}
