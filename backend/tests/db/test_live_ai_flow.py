@@ -337,7 +337,7 @@ def flow_decompose(run: Run) -> None:
         if answer:
             run.note(
                 f"Prompt Studio 對話：{question}",
-                f"{answer['text']}\n\n引用來源：{answer.get('sources')}\n加入 Prompt 的釐清：{answer.get('promptAddition')}",
+                f"{answer['text']}\n\n引用來源：{answer.get('sources')}\n建議修改的 Prompt：{answer.get('promptRevision')}",
             )
     run.call("送審", "POST", f"/api/tasks/{tid}/review", team.bot, DELIVERY)
     reviewing = next(t for t in client.get("/api/tasks", headers=team.lead).json() if t["id"] == tid)

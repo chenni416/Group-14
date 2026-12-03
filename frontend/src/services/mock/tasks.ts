@@ -768,7 +768,7 @@ const promptState = (taskId: string) => {
   return {
     versions: task.clarifications.map((_, v) => buildPrompt(task, v)),
     current: task.promptCursor,
-    meta: task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] }),
+    meta: task.clarifications.map((_, v) => ({ scope: task.promptMeta?.[v]?.scope ?? null, done: task.promptMeta?.[v]?.done ?? [], edited: !!task.promptMeta?.[v]?.lines })),
   };
 };
 
@@ -778,6 +778,24 @@ export const studio: StudioService = {
     respond(() => {
       const task = findTask(taskId);
       task.promptCursor = Math.max(0, Math.min(task.clarifications.length - 1, version));
+      return promptState(taskId);
+    }, 60),
+  setPromptText: (taskId, lines) =>
+    respond(() => {
+      const task = findTask(taskId);
+      const cleaned = lines.map((l) => l.trimEnd());
+      while (cleaned.length && !cleaned[0]!.trim()) cleaned.shift();
+      while (cleaned.length && !cleaned.at(-1)!.trim()) cleaned.pop();
+      if (!cleaned.length) throw new ApiError('Prompt 不能是空的');
+      if (cleaned.length > 200 || cleaned.join('').length > 20000) throw new ApiError('Prompt 太長了，請精簡後再存');
+      const same = buildPrompt(task, task.promptCursor).join("|") === cleaned.join("|");
+      if (!same) {
+        const meta = task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] });
+        const current = meta[task.promptCursor] ?? { scope: null, done: [] };
+        task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...(task.clarifications[task.promptCursor] ?? [])]];
+        task.promptMeta = [...meta.slice(0, task.promptCursor + 1), { scope: current.scope, done: current.done, lines: cleaned }];
+        task.promptCursor = task.clarifications.length - 1;
+      }
       return promptState(taskId);
     }, 60),
   generatePrompt: (taskId, criteria) =>
@@ -800,18 +818,15 @@ export const studio: StudioService = {
       const task = ensureGreeting(taskId);
       task.chat.push({ id: `${Date.now()}-u`, role: 'user', text: question });
       const reply = aiReply(task, question);
-      const current = task.clarifications[task.promptCursor] ?? [];
-      if (!current.includes(reply.addition)) {
-        task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...current, reply.addition]];
-        task.promptCursor = task.clarifications.length - 1;
-      }
+      // 和後端一樣：AI 只提出修改後的整份 Prompt，由負責人看過差異後決定要不要套用，不會自動改
+      const current = buildPrompt(task, task.promptCursor);
+      const line = `- ${reply.addition}`;
       const message: ChatMessage = {
         id: `${Date.now()}-a`,
         role: 'assistant',
         text: reply.answer,
         sources: reply.sources,
-        promptAddition: reply.addition,
-        promptVersion: task.promptCursor + 1,
+        promptRevision: current.includes(line) ? undefined : [...current, line],
       };
       task.chat.push(message);
       return message;

@@ -158,4 +158,4 @@ class LlmAcceptance(BaseModel):
 class LlmChat(BaseModel):
     answer: str
     sources: list[str]
-    prompt_addition: str | None
+    revised_prompt: list[str] | None

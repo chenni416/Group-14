@@ -445,7 +445,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `role` | text | ✓ | | `user`、`assistant` |
 | `text` | text | ✓ | | |
 | `sources` | text[] | | | AI 回答引用的文件 |
-| `prompt_addition` | text | | | 這次回答加進 Prompt 的釐清結論 |
+| `prompt_addition` | text | | | 已不使用（改成對話中建議修改整份 Prompt，不存在這張表）；保留欄位讓舊紀錄仍可讀取 |
 | `prompt_version` | integer | | | 加入後的 Prompt 版本 |
 | `created_at` | timestamptz | ✓ | `now()` | |
 

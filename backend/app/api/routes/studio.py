@@ -13,7 +13,14 @@ from fastapi import APIRouter
 from app.ai.llm import Llm
 from app.api.deps import ProjectStore
 from app.core.auth import CurrentMember
-from app.schemas.collab import AskBody, ChatMessage, GeneratePromptBody, PromptState, PromptVersionBody
+from app.schemas.collab import (
+    AskBody,
+    ChatMessage,
+    GeneratePromptBody,
+    PromptState,
+    PromptVersionBody,
+    SetPromptTextBody,
+)
 from app.services import task_flow
 
 router = APIRouter(tags=["Prompt 與對話"])
@@ -39,6 +46,16 @@ async def set_prompt_version(
     task_id: str, body: PromptVersionBody, store: ProjectStore, me: CurrentMember
 ) -> PromptState:
     return task_flow.set_prompt_version(store, task_id, body.version, me)
+
+
+@router.put(
+    "/tasks/{task_id}/prompt/text",
+    operation_id="studio.setPromptText",
+    summary="修改整份 Prompt，存成新版本（僅任務負責人）",
+    response_model=PromptState,
+)
+def set_prompt_text(task_id: str, body: SetPromptTextBody, store: ProjectStore, me: CurrentMember) -> PromptState:
+    return task_flow.set_prompt_text(store, task_id, body.lines, me)
 
 
 @router.post(

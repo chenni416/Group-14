@@ -378,10 +378,10 @@ def test_check_delivery_requires_delivery_and_criteria() -> None:
 
 
 def test_chat_keeps_only_real_sources() -> None:
-    fake = FakeLlm(s.LlmChat(answer=" 用 HMAC ", sources=["a.md", "編造.md", "a.md"], prompt_addition="  "))
+    fake = FakeLlm(s.LlmChat(answer=" 用 HMAC ", sources=["a.md", "編造.md", "a.md"], revised_prompt=None))
     history = [ChatMessage(id="1", role="user", text="hi")]
     msg = chat_ai.ask(task(), "怎麼驗簽？", [DocSnippet("a.md", "內容")], history, fake)
-    assert (msg.role, msg.text, msg.sources, msg.prompt_addition) == ("assistant", "用 HMAC", ["a.md"], None)
+    assert (msg.role, msg.text, msg.sources, msg.prompt_revision) == ("assistant", "用 HMAC", ["a.md"], None)
     assert "成員：hi" in fake.calls[0][2]
     with pytest.raises(ApiError):
         chat_ai.ask(task(), " ", [], [], fake)
@@ -417,3 +417,38 @@ def test_story_assistant_route(client) -> None:
     app.dependency_overrides[get_llm] = lambda: FakeLlm(text="可以拆")
     res = client.post("/api/planning/drafts/chat", json={"question": "太大？", "storyTitle": None})
     assert res.status_code == 200 and res.json() == "可以拆"
+
+
+# ---------- 對話中建議修改整份 Prompt ----------
+
+CURRENT = ["任務：S-301", "驗收條件：", "1. 簽章失敗回傳 401", "已釐清的決定與限制：", "- 測試使用 unittest"]
+
+
+def _ask_with(revised, current=CURRENT):
+    fake = FakeLlm(s.LlmChat(answer="已更新", sources=[], revised_prompt=revised))
+    return fake, chat_ai.ask(task(), "改成 pytest", [], [], fake, current_prompt=current)
+
+
+def test_chat_sends_the_current_prompt_and_returns_a_revision() -> None:
+    revised = [*CURRENT[:4], "- 測試使用 pytest"]
+    fake, msg = _ask_with(revised)
+    assert "<current_prompt>" in fake.calls[0][2] and "- 測試使用 unittest" in fake.calls[0][2]
+    assert msg.prompt_revision == revised  # 改寫原本那行，不是在最後追加
+
+
+def test_unchanged_or_missing_revision_is_dropped() -> None:
+    assert _ask_with(list(CURRENT))[1].prompt_revision is None  # 和現在的一樣，不算修改
+    assert _ask_with(["", "  "])[1].prompt_revision is None
+    assert _ask_with(None)[1].prompt_revision is None
+    # 沒有目前的 Prompt 可以比較時，不採信模型給的整份內容
+    fake = FakeLlm(s.LlmChat(answer="x", sources=[], revised_prompt=["a", "b"]))
+    assert chat_ai.ask(task(), "q", [], [], fake).prompt_revision is None
+    assert "<current_prompt>" not in fake.calls[0][2]
+
+
+def test_oversized_revision_is_dropped_and_secrets_masked() -> None:
+    assert _ask_with(["行"] * (chat_ai.MAX_PROMPT_LINES + 1))[1].prompt_revision is None
+    docs = [DocSnippet(".env.example", "GITHUB_WEBHOOK_SECRET=whsec_live_abcdef123456")]
+    fake = FakeLlm(s.LlmChat(answer="ok", sources=[], revised_prompt=[*CURRENT, "- secret 是 whsec_live_abcdef123456"]))
+    msg = chat_ai.ask(task(), "q", docs, [], fake, current_prompt=CURRENT)
+    assert msg.prompt_revision is not None and "whsec_live" not in "".join(msg.prompt_revision)

@@ -76,7 +76,7 @@ def test_generated_version_is_saved_and_reloaded(db: Session) -> None:
     assert res.status_code == 200, res.json()
     state = client.get(f"/api/tasks/{code}/prompt", headers=mh).json()  # 新的請求：從資料庫重新載入
     assert state["current"] == 1 and len(state["versions"]) == 2
-    assert state["meta"][1] == {"scope": [1, 2], "done": [0]}
+    assert state["meta"][1] == {"scope": [1, 2], "done": [0], "edited": False}
     assert "已經完成、不用再做：第 1 條" in state["versions"][1]
     db.expire_all()
     stored = db.scalars(select(PromptThread)).one().clarifications
@@ -91,4 +91,4 @@ def test_old_format_versions_still_load(db: Session) -> None:
     db.commit()
     state = client.get(f"/api/tasks/{code}/prompt", headers=mh).json()
     assert state["current"] == 1 and "- 以 PR 分支名稱對應任務" in state["versions"][1]
-    assert state["meta"][1] == {"scope": None, "done": []}
+    assert state["meta"][1] == {"scope": None, "done": [], "edited": False}

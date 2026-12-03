@@ -19,6 +19,34 @@ export function useSetPromptVersion(taskId: string) {
   });
 }
 
+/** 修改整份 Prompt（負責人自己編輯，或套用 AI 建議的修改）：存成新版本 */
+export function useSetPromptText(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (lines: string[]) => api.studio.setPromptText(taskId, lines),
+    onSuccess: (state) => {
+      qc.setQueryData(queryKeys.prompt(taskId), state);
+      toast(`已存成 Prompt v${state.current + 1}`);
+    },
+    onError: (err) => toast(errorText(err)),
+  });
+}
+
+/** AI 在對話中建議的新版整份 Prompt（還沒套用）；只存在這次瀏覽，重新整理後就沒有了 */
+export const usePromptProposal = (taskId: string) =>
+  useQuery<string[] | null>({
+    queryKey: queryKeys.promptProposal(taskId),
+    queryFn: () => null,
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+export function useClearPromptProposal(taskId: string) {
+  const qc = useQueryClient();
+  return () => qc.setQueryData(queryKeys.promptProposal(taskId), null);
+}
+
 /** 依選擇的驗收條件產生新版本的 Prompt */
 export function useGeneratePrompt(taskId: string) {
   const qc = useQueryClient();
@@ -38,13 +66,18 @@ export function useAsk(taskId: string) {
   return useMutation({
     mutationFn: (question: string) => api.studio.ask(taskId, question),
     onMutate: async (question) => {
+      qc.setQueryData(queryKeys.promptProposal(taskId), null); // 新的問題：上一個還沒處理的建議不再適用
       await qc.cancelQueries({ queryKey: queryKeys.chat(taskId) });
       qc.setQueryData<ChatMessage[]>(queryKeys.chat(taskId), (prev = []) => [
         ...prev,
         { id: `pending-${Date.now()}`, role: 'user', text: question },
       ]);
     },
-    onError: (err) => toast(err instanceof Error ? err.message : '傳送失敗'),
+    onSuccess: (reply) => {
+      // 對話紀錄重新讀取後不含建議的內容（只在這次回覆裡），所以另外記下來
+      qc.setQueryData(queryKeys.promptProposal(taskId), reply.promptRevision ?? null);
+    },
+    onError: (err) => toast(errorText(err)),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: queryKeys.chat(taskId) });
       qc.invalidateQueries({ queryKey: queryKeys.prompt(taskId) });

@@ -1,9 +1,10 @@
 import { FileText, Send, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Tag } from '@/components/ui';
+import { Button, Tag } from '@/components/ui';
 import { useDocs } from '@/hooks/queries';
 import type { Sprint } from '@/types';
-import { useAsk, useChat } from '../hooks/useStudio';
+import { useAsk, useChat, useClearPromptProposal, usePrompt, usePromptProposal, useSetPromptText } from '../hooks/useStudio';
+import { PromptDiff } from './PromptDiff';
 
 const QUICK_QUESTIONS = ['webhook 簽章要怎麼驗證？', '需要寫哪些測試？', '相關檔案在哪裡？', 'UI 要參考哪份設計？', '先不用做多語系'];
 
@@ -11,12 +12,17 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
   const { data: messages } = useChat(taskId);
   const { data: docs } = useDocs();
   const ask = useAsk(taskId);
+  const { data: prompt } = usePrompt(taskId);
+  const { data: proposal } = usePromptProposal(taskId);
+  const clearProposal = useClearPromptProposal(taskId);
+  const setText = useSetPromptText(taskId);
+  const currentLines = prompt?.versions[prompt.current] ?? [];
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages, ask.isPending]);
+  }, [messages, ask.isPending, proposal]);
 
   const send = (q: string) => {
     const question = q.trim();
@@ -52,12 +58,6 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
                 AI Generated
               </div>
               <div className="whitespace-pre-wrap break-words">{m.text}</div>
-              {m.promptAddition && (
-                <div className="mt-2 rounded-xl bg-white px-3 py-2 text-xs text-gray-600">
-                  <span className="font-medium text-gray-900">+ Prompt v{m.promptVersion}：</span>
-                  {m.promptAddition}
-                </div>
-              )}
               {m.sources && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {m.sources.map((s) => (
@@ -70,6 +70,20 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
               )}
             </div>
           ),
+        )}
+        {proposal && !ask.isPending && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3">
+            <div className="mb-2 text-xs font-semibold text-emerald-800">AI 建議修改 Prompt（看過差異再決定，不會自動套用）</div>
+            <PromptDiff before={currentLines} after={proposal} className="max-h-56 bg-white" />
+            <div className="mt-2 flex flex-wrap justify-end gap-2">
+              <Button size="xs" onClick={clearProposal}>
+                略過
+              </Button>
+              <Button size="xs" variant="primary" loading={setText.isPending} onClick={() => setText.mutate(proposal, { onSuccess: clearProposal })}>
+                套用，存成新版本
+              </Button>
+            </div>
+          </div>
         )}
         {ask.isPending && <div className="w-fit rounded-2xl bg-gray-50 px-4 py-2.5 text-sm text-gray-500">正在查詢專案文件</div>}
       </div>

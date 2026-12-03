@@ -22,6 +22,7 @@ export const queryKeys = {
   retros: ['retros'] as const,
   retro: (sprintId: number) => ['retros', sprintId] as const,
   acceptanceCheck: (taskId: string) => ['tasks', taskId, 'acceptance'] as const,
+  promptProposal: (taskId: string) => ['prompt-proposal', taskId] as const,
   criteria: (taskId: string) => ['criteria', taskId] as const,
   acceptanceRecords: (taskId: string) => ['tasks', taskId, 'records'] as const,
   /** 放在 tasks 底下：同步後讓 tasks 失效時一起重新抓取 */

@@ -3,7 +3,9 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   sources?: string[];
-  /** 這則回覆新增到 Prompt 的內容 */
+  /** AI 建議的新版整份 Prompt（只在剛收到的回覆裡，負責人看過差異後決定要不要套用） */
+  promptRevision?: string[];
+  /** 已不使用（舊的對話紀錄仍可能有） */
   promptAddition?: string;
   promptVersion?: number;
 }
@@ -14,6 +16,8 @@ export interface PromptMeta {
   scope: number[] | null;
   /** 產生這一版時已經確認完成的條件；之後驗收進度變了，畫面會提示要不要重新產生 */
   done: number[];
+  /** 這一版是負責人修改過（或套用了 AI 建議）的；重新產生會取代它 */
+  edited?: boolean;
 }
 
 export interface PromptState {

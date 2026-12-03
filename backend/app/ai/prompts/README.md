@@ -214,7 +214,7 @@
 | `<conversation_history>` | 最近 6 輪對話，格式 `成員：…`／`助理：…` |
 | `<question>` | 成員的問題 |
 
-**輸出**：`answer`、`sources`（引用的文件名稱）、`prompt_addition`（建議加入 Living Prompt 的一句指令，沒有就 null）。
+**輸出**：`answer`、`sources`（引用的文件名稱）、`revised_prompt`（修改後的整份 Living Prompt，v0.3.6 取代原本的 prompt_addition；沒有就 null）。
 
 **程式的校正**：`sources` 只保留真的提供過的文件名稱；空白的 `prompt_addition` 轉成 null。
 

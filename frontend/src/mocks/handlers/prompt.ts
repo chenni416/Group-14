@@ -3,6 +3,8 @@ import { db, findSprint, type TaskRecord } from '../db';
 
 /** 組合給 Coding Agent 的 Prompt（任務規格 + Sprint 目標 + 知識庫） */
 export function buildPrompt(task: TaskRecord, version: number): string[] {
+  const custom = task.promptMeta?.[version]?.lines;
+  if (custom) return [...custom];
   const clarifications = task.clarifications[version] ?? [];
   const scope = task.promptMeta?.[version]?.scope ?? null;
   const finished = (task.promptMeta?.[version]?.done ?? []).filter((i) => !scope?.includes(i) && i < task.acceptanceCriteria.length);

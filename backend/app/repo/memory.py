@@ -35,6 +35,9 @@ class PromptVersion:
     """這一版要完成的驗收條件（0 起算的位置）；None 代表全部"""
     done: list[int] = field(default_factory=list)
     """產生這一版時，已經有人確認（勾選）完成的條件；用來提示「驗收進度變了，要不要重新產生」"""
+    lines: list[str] | None = None
+    """整份 Prompt 的文字：負責人直接編輯、或套用了 AI 建議的修改之後就有值，這一版就以它為準；
+    None 代表沒有改過，由任務規格、範圍與釐清結論即時組出"""
 
     @staticmethod
     def from_json(raw: Any) -> "PromptVersion":
@@ -44,14 +47,18 @@ class PromptVersion:
                 additions=[str(a) for a in raw.get("additions", [])],
                 scope=[int(i) for i in raw["scope"]] if raw.get("scope") is not None else None,
                 done=[int(i) for i in raw.get("done", [])],
+                lines=[str(x) for x in raw["lines"]] if raw.get("lines") is not None else None,
             )
         return PromptVersion(additions=[str(a) for a in raw])
 
     def to_json(self) -> Any:
         """沒有範圍與進度時維持舊的純文字清單寫法，已存在的資料不會因為這次改版而變動"""
-        if self.scope is None and not self.done:
+        if self.scope is None and not self.done and self.lines is None:
             return list(self.additions)
-        return {"additions": list(self.additions), "scope": self.scope, "done": list(self.done)}
+        data: dict[str, Any] = {"additions": list(self.additions), "scope": self.scope, "done": list(self.done)}
+        if self.lines is not None:
+            data["lines"] = list(self.lines)
+        return data
 
 
 @dataclass

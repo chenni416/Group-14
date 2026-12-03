@@ -65,7 +65,7 @@ def test_chat_does_not_send_or_return_secret_values() -> None:
     leaked = s.LlmChat(
         answer="請在 .env 設定 GITHUB_WEBHOOK_SECRET=whsec_test_123456",
         sources=[".env.example"],
-        prompt_addition=None,
+        revised_prompt=None,
     )
     llm = FakeLlm(leaked)
     msg = chat_ai.ask(WEBHOOK_TASK, "要設定哪些環境變數？", SECRET_DOCS, [], llm)
