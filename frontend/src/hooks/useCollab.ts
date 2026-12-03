@@ -46,8 +46,36 @@ export const useAcceptanceCheck = (taskId: string) =>
 export function useRunAcceptanceCheck(taskId: string) {
   const qc = useQueryClient();
   return useApiMutation({
-    mutationFn: () => api.acceptance.check(taskId),
-    invalidate: [],
+    mutationFn: async () => {
+      const result = await api.acceptance.check(taskId);
+      // 每條驗收條件旁的結論是從任務資料（後端存下來的那份）顯示的：回應一到就先寫進任務列表的快取，
+      // 負責人按完馬上在每一條看到判斷，不用等重新讀取；之後的重新讀取會讓它和資料庫完全一致
+      qc.setQueryData<Task[]>(queryKeys.tasks, (list) =>
+        list?.map((t) =>
+          t.id !== taskId
+            ? t
+            : {
+                ...t,
+                acceptanceItems: t.acceptanceCriteria.map((_, i) => {
+                  const current = t.acceptanceItems?.[i] ?? EMPTY_ITEM;
+                  const r = result.items[i];
+                  if (!r) return current;
+                  return {
+                    ...current,
+                    ai: r.ai,
+                    aiReason: r.evidence,
+                    aiRef: r.ref ?? null,
+                    aiAt: new Date().toISOString(),
+                    aiCommit: t.pr?.headSha ?? null,
+                    aiPrev: current.ai,
+                  };
+                }),
+              },
+        ),
+      );
+      return result;
+    },
+    invalidate: [['tasks']], // 和資料庫對一次（也會帶回後端判斷的其他欄位）
     onSuccess: (result) => qc.setQueryData(queryKeys.acceptanceCheck(taskId), result),
   });
 }

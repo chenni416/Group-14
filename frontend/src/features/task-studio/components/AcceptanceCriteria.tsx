@@ -114,6 +114,15 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
           </Button>
         </Callout>
       )}
+      {(() => {
+        // 變更太大時，有些檔案因為超過上限沒有讀：AI 看到的只是一部分，判斷可能不完整（只在剛檢查完時顯示）
+        const left = review?.check?.codeSkipped?.filter((s) => s.endsWith('（超過總量上限）')).length ?? 0;
+        return left > 0 && !review?.asking ? (
+          <p className="mb-3 shrink-0 rounded-2xl bg-orange-50 px-3 py-2 text-sm text-orange-800" role="status">
+            這個 PR 變更很大，AI 只讀了 {review?.check?.codeFiles?.length ?? 0} 個檔案，另外 {left} 個因為超過上限沒有讀到，判斷可能不完整；展開「更多檢查細節」可以看到哪些沒讀。
+          </p>
+        ) : null;
+      })()}
       {review?.stale && !review.asking && (
         <p className="mb-3 shrink-0 rounded-2xl bg-orange-50 px-3 py-2 text-sm text-orange-800" role="status">PR 之後又有新的 commit，下面 AI 的判斷可能已經過期，建議重新檢查。</p>
       )}

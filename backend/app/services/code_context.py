@@ -136,6 +136,15 @@ def build_code_context(
         budget -= len(text)
 
     ctx.text = "\n\n".join(blocks) if blocks else "（沒有可讀的程式碼變更）"
+    # 有檔案因為超過上限沒有提供時要讓 AI 知道：它看到的只是一部分，找不到證據是「無法確認」，不是「不符」
+    omitted = [s.split("（", 1)[0] for s in ctx.skipped if s.endswith("（超過總量上限）")]
+    if omitted:
+        names = "、".join(omitted[:10]) + ("…" if len(omitted) > 10 else "")
+        ctx.text += (
+            "\n\n（提示：這個 PR 的變更很大，以上只是其中一部分。"
+            f"另有 {len(omitted)} 個檔案因為超過上限沒有提供：{names}。"
+            "找不到證據時請給 unclear，不要因為沒看到就判 mismatch。）"
+        )
     return ctx
 
 

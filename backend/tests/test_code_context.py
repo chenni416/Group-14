@@ -76,3 +76,15 @@ def test_valid_ref_only_accepts_lines_that_were_sent() -> None:
     assert valid_ref(ctx, "backend/app/other.py:13") is None  # 檔案不存在
     assert valid_ref(ctx, "webhook.py 第 13 行") is None  # 格式不對
     assert valid_ref(ctx, None) is None
+
+
+def test_model_is_told_when_files_were_left_out() -> None:
+    """變更太大有檔案沒提供時，AI 要知道它看到的只是一部分（找不到證據是「無法確認」，不是「不符」）"""
+    big = "@@ -0,0 +1,300 @@\n" + "\n".join(f"+line {i} " + "x" * 40 for i in range(300))
+    files = [ChangedFile(f"src/f{i}.py", "added", big) for i in range(4)]
+    ctx = build_code_context(files, ["功能"], max_total=5000, max_file=3000)
+    omitted = [s for s in ctx.skipped if "超過總量上限" in s]
+    assert omitted and f"另有 {len(omitted)} 個檔案" in ctx.text and "不要因為沒看到就判 mismatch" in ctx.text
+    # 沒有被省略的檔案時，不會出現這段提示；敏感檔案與鎖定檔不算「被省略」
+    small = build_code_context([ChangedFile(".env", "modified", "@@ -1 +1 @@\n+A=1")], ["x"])
+    assert "提示：這個 PR 的變更很大" not in small.text
