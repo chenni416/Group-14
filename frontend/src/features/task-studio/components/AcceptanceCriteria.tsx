@@ -1,7 +1,8 @@
 import { AlertTriangle, CheckCircle2, HelpCircle, Sparkles } from 'lucide-react';
-import { Badge, Button, Card, CardHeader } from '@/components/ui';
+import { Badge, Button, Callout, Card, CardHeader } from '@/components/ui';
 import { AnalyzeProgress } from '@/features/planning/components/AnalyzeProgress';
 import { cn } from '@/lib/cn';
+import { friendlyError } from '@/lib/errors';
 import { AC_VERDICT } from '@/lib/collab';
 import { relativeTime } from '@/lib/format';
 import type { AcceptanceCheck, AcceptanceItemState, AcVerdict, Member, Task } from '@/types';
@@ -36,6 +37,8 @@ export interface CriteriaReview {
   canAsk: boolean;
   asking: boolean;
   onAsk: () => void;
+  /** 最近一次「請 AI 幫我看」失敗的原因（成功或重新按下後為 null） */
+  askError?: unknown;
   /** 這次瀏覽器裡剛檢查的完整結果（只用來顯示整體總結；每條的判斷已經存在 items 裡） */
   check?: AcceptanceCheck;
   /** AI 檢查之後 PR 又有新的 commit：判斷可能已經過期 */
@@ -72,6 +75,15 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
         }
       />
       {review?.check && <p className="mb-3 shrink-0 rounded-2xl bg-violet-50 px-3 py-2 text-sm text-violet-900">{review.check.summary}</p>}
+      {review?.askError != null && !review.asking && (
+        <Callout tone="danger" title="AI 檢查沒有成功" className="mb-3 shrink-0">
+          {friendlyError(review.askError).message}
+          {friendlyError(review.askError).hint && <span className="block text-xs">{friendlyError(review.askError).hint}</span>}
+          <Button size="xs" className="mt-2" onClick={review.onAsk}>
+            再試一次
+          </Button>
+        </Callout>
+      )}
       {review?.stale && !review.asking && (
         <p className="mb-3 shrink-0 rounded-2xl bg-orange-50 px-3 py-2 text-sm text-orange-800">PR 之後又有新的 commit，下面 AI 的判斷可能已經過期，建議重新檢查。</p>
       )}

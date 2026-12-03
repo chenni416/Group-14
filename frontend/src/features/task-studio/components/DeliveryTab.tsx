@@ -366,6 +366,7 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
           canAsk: involved && (!!task.delivery || !!task.pr),
           asking: runCheck.isPending,
           onAsk: () => runCheck.mutate(),
+          askError: runCheck.error,
           check,
           stale,
           memberMap,
