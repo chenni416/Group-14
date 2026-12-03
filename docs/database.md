@@ -128,7 +128,7 @@ github_webhook_events（獨立紀錄，以 installation_id、repo_id 對應）
 | 任務點數的限制 | 資料庫只檢查 `story_points > 0`；只能選 1、2、3、5、8 的規則由前端與後端處理 | 點數規則可能調整，放在程式裡改起來不需要遷移 |
 | 前置任務 | 拆成獨立的 `task_dependencies` | 需要雙向查詢：「A 依賴誰」與「誰依賴 A」 |
 | 每個任務只有一份的資料 | `execution_plans`、`prompt_threads` 以 `task_id` 為主鍵（同時是外鍵）；`retros` 以 `sprint_id` 為主鍵 | 資料庫自動保證一個任務只有一份計畫、一個 Sprint 只有一份回顧 |
-| Living Prompt 存什麼？ | 只存每個版本的釐清結論（`prompt_threads.clarifications`），完整 Prompt 由「任務規格 + 釐清結論」即時組出 | 與 AI 流程一致；任務規格修改後，所有版本的 Prompt 都會更新 |
+| Living Prompt 存什麼？ | 只存每個版本的內容（`prompt_threads.clarifications`）：釐清結論、這一版針對哪幾條驗收條件（`scope`）、產生當下已完成哪幾條（`done`）；完整 Prompt 由「任務規格 + 這些內容」即時組出。舊的純文字清單寫法仍可讀取（沒有範圍與進度時維持舊寫法） | 與 AI 流程一致；任務規格修改後，所有版本的 Prompt 都會更新；不需要 migration |
 | AI 驗收檢查要存嗎？ | 只存「最近一次」每條的結論與一句理由（`task_acceptance_items`），連同當時 PR 的 commit；PR 有新 commit 時畫面標示已過期。Reviewer 的最終判斷（含 AI 當時的判斷）另存在 `acceptance_records.items` | 重新整理後不用再花錢重跑；用 commit 判斷是否過期，避免誤信舊結果 |
 | 邀請碼是否有效 | 由 `revoked_at` 與 `expires_at` 即時判斷，不另存狀態欄位 | 過期會隨時間改變，用目前時間比對永遠正確，不需要排程更新 |
 | 兩種邀請分開存 | 指定 GitHub 帳號用 `project_invitations`；邀請碼用 `project_join_codes` 與 `project_join_requests` | 前者由被邀請的人決定，後者由 Leader 審核，流程與欄位不同 |

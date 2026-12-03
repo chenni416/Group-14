@@ -225,14 +225,28 @@ class ChatMessage(ApiModel):
     prompt_version: int | None = None
 
 
+class PromptMeta(ApiModel):
+    scope: list[int] | None = None
+    """這一版要完成的驗收條件（0 起算的位置）；null 代表全部"""
+    done: list[int] = []
+    """產生這一版時，已經確認完成的條件；之後驗收進度變了，畫面會提示「要不要依目前進度重新產生」"""
+
+
 class PromptState(ApiModel):
     versions: list[list[str]]
     """每個版本完整的 Prompt 行"""
     current: int
+    meta: list[PromptMeta] = []
+    """每個版本的範圍與產生時的進度，順序與 versions 相同"""
 
 
 class PromptVersionBody(ApiModel):
     version: int
+
+
+class GeneratePromptBody(ApiModel):
+    criteria: list[int] | None = None
+    """這次要完成的驗收條件（0 起算的位置）；null 或全部代表整份驗收條件"""
 
 
 class AskBody(ApiModel):

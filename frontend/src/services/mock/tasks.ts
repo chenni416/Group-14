@@ -765,7 +765,11 @@ function ensureGreeting(taskId: string) {
 
 const promptState = (taskId: string) => {
   const task = findTask(taskId);
-  return { versions: task.clarifications.map((_, v) => buildPrompt(task, v)), current: task.promptCursor };
+  return {
+    versions: task.clarifications.map((_, v) => buildPrompt(task, v)),
+    current: task.promptCursor,
+    meta: task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] }),
+  };
 };
 
 export const studio: StudioService = {
@@ -774,6 +778,20 @@ export const studio: StudioService = {
     respond(() => {
       const task = findTask(taskId);
       task.promptCursor = Math.max(0, Math.min(task.clarifications.length - 1, version));
+      return promptState(taskId);
+    }, 60),
+  generatePrompt: (taskId, criteria) =>
+    respond(() => {
+      const task = findTask(taskId);
+      const total = task.acceptanceCriteria.length;
+      const chosen = criteria == null ? null : [...new Set(criteria)].sort((a, b) => a - b);
+      if (chosen && (!chosen.length || chosen.some((i) => i < 0 || i >= total))) throw new ApiError('請至少選一條存在的驗收條件');
+      const done = task.acceptanceCriteria.map((_, i) => i).filter((i) => task.acceptanceItems?.[i]?.checked);
+      const meta = task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] });
+      const current = task.clarifications[task.promptCursor] ?? [];
+      task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...current]];
+      task.promptMeta = [...meta.slice(0, task.promptCursor + 1), { scope: chosen && chosen.length === total ? null : chosen, done }];
+      task.promptCursor = task.clarifications.length - 1;
       return promptState(taskId);
     }, 60),
   getChat: (taskId) => respond(() => ensureGreeting(taskId).chat, 60),

@@ -113,6 +113,7 @@ export const httpServices: Services = {
   studio: {
     getPrompt: (taskId) => data(http.get(`/tasks/${taskId}/prompt`)),
     setPromptVersion: (taskId, version) => data(http.put(`/tasks/${taskId}/prompt/current`, { version })),
+    generatePrompt: (taskId, criteria) => data(http.post(`/tasks/${taskId}/prompt/generate`, { criteria })),
     getChat: (taskId) => data(http.get(`/tasks/${taskId}/chat`)),
     ask: (taskId, question) => data(http.post(`/tasks/${taskId}/chat`, { question }, AI_REQUEST)),
   },

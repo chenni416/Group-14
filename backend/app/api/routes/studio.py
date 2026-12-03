@@ -13,7 +13,7 @@ from fastapi import APIRouter
 from app.ai.llm import Llm
 from app.api.deps import ProjectStore
 from app.core.auth import CurrentMember
-from app.schemas.collab import AskBody, ChatMessage, PromptState, PromptVersionBody
+from app.schemas.collab import AskBody, ChatMessage, GeneratePromptBody, PromptState, PromptVersionBody
 from app.services import task_flow
 
 router = APIRouter(tags=["Prompt 與對話"])
@@ -39,6 +39,16 @@ async def set_prompt_version(
     task_id: str, body: PromptVersionBody, store: ProjectStore, me: CurrentMember
 ) -> PromptState:
     return task_flow.set_prompt_version(store, task_id, body.version, me)
+
+
+@router.post(
+    "/tasks/{task_id}/prompt/generate",
+    operation_id="studio.generatePrompt",
+    summary="依選擇的驗收條件產生新版本的 Prompt（僅任務負責人）",
+    response_model=PromptState,
+)
+def generate_prompt(task_id: str, body: GeneratePromptBody, store: ProjectStore, me: CurrentMember) -> PromptState:
+    return task_flow.generate_prompt(store, task_id, body.criteria, me)
 
 
 @router.get(

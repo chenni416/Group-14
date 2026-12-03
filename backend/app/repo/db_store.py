@@ -42,7 +42,7 @@ from app.models import TaskAcceptanceItem as AcceptanceItemRow
 from app.models import TaskChatMessage as ChatRow
 from app.models import TaskCriteriaChange as CriteriaChangeRow
 from app.models import TaskDependency as DependencyRow
-from app.repo.memory import MemoryStore, PromptThread
+from app.repo.memory import MemoryStore, PromptThread, PromptVersion
 from app.schemas.acceptance import AcceptanceItem, AcceptanceItemState, AcceptanceRecord, Delivery
 from app.schemas.collab import ChatMessage, ExecutionPlan, Notification
 from app.schemas.criteria import CriteriaChange
@@ -368,8 +368,9 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
     chat_rows = db.scalars(select(ChatRow).where(ChatRow.task_id.in_(code_of)).order_by(ChatRow.created_at)).all()
     for t in db.scalars(select(ThreadRow).where(ThreadRow.task_id.in_(code_of))):
         code = code_of[t.task_id]
-        store.threads[code] = PromptThread(clarifications=[list(c) for c in t.clarifications], cursor=t.cursor)
-        snap.threads[code] = ([list(c) for c in t.clarifications], t.cursor)
+        versions = [PromptVersion.from_json(c) for c in t.clarifications]
+        store.threads[code] = PromptThread(clarifications=versions, cursor=t.cursor)
+        snap.threads[code] = ([v.to_json() for v in versions], t.cursor)
     for m in chat_rows:
         code = code_of[m.task_id]
         thread = store.threads.setdefault(code, PromptThread())
@@ -628,7 +629,7 @@ def _save_threads(db: Session, store: MemoryStore, snap: Snapshot, task_uuid: di
         task_id = task_uuid.get(code)
         if task_id is None:
             continue
-        state = ([list(c) for c in thread.clarifications], thread.cursor)
+        state = ([v.to_json() for v in thread.clarifications], thread.cursor)
         if state != snap.threads.get(code) and (code in snap.threads or state != ([[]], 0)):
             row = db.get(ThreadRow, task_id) or ThreadRow(task_id=task_id)
             db.add(row)

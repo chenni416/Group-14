@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { errorText } from '@/lib/errors';
 import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
@@ -15,6 +16,19 @@ export function useSetPromptVersion(taskId: string) {
   return useMutation({
     mutationFn: (version: number) => api.studio.setPromptVersion(taskId, version),
     onSuccess: (state) => qc.setQueryData(queryKeys.prompt(taskId), state),
+  });
+}
+
+/** 依選擇的驗收條件產生新版本的 Prompt */
+export function useGeneratePrompt(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (criteria: number[] | null) => api.studio.generatePrompt(taskId, criteria),
+    onSuccess: (state) => {
+      qc.setQueryData(queryKeys.prompt(taskId), state);
+      toast(`已產生 Prompt v${state.current + 1}`);
+    },
+    onError: (err) => toast(errorText(err)),
   });
 }
 

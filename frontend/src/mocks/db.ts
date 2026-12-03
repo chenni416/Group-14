@@ -10,6 +10,7 @@ import type {
   NotificationType,
   Organization,
   Project,
+  PromptMeta,
   Proposal,
   Retro,
   Sprint,
@@ -30,6 +31,8 @@ import { buildPlan } from './handlers/execution';
 export interface TaskRecord extends Task {
   /** 每個 Prompt 版本累積的「補充釐清」條目 */
   clarifications: string[][];
+  /** 每個 Prompt 版本針對的驗收條件與產生時的進度，順序同 clarifications；沒有時視為全部、沒有進度 */
+  promptMeta?: PromptMeta[];
   promptCursor: number;
   chat: ChatMessage[];
   /** 從延續事項恢復的任務，重新拆解時保留 */

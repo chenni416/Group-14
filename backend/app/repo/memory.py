@@ -6,7 +6,7 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends
 
@@ -27,11 +27,39 @@ _DRAFT_STATES = ("AI_DRAFT", "DRAFT")
 
 
 @dataclass
+class PromptVersion:
+    """Living Prompt 的一個版本：累積的釐清結論、針對哪幾條驗收條件、產生時已經確認完成的條件"""
+
+    additions: list[str] = field(default_factory=list)
+    scope: list[int] | None = None
+    """這一版要完成的驗收條件（0 起算的位置）；None 代表全部"""
+    done: list[int] = field(default_factory=list)
+    """產生這一版時，已經有人確認（勾選）完成的條件；用來提示「驗收進度變了，要不要重新產生」"""
+
+    @staticmethod
+    def from_json(raw: Any) -> "PromptVersion":
+        """資料庫的版本有兩種寫法：舊版是純文字清單（只有釐清結論），新版是帶範圍與進度的物件"""
+        if isinstance(raw, dict):
+            return PromptVersion(
+                additions=[str(a) for a in raw.get("additions", [])],
+                scope=[int(i) for i in raw["scope"]] if raw.get("scope") is not None else None,
+                done=[int(i) for i in raw.get("done", [])],
+            )
+        return PromptVersion(additions=[str(a) for a in raw])
+
+    def to_json(self) -> Any:
+        """沒有範圍與進度時維持舊的純文字清單寫法，已存在的資料不會因為這次改版而變動"""
+        if self.scope is None and not self.done:
+            return list(self.additions)
+        return {"additions": list(self.additions), "scope": self.scope, "done": list(self.done)}
+
+
+@dataclass
 class PromptThread:
     """任務的 Living Prompt 版本紀錄與專案脈絡助理對話"""
 
-    clarifications: list[list[str]] = field(default_factory=lambda: [[]])
-    """每個版本累積的釐清結論；第 0 版為空（只有任務規格）"""
+    clarifications: list[PromptVersion] = field(default_factory=lambda: [PromptVersion()])
+    """每個版本的內容；第 0 版沒有釐清結論，只有任務規格與全部驗收條件"""
     cursor: int = 0
     chat: list[ChatMessage] = field(default_factory=list)
 

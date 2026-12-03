@@ -119,7 +119,7 @@ export function TaskStudioDrawer() {
           {current === 'delivery' && <DeliveryTab task={task} me={me} memberMap={members} />}
           {current === 'prompt' && (
             <div className="grid gap-6 lg:min-h-[480px] lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <LivingPrompt taskId={task.id} />
+              <LivingPrompt task={task} />
               {/* 桌機版助理高度跟隨 Living Prompt，對話內容在面板內捲動 */}
               <div className="relative h-[560px] lg:h-auto">
                 <div className="absolute inset-0">

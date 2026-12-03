@@ -206,6 +206,8 @@ export interface NotificationService {
 export interface StudioService {
   getPrompt(taskId: string): Promise<PromptState>;
   setPromptVersion(taskId: string, version: number): Promise<PromptState>;
+  /** 依選擇的驗收條件（0 起算的位置；null 代表全部）產生新版本的 Prompt */
+  generatePrompt(taskId: string, criteria: number[] | null): Promise<PromptState>;
   getChat(taskId: string): Promise<ChatMessage[]>;
   ask(taskId: string, question: string): Promise<ChatMessage>;
 }

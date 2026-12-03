@@ -48,8 +48,9 @@ class PromptThread(Base):
     __tablename__ = "prompt_threads"
 
     task_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True)
-    clarifications: Mapped[list[list[str]]] = mapped_column(JSONB, server_default=text("'[[]]'::jsonb"))
-    """每個版本累積的釐清結論；第 0 版為空（只有任務規格）"""
+    clarifications: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[[]]'::jsonb"))
+    """每個版本的內容：舊版是釐清結論的清單；新版是 {additions, scope, done}（針對哪幾條驗收條件、產生時已完成哪幾條）。
+    第 0 版為空（只有任務規格與全部驗收條件）"""
     cursor: Mapped[int] = mapped_column(Integer, server_default="0")
     """目前選取的版本（從 0 開始）"""
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
