@@ -1,13 +1,16 @@
 """通知：邀請與邀請碼的各個事件會通知對的人，可以標為已讀"""
 
+import uuid
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.main import app
+from app.models import Member, Notification, ProjectInvitation
 from app.services import invitations
 from tests.auth_helpers import bearer, make_token, use_fake_supabase
 
@@ -105,3 +108,41 @@ def test_mark_read(db: Session) -> None:
     assert client.post(f"/api/notifications/{note['id']}/read", headers=bearer(hubot)).status_code == 204
     assert client.get("/api/notifications", headers=bearer(hubot)).json()[0]["status"] == "done"
     assert client.post("/api/notifications/read-all", headers=bearer(hubot)).status_code == 204
+
+
+def test_list_query_count_does_not_grow_with_notifications(db: Session) -> None:
+    """通知指向的邀請要一次查回：連到 Supabase 時每次查詢都要來回一趟網路，逐則查詢會隨通知數量變慢"""
+    lead = leader()
+    project_id = client.get("/api/projects", headers=bearer(lead)).json()[0]["id"]
+    me = db.scalars(select(Member).where(Member.github_login == "octocat")).one()
+
+    def add_notices(count: int) -> None:
+        for i in range(count):
+            inv = ProjectInvitation(
+                project_id=uuid.UUID(project_id),
+                github_login=f"user-{count}-{i}",
+                invited_by_member_id=me.id,
+                status="declined",
+            )
+            db.add(inv)
+            db.flush()
+            db.add(Notification(recipient_member_id=me.id, type="info", ref_id=inv.id, text=f"通知 {i}"))
+        db.flush()
+
+    def count_queries() -> int:
+        executed: list[str] = []
+
+        def on_execute(*_args: object, **_kwargs: object) -> None:
+            executed.append("query")
+
+        event.listen(db.bind, "before_cursor_execute", on_execute)
+        try:
+            assert client.get("/api/notifications", headers=bearer(lead)).status_code == 200
+        finally:
+            event.remove(db.bind, "before_cursor_execute", on_execute)
+        return len(executed)
+
+    add_notices(2)
+    few = count_queries()
+    add_notices(20)
+    assert count_queries() == few
