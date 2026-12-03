@@ -31,8 +31,9 @@ export function AcceptanceProgress({ task }: { task: Task }) {
             <span
               key={i}
               className={cn(
-                'h-1.5 w-3 rounded-full',
-                it?.checked ? 'bg-neutral-800' : it?.ai === 'met' ? 'border border-dashed border-violet-500 bg-violet-50' : 'bg-gray-200',
+                // 虛線要有 2px 邊框和白底才看得出來（原本 1px 邊框畫在 6px 高的小段上，幾乎看不到）
+                'h-2 w-4 rounded-full',
+                it?.checked ? 'bg-neutral-800' : it?.ai === 'met' ? 'border-2 border-dashed border-violet-500 bg-white' : 'bg-gray-200',
               )}
             />
           );
@@ -40,6 +41,8 @@ export function AcceptanceProgress({ task }: { task: Task }) {
       </span>
       <span className="tabular-nums">
         {confirmed}/{total}
+        {/* 就算虛線不好辨認，數字也直接告訴你 AI 預估還有幾條符合、等人確認 */}
+        {estimated > 0 && <span className="ml-1 text-violet-700">+{estimated}</span>}
       </span>
     </span>
   );
