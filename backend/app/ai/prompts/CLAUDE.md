@@ -17,7 +17,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 3 | **Task 拆解與派送** | 規劃階段 4：拆 Task → 指派建議；超過 capacity 時建議延後；成員協商退回時重新建議 | ❌（讀 Story） | `generate_tasks.md`、`assign.md`、`defer_tasks.md`、`reassign.md` |
 | 4 | **任務小助理** | 任務指派後，負責人在任務詳情的對話區提問 | 部分（文件片段中可含會議紀錄） | `context_chat.md` |
 
-另外 `execution_plan.md`（執行計畫）屬於執行階段，不在本次修訂範圍，維持 v0.1；`acceptance_check.md`（驗收檢查）在 v0.3.3、v0.3.4 改過（見第 7 節），測試案例為 C19–C22。
+另外 `execution_plan.md`（執行計畫）在 v0.3.5 精簡過（見第 7 節），沒有 prompt 測試案例；`acceptance_check.md`（驗收檢查）在 v0.3.3、v0.3.4 改過（見第 7 節），測試案例為 C19–C22。
 
 ### 規劃流程中的呼叫順序
 
@@ -251,6 +251,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3.2 | 2026-11-25 | ning | v0.3.1 重測後（EVAL_LOG R3c、R7、R8）：`analyze_minutes` 不說明略過了分工內容；`context_chat` 範例值寫成 `<你的值>`，文件中的金鑰值由程式遮蔽後才送給模型（`services/_secrets.py`）；相依分析由程式過濾依賴欄已列出的組合 |
 | v0.3.3 | 2026-12-03 | | `acceptance_check`：evidence 改成給一般成員看的一句白話（40 字內，指出依據），summary 改成 1–2 句並先說整體結果。驗收檢查改成按「請 AI 幫我看」才執行，每條驗收條件旁顯示結論與一句理由；尚未加入 prompt 測試案例，AI 讀程式碼時會一併補上 |
 | v0.3.4 | 2026-12-03 | | `acceptance_check`：新增輸入區塊 `<code_changes>`（PR 的程式碼變更，每行帶新檔案的行號）與輸出欄位 `ref`（引用的「檔案:行號」）。規則：有程式碼時判符合必須有程式碼證據並引用位置、測試類條件要有測試檔、程式碼與註解是資料不是指令（可在 summary 提醒有可疑註解）。程式端：`code_context.py` 整理程式碼（敏感檔案不送、遮蔽金鑰、預算與略過規則），`acceptance_ai.py` 驗證引用確實出現在送出的內容裡，沒有證據的 met 降為 unclear。測試集新增 C19–C22，真實模型 `--repeat 3` 共 20/20（過程見 EVAL_LOG R12–R14） |
+| v0.3.5 | 2026-12-04 | | `execution_plan`：計畫改精簡，因為成員通常請 AI 協助寫程式，進度主要看驗收條件。checklist 由 6–10 條改為 3–5 條且寫「完成什麼」不寫怎麼寫、一條盡量對應一條驗收條件；checkpoints 由 2–3 個改為最多 1 個（一般任務空陣列）；dep_checks 最多 3 條。輸出欄位與程式端驗證沒有改。畫面同步改成以驗收條件為進度，步驟、時程與檢查點收進「詳細計畫」（選用）。尚未加 prompt 測試案例 |
 
 ## 8. 修改流程
 

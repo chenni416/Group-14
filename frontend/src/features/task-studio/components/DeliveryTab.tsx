@@ -2,11 +2,10 @@ import { CheckCircle2, ExternalLink, GitPullRequest, XCircle } from 'lucide-reac
 import { useState } from 'react';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, Textarea } from '@/components/ui';
 import { useProject } from '@/hooks/queries';
-import { useAcceptanceCheck, useAcceptanceRecords, useCriteriaChanges, useExecutionPlans, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
+import { useAcceptanceCheck, useAcceptanceRecords, useCriteriaChanges, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { AC_VERDICT, TEST_STATUS, isOpenIssue } from '@/lib/collab';
 import { REVIEW_POLICIES } from '@/lib/constants';
-import { checklistProgress } from '@/lib/execution';
 import { mention, relativeTime } from '@/lib/format';
 import { canReview } from '@/lib/permissions';
 import { USE_MOCK } from '@/services';
@@ -28,7 +27,6 @@ interface Props {
  */
 function DeliveryForm({ task, githubLinked }: { task: Task; githubLinked: boolean }) {
   const { submitReview } = useTaskActions();
-  const { data: plans = [] } = useExecutionPlans();
   const { data: issues = [] } = useIssues();
   const prev = task.delivery;
   const [form, setForm] = useState<SubmitDeliveryInput>({
@@ -39,13 +37,10 @@ function DeliveryForm({ task, githubLinked }: { task: Task; githubLinked: boolea
     questions: prev?.questions ?? '',
   });
 
-  const plan = plans.find((p) => p.taskId === task.id);
-  const progress = checklistProgress(plan);
   const openIssues = issues.filter((i) => i.taskId === task.id && isOpenIssue(i)).length;
   const warnings = [
     !form.prUrl.trim() && '還沒有填 PR 連結（必填）',
     form.deliverables.some((d) => !d.provided) && '有交付物尚未提供',
-    plan && progress.done < progress.total && `執行計畫的 Checklist 還有 ${progress.total - progress.done} 項沒完成`,
     openIssues > 0 && `還有 ${openIssues} 個問題尚未結案`,
     !form.testNote.trim() && '沒有填寫測試結果說明',
   ].filter((w): w is string => !!w);

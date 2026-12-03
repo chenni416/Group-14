@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Check, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, IconButton, Input, ProgressBar, Select } from '@/components/ui';
 import { useExecutionActions } from '@/hooks/useCollab';
 import { cn } from '@/lib/cn';
-import { checklistProgress, demoToday, formatDay, isBehind, nextChecklistItem, nextCheckpoint, planOverrun } from '@/lib/execution';
+import { demoToday, formatDay, isBehind, planOverrun } from '@/lib/execution';
 import type { ExecutionPlan, Member, SaveExecutionPlanInput, Sprint, Task } from '@/types';
 
 const PLAN_STATES = ['ASSIGNED', 'TODO', 'IN_PROGRESS'];
@@ -125,9 +125,11 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
   }
 
   const today = demoToday(sprint);
-  const progress = checklistProgress(plan);
-  const next = nextChecklistItem(plan);
-  const nextCp = nextCheckpoint(plan);
+  // 進度以驗收條件為主（人已確認的才算）；步驟與檢查點收在「詳細計畫」裡
+  const totalAc = task.acceptanceCriteria.length;
+  const confirmedAc = task.acceptanceCriteria.filter((_, i) => task.acceptanceItems?.[i]?.checked).length;
+  const nextAc = task.acceptanceCriteria.findIndex((_, i) => !task.acceptanceItems?.[i]?.checked);
+  const daysLeft = sprint ? `${Math.max(0, Math.ceil((time(sprint.endDate) - time(today)) / 86_400_000))} 天` : '—';
   const behind = isBehind(plan, today);
   const overrun = sprint ? planOverrun(plan, sprint.endDate) : false;
 
@@ -159,7 +161,7 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
               {behind && <Badge tone="red" dot>進度落後</Badge>}
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              {progress.done}/{progress.total} 項完成
+              {confirmedAc}/{totalAc} 條驗收條件已確認
             </p>
           </div>
           {editable && !plan.confirmedAt && (
@@ -181,23 +183,64 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
             </div>
           )}
         </div>
-        <ProgressBar value={progress.done} max={Math.max(progress.total, 1)} tone="sky" size="md" label="Checklist 完成度" />
+        <ProgressBar value={confirmedAc} max={Math.max(totalAc, 1)} tone="sky" size="md" label="驗收條件完成度" />
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl bg-gray-50 px-4 py-3">
             <div className="text-xs text-gray-500">下一步</div>
-            <div className="mt-0.5 text-sm font-medium text-gray-900">{next ? next.text : '所有項目都完成了'}</div>
-            {next?.dueAt && <div className="mt-0.5 text-xs tabular-nums text-gray-500">預計 {formatDay(next.dueAt)}</div>}
+            <div className="mt-0.5 text-sm font-medium text-gray-900">{nextAc >= 0 ? task.acceptanceCriteria[nextAc] : '所有驗收條件都已確認'}</div>
           </div>
           <div className="rounded-2xl bg-gray-50 px-4 py-3">
-            <div className="text-xs text-gray-500">下一個 Checkpoint</div>
-            <div className="mt-0.5 text-sm font-medium text-gray-900">{nextCp ? nextCp.title : '沒有待達成的 Checkpoint'}</div>
-            {nextCp && <div className="mt-0.5 text-xs tabular-nums text-gray-500">預計 {formatDay(nextCp.dueAt)}</div>}
+            <div className="text-xs text-gray-500">距離 Sprint 結束</div>
+            <div className="mt-0.5 text-sm font-medium text-gray-900">{daysLeft}</div>
           </div>
         </div>
         {overrun && <Callout tone="warning">有項目的預計日期超過 Sprint 結束日，請調整時程，或回報時程問題。</Callout>}
         {!owner && <Callout>只有負責人可以調整計畫，你可以查看進度。</Callout>}
       </Card>
 
+      <Card className="p-5">
+        <CardHeader title="Dependencies Check" description="執行所需的前置條件與資訊；來源是前置任務與知識庫文件" className="mb-3" />
+        <ul className="space-y-2">
+          {plan.depChecks.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-100 p-2">
+              <Badge tone={c.met ? 'sky' : 'orange'} dot>
+                {c.met ? '已滿足' : '未滿足'}
+              </Badge>
+              <Input
+                key={`${c.id}-${c.text}`}
+                defaultValue={c.text}
+                disabled={!editable}
+                aria-label="前置條件"
+                className="min-w-[160px] flex-1"
+                onBlur={(e) => e.target.value.trim() && e.target.value !== c.text && commit({ depChecks: plan.depChecks.map((x) => (x.id === c.id ? { ...x, text: e.target.value } : x)) })}
+              />
+              <span className="shrink-0 text-xs text-gray-500">{c.source}</span>
+              {editable && (
+                <>
+                  <Button size="sm" onClick={() => commit({ depChecks: plan.depChecks.map((x) => (x.id === c.id ? { ...x, met: !x.met } : x)) })}>
+                    {c.met ? '改為未滿足' : '標示已滿足'}
+                  </Button>
+                  <IconButton size="sm" variant="ghost" aria-label="刪除前置條件" onClick={() => commit({ depChecks: plan.depChecks.filter((x) => x.id !== c.id) })}>
+                    <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                  </IconButton>
+                </>
+              )}
+            </li>
+          ))}
+          {!plan.depChecks.length && <li className="text-sm text-gray-400">沒有需要確認的前置條件</li>}
+        </ul>
+        {editable && (
+          <Button size="sm" className="mt-3" onClick={() => commit({ depChecks: [...plan.depChecks, { id: newId('dc'), text: '新的前置條件', met: false, source: '手動' }] })}>
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+            新增前置條件
+          </Button>
+        )}
+      </Card>
+
+      <details className="rounded-3xl border border-gray-100 bg-white p-5">
+        <summary className="cursor-pointer text-sm font-medium text-gray-700">詳細計畫：執行步驟、時程與檢查點（選用）</summary>
+        <p className="mt-2 text-xs text-gray-500">進度以驗收條件為主；這裡的步驟只是給你自己參考，不想用可以不管。</p>
+        <div className="mt-4 space-y-6">
       <Card className="p-5">
         <CardHeader title="Checklist" description="具體執行步驟；可對應某一條驗收條件" className="mb-3" />
         <ul className="space-y-2">
@@ -316,45 +359,8 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
           </Button>
         )}
       </Card>
-
-      <Card className="p-5">
-        <CardHeader title="Dependencies Check" description="執行所需的前置條件與資訊；來源是前置任務與知識庫文件" className="mb-3" />
-        <ul className="space-y-2">
-          {plan.depChecks.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-2 rounded-2xl border border-gray-100 p-2">
-              <Badge tone={c.met ? 'sky' : 'orange'} dot>
-                {c.met ? '已滿足' : '未滿足'}
-              </Badge>
-              <Input
-                key={`${c.id}-${c.text}`}
-                defaultValue={c.text}
-                disabled={!editable}
-                aria-label="前置條件"
-                className="min-w-[160px] flex-1"
-                onBlur={(e) => e.target.value.trim() && e.target.value !== c.text && commit({ depChecks: plan.depChecks.map((x) => (x.id === c.id ? { ...x, text: e.target.value } : x)) })}
-              />
-              <span className="shrink-0 text-xs text-gray-500">{c.source}</span>
-              {editable && (
-                <>
-                  <Button size="sm" onClick={() => commit({ depChecks: plan.depChecks.map((x) => (x.id === c.id ? { ...x, met: !x.met } : x)) })}>
-                    {c.met ? '改為未滿足' : '標示已滿足'}
-                  </Button>
-                  <IconButton size="sm" variant="ghost" aria-label="刪除前置條件" onClick={() => commit({ depChecks: plan.depChecks.filter((x) => x.id !== c.id) })}>
-                    <Trash2 className="h-4 w-4" strokeWidth={1.75} />
-                  </IconButton>
-                </>
-              )}
-            </li>
-          ))}
-          {!plan.depChecks.length && <li className="text-sm text-gray-400">沒有需要確認的前置條件</li>}
-        </ul>
-        {editable && (
-          <Button size="sm" className="mt-3" onClick={() => commit({ depChecks: [...plan.depChecks, { id: newId('dc'), text: '新的前置條件', met: false, source: '手動' }] })}>
-            <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-            新增前置條件
-          </Button>
-        )}
-      </Card>
+        </div>
+      </details>
     </div>
   );
 }
