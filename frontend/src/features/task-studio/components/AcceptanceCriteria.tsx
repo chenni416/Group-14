@@ -45,6 +45,8 @@ export interface CriteriaReview {
   /** AI 檢查之後 PR 又有新的 commit：判斷可能已經過期 */
   stale: boolean;
   memberMap: Map<string, Member>;
+  /** 唯讀時給使用者看的原因（例如任務已完成）；沒有時顯示預設的「只有負責人與審查者可以勾選」 */
+  readOnlyNote?: string;
 }
 
 /** 修改驗收條件（Leader 直接改，負責人與審查者變成建議）；沒有傳入時不顯示編輯按鈕 */
@@ -69,6 +71,10 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
   const criteria = task.acceptanceCriteria;
   const checked = review ? review.items.filter((t) => t.checked).length : 0;
   const everChecked = review?.items.some((i) => i.ai);
+  // 重新整理後只剩資料庫裡每條的結論，用它拼出「上次檢查」的一句總結，不必再花一次 AI 才知道大概狀況
+  const judged = review?.items.filter((i) => i.ai) ?? [];
+  const lastAt = judged.map((i) => i.aiAt).filter((t): t is string => !!t).sort().at(-1);
+  const countOf = (v: AcVerdict) => judged.filter((i) => i.ai === v).length;
   return (
     <Card className={cn('flex min-h-0 flex-col p-5', className)}>
       <CardHeader
@@ -84,7 +90,21 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
           ) : undefined
         }
       />
-      {review?.check && <p className="mb-3 shrink-0 rounded-2xl bg-violet-50 px-3 py-2 text-sm text-violet-900">{review.check.summary}</p>}
+      {review?.check && (
+        <p className="mb-3 shrink-0 rounded-2xl bg-violet-50 px-3 py-2 text-sm text-violet-900" aria-live="polite">
+          {review.check.summary}
+        </p>
+      )}
+      {review && !review.check && judged.length > 0 && !review.asking && (
+        <p className="mb-3 shrink-0 text-xs text-gray-500" aria-live="polite">
+          上次 AI 檢查{lastAt ? `（${relativeTime(lastAt)}）` : ''}：{countOf('met')} 條看起來符合、{countOf('unclear')} 條無法確認、{countOf('mismatch')} 條可能不符
+        </p>
+      )}
+      {review?.canAsk && !everChecked && !review.asking && review.askError == null && (
+        <p className="mb-3 shrink-0 text-xs text-gray-500">
+          想先確認有沒有漏做？按「請 AI 幫我看」，AI 會對照 PR 的程式碼逐條說明看起來符不符合；最後仍由人勾選決定。
+        </p>
+      )}
       {review?.askError != null && !review.asking && (
         <Callout tone="danger" title="AI 檢查沒有成功" className="mb-3 shrink-0">
           {friendlyError(review.askError).message}
@@ -95,7 +115,7 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
         </Callout>
       )}
       {review?.stale && !review.asking && (
-        <p className="mb-3 shrink-0 rounded-2xl bg-orange-50 px-3 py-2 text-sm text-orange-800">PR 之後又有新的 commit，下面 AI 的判斷可能已經過期，建議重新檢查。</p>
+        <p className="mb-3 shrink-0 rounded-2xl bg-orange-50 px-3 py-2 text-sm text-orange-800" role="status">PR 之後又有新的 commit，下面 AI 的判斷可能已經過期，建議重新檢查。</p>
       )}
       {review?.asking && (
         <div className="mb-3 shrink-0">
@@ -163,11 +183,11 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
                 </div>
                 {edit && (
                   <div className="flex shrink-0 gap-0.5">
-                    <button type="button" onClick={() => edit.onEdit({ op: 'replace', index: i })} aria-label={`${edit.direct ? '修改' : '建議修改'}第 ${i + 1} 條`} title={edit.direct ? '修改' : '建議修改'} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+                    <button type="button" onClick={() => edit.onEdit({ op: 'replace', index: i })} aria-label={`${edit.direct ? '修改' : '建議修改'}第 ${i + 1} 條`} title={edit.direct ? '修改' : '建議修改'} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20">
                       <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
                     {criteria.length > 1 && (
-                      <button type="button" onClick={() => edit.onEdit({ op: 'remove', index: i })} aria-label={`${edit.direct ? '刪除' : '建議刪除'}第 ${i + 1} 條`} title={edit.direct ? '刪除' : '建議刪除'} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-red-600">
+                      <button type="button" onClick={() => edit.onEdit({ op: 'remove', index: i })} aria-label={`${edit.direct ? '刪除' : '建議刪除'}第 ${i + 1} 條`} title={edit.direct ? '刪除' : '建議刪除'} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20">
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
                     )}
@@ -181,14 +201,17 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
         <p className="text-sm text-gray-500">這個任務還沒有驗收條件。</p>
       )}
       {edit && (
-        <div className="mt-3 shrink-0">
+        <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
           <Button size="xs" onClick={() => edit.onEdit({ op: 'add', index: null })}>
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             {edit.direct ? '新增條件' : '建議新增條件'}
           </Button>
+          <span className="text-xs text-gray-500">
+            條件有誤？{edit.direct ? '你可以直接修改，負責人與審查者會收到通知。' : '你可以建議修改，Leader 同意後才會生效。'}
+          </span>
         </div>
       )}
-      {review && !review.canTick && <p className="mt-3 shrink-0 text-xs text-gray-500">只有負責人與審查者可以勾選。</p>}
+      {review && !review.canTick && <p className="mt-3 shrink-0 text-xs text-gray-500">{review.readOnlyNote ?? '只有負責人與審查者可以勾選。'}</p>}
       {showDescription && task.description && <p className="mt-4 shrink-0 text-xs text-gray-500">{task.description}</p>}
     </Card>
   );

@@ -47,7 +47,10 @@ http.interceptors.response.use(
     if (body?.code && INVALID_PROJECT_CODES.includes(body.code) && error.config?.headers?.has('X-Project-Id')) {
       reportInvalidProject();
     }
-    return Promise.reject(new ApiError(body?.message ?? error.message, status, body?.code ?? 'NETWORK_ERROR'));
+    // 逾時與連不上伺服器時，axios 的訊息是英文的技術文字（例如 timeout of 60000ms exceeded），改成使用者看得懂的說明
+    const timedOut = error.code === 'ECONNABORTED';
+    const fallback = timedOut ? '等太久了，伺服器還沒有回應；操作可能其實已經完成' : status === 0 ? '連不上伺服器' : error.message;
+    return Promise.reject(new ApiError(body?.message ?? fallback, status, body?.code ?? (timedOut ? 'TIMEOUT' : 'NETWORK_ERROR')));
   },
 );
 

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Callout } from '@/components/ui';
+import { Button, Callout } from '@/components/ui';
 import { http } from '@/services/http/client';
 import { USE_MOCK } from '@/services';
 
@@ -14,7 +14,7 @@ interface AiHealth {
  * 原型（mock 模式）沒有後端，不檢查。
  */
 export function AiStatusBanner() {
-  const { data } = useQuery({
+  const { data, refetch, isFetching } = useQuery({
     queryKey: ['ai-health'],
     queryFn: () => http.get<AiHealth>('/health/ai').then((r) => r.data),
     enabled: !USE_MOCK,
@@ -24,7 +24,12 @@ export function AiStatusBanner() {
   if (!data || data.status === 'ok') return null;
   return (
     <Callout tone={data.status === 'busy' ? 'warning' : 'danger'} title="AI 功能目前無法正常使用" className="mb-4">
-      {data.message}
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-2">
+        <span>{data.message}</span>
+        <Button size="xs" loading={isFetching} onClick={() => void refetch()}>
+          重新檢查
+        </Button>
+      </div>
     </Callout>
   );
 }

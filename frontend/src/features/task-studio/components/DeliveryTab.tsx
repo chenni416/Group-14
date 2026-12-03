@@ -256,7 +256,7 @@ function StatusStrip({ task, editable, check }: { task: Task; editable: boolean;
   const aiMismatch = check?.items.filter((i) => i.ai === 'mismatch').length ?? 0;
   const ci = task.pr?.tests;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 text-sm text-gray-700">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 text-sm text-gray-700" role="status">
       {ci === 'failed' && (
         <Badge tone="red">
           <XCircle className="h-3 w-3" strokeWidth={2} aria-hidden />
@@ -379,6 +379,7 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
           check,
           stale,
           memberMap,
+          readOnlyNote: task.state === 'DONE' ? '任務已完成，驗收條件唯讀。' : undefined,
         }
       : undefined;
 

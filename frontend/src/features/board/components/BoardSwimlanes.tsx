@@ -150,6 +150,21 @@ export function BoardSwimlanes({
   return (
     <div className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0 lg:overflow-visible">
       <div className="min-w-[1000px] space-y-3">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500" aria-label="卡片上驗收進度的圖例">
+          <span>卡片上的驗收進度：</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-3 rounded-full bg-neutral-800" aria-hidden />
+            已確認
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-3 rounded-full border border-dashed border-violet-500 bg-violet-50" aria-hidden />
+            AI 預估符合（還沒有人確認）
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-3 rounded-full bg-gray-200" aria-hidden />
+            還沒完成
+          </span>
+        </p>
         {/* 固定的狀態表頭 */}
         <div
           className={cn(GRID, 'z-10 items-center rounded-2xl border border-gray-100 bg-white p-2 shadow-[0_0_0_12px_#fff] lg:sticky lg:-top-8')}

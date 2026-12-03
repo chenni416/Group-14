@@ -159,7 +159,18 @@ export function TaskActionBar({ task, userId, members }: { task: Task; userId: s
         title={unconfirmed.length > 0 ? `還有 ${unconfirmed.length} 條驗收條件沒確認` : 'CI 沒有通過'}
         description={
           unconfirmed.length > 0
-            ? '核准後，這些條件會在驗收紀錄裡記為「未確認」。要先回去確認，還是直接核准？'
+            ? (
+              <>
+                核准後，這些條件會在驗收紀錄裡記為「未確認」。要先回去確認，還是直接核准？
+                <ul className="mt-2 list-disc space-y-0.5 pl-5 text-gray-800">
+                  {unconfirmed.map(({ index, text }) => (
+                    <li key={index}>
+                      第 {index + 1} 條：{text}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )
             : '要先確認失敗的原因，還是直接核准？'
         }
         warning={ciFailed && unconfirmed.length > 0 ? 'PR 的 CI 也沒有通過。' : undefined}

@@ -25,6 +25,15 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
   const needsText = target.op !== 'remove';
   const value = text || (target.op === 'replace' ? current : '');
   const ready = reason.trim().length >= 2 && (!needsText || value.trim().length >= 2) && !(target.op === 'replace' && value.trim() === current);
+  // 送出鍵為什麼是灰的：直接說缺什麼，不要讓使用者自己猜
+  const why =
+    reason.trim().length < 2
+      ? '請寫明為什麼要改（至少 2 個字）'
+      : needsText && value.trim().length < 2
+        ? '驗收條件至少要 2 個字'
+        : target.op === 'replace' && value.trim() === current
+          ? '內容和原本一樣，沒有要修改的地方'
+          : '';
   const close = () => {
     setText('');
     setReason('');
@@ -45,12 +54,18 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
       )}
       {needsText && (
         <Field label={target.op === 'add' ? '新的驗收條件' : '改成'} htmlFor="criteria-text">
-          <Textarea id="criteria-text" rows={3} value={value} onChange={(e) => setText(e.target.value)} placeholder="寫成可以判斷有沒有做到的一句話，例如「登入失敗時回傳 401」" />
+          <Textarea id="criteria-text" rows={3} maxLength={200} value={value} onChange={(e) => setText(e.target.value)} placeholder="寫成可以判斷有沒有做到的一句話，例如「登入失敗時回傳 401」" />
         </Field>
       )}
+      {needsText && <p className="mt-1 text-right text-[11px] tabular-nums text-gray-400">{value.length} / 200 字</p>}
       <Field label="為什麼要改（必填）" htmlFor="criteria-reason" className="mt-3">
         <Input id="criteria-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：實作時發現原本的做法行不通" />
       </Field>
+      {!ready && why && (
+        <p className="mt-3 text-xs text-gray-500" aria-live="polite">
+          {why}
+        </p>
+      )}
       <div className="mt-5 flex justify-end gap-2">
         <Button onClick={close}>取消</Button>
         <Button

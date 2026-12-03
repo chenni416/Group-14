@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Check, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, IconButton, Input, ProgressBar, Select } from '@/components/ui';
 import { useExecutionActions } from '@/hooks/useCollab';
+import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { cn } from '@/lib/cn';
 import { demoToday, formatDay, isBehind, planOverrun } from '@/lib/execution';
 import type { ExecutionPlan, Member, SaveExecutionPlanInput, Sprint, Task } from '@/types';
@@ -75,6 +76,7 @@ function Timeline({ plan, sprint, today }: { plan: ExecutionPlan; sprint: Sprint
 
 /** G3：成員接受任務後的 Execution Planning（Checklist、Timeline、Checkpoints、Dependencies Check） */
 export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
+  const drawer = useTaskDrawer();
   const { suggest, save, confirm, toggleItem, toggleCheckpoint } = useExecutionActions();
   const owner = task.assigneeId === me.id;
   const canPlan = PLAN_STATES.includes(task.state);
@@ -161,7 +163,10 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
               {behind && <Badge tone="red" dot>進度落後</Badge>}
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              {confirmedAc}/{totalAc} 條驗收條件已確認
+              {confirmedAc}/{totalAc} 條驗收條件已確認・
+              <button type="button" onClick={() => drawer.setTab('delivery')} className="ml-1 text-gray-700 underline underline-offset-2 hover:text-gray-900">
+                到「交付與驗收」勾選
+              </button>
             </p>
           </div>
           {editable && !plan.confirmedAt && (

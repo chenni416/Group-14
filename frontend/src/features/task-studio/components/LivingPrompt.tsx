@@ -76,6 +76,19 @@ export function LivingPrompt({ task }: { task: Task }) {
   const draftLines = draft.split('\n');
   const unchanged = draftLines.join('\n').trimEnd() === lines.join('\n').trimEnd();
 
+  // 編輯到一半就切換版本或還原：先確認，避免不小心丟掉還沒儲存的修改
+  const dirty = editing && !unchanged;
+  const leave = (fn: () => void) => {
+    if (dirty && !window.confirm('有尚未儲存的修改，離開會捨棄這些修改，確定嗎？')) return;
+    setEditing(false);
+    fn();
+  };
+  const tooLong = draftLines.length > 200 || draft.length > 20000;
+  const versionTitle = (i: number) => {
+    const m = data.meta?.[i];
+    return `${m?.scope ? `針對${label(m.scope)}` : '全部驗收條件'}${m?.edited ? '・已修改過內容' : ''}`;
+  };
+
   return (
     <Card className="flex flex-col p-5">
       <CardHeader
@@ -91,7 +104,8 @@ export function LivingPrompt({ task }: { task: Task }) {
               type="button"
               role="radio"
               aria-checked={i === current}
-              onClick={() => setVersion.mutate(i)}
+              title={versionTitle(i)}
+              onClick={() => leave(() => setVersion.mutate(i))}
               className={cn(
                 'h-7 min-w-[2.25rem] rounded-full px-2 text-xs font-medium tabular-nums transition-colors duration-150',
                 i === current ? 'bg-neutral-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200',
@@ -102,7 +116,7 @@ export function LivingPrompt({ task }: { task: Task }) {
           ))}
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
-          <Button size="xs" disabled={current === 0} onClick={() => setVersion.mutate(current - 1)}>
+          <Button size="xs" disabled={current === 0} onClick={() => leave(() => setVersion.mutate(current - 1))}>
             <Undo2 className="h-3.5 w-3.5" strokeWidth={1.75} />
             還原上一版
           </Button>
@@ -186,14 +200,23 @@ export function LivingPrompt({ task }: { task: Task }) {
             rows={Math.min(28, Math.max(10, draftLines.length + 2))}
             aria-label="整份 Prompt"
             spellCheck={false}
+            onKeyDown={(e) => {
+              // Ctrl（Mac 是 ⌘）+ Enter 直接儲存
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !unchanged && draft.trim() && !tooLong) {
+                setText.mutate(draftLines, { onSuccess: () => setEditing(false) });
+              }
+            }}
             className="font-mono text-xs leading-relaxed"
           />
+          <p className={cn('text-right text-[11px] tabular-nums', tooLong ? 'text-red-600' : 'text-gray-400')} aria-live="polite">
+            {draftLines.length} / 200 行・{draft.length} / 20000 字{tooLong ? '：太長了，請精簡後再存' : '・Ctrl + Enter 儲存'}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-gray-500">可以修改、刪除或新增任何一行；存檔後成為新版本，原本的版本還在。</span>
             <Button size="xs" className="ml-auto" onClick={() => setEditing(false)}>
               取消
             </Button>
-            <Button size="xs" variant="primary" disabled={unchanged || !draft.trim()} loading={setText.isPending} onClick={() => setText.mutate(draftLines, { onSuccess: () => setEditing(false) })}>
+            <Button size="xs" variant="primary" disabled={unchanged || !draft.trim() || tooLong} loading={setText.isPending} onClick={() => setText.mutate(draftLines, { onSuccess: () => setEditing(false) })}>
               儲存為新版本
             </Button>
           </div>
