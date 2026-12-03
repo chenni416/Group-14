@@ -1,10 +1,10 @@
-import { AlertTriangle, Hourglass, ListChecks } from 'lucide-react';
+import { AlertTriangle, Hourglass } from 'lucide-react';
 import { Avatar, ProgressBar } from '@/components/ui';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
-import { checklistProgress } from '@/lib/execution';
 import { sum } from '@/lib/format';
-import { BOARD_STATES, type BoardState, type ExecutionPlan, type Member, type Task } from '@/types';
+import { BOARD_STATES, type BoardState, type Member, type Task } from '@/types';
+import { AcceptanceProgress } from './AcceptanceProgress';
 
 /** 四個執行狀態欄的色彩層次（低飽和度，與 Dashboard 任務狀態圖一致） */
 const STATE_STYLE: Record<BoardState, { dot: string; header: string; count: string; card: string; cell: string }> = {
@@ -53,7 +53,6 @@ interface Props {
   /** 「全部」時每位成員都顯示；其他篩選只顯示有符合任務的成員 */
   showEmptyRows: boolean;
   memberMap: Map<string, Member>;
-  planMap: Map<string, ExecutionPlan>;
   issueCount: Map<string, number>;
   waitingOf: (task: Task) => Task[];
   behindOf: (task: Task) => boolean;
@@ -70,7 +69,6 @@ function reviewLabel(task: Task, memberMap: Map<string, Member>): string {
 
 function LaneCard({
   task,
-  plan,
   openIssues,
   waitingOn,
   behind,
@@ -78,7 +76,6 @@ function LaneCard({
   onOpen,
 }: {
   task: Task;
-  plan: ExecutionPlan | undefined;
   openIssues: number;
   waitingOn: Task[];
   behind: boolean;
@@ -86,7 +83,7 @@ function LaneCard({
   onOpen: () => void;
 }) {
   const state = task.state as BoardState;
-  const progress = plan?.confirmedAt ? checklistProgress(plan) : null;
+  const showAcceptance = (state === 'IN_PROGRESS' || state === 'IN_REVIEW') && task.acceptanceCriteria.length > 0;
   const tag = 'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px]';
   const unreviewed = state === 'DONE' && task.completionSource === 'github_merge';
   return (
@@ -105,7 +102,7 @@ function LaneCard({
         <span className="text-[11px] font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
       </span>
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
-      {(openIssues > 0 || waitingOn.length > 0 || behind || progress || state === 'IN_REVIEW' || unreviewed) && (
+      {(openIssues > 0 || waitingOn.length > 0 || behind || showAcceptance || state === 'IN_REVIEW' || unreviewed) && (
         <span className="mt-2 flex flex-wrap gap-1">
           {openIssues > 0 && (
             <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>
@@ -124,12 +121,7 @@ function LaneCard({
           {state === 'IN_REVIEW' && (
             <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>{reviewLabel(task, memberMap)}</span>
           )}
-          {progress && progress.total > 0 && state !== 'DONE' && (
-            <span className={cn(tag, 'border-gray-200 bg-white text-gray-600')}>
-              <ListChecks className="h-3 w-3" strokeWidth={1.75} />
-              執行計畫 {progress.done}/{progress.total}
-            </span>
-          )}
+          {showAcceptance && <AcceptanceProgress task={task} />}
         </span>
       )}
     </button>
@@ -148,7 +140,6 @@ export function BoardSwimlanes({
   isLeader,
   showEmptyRows,
   memberMap,
-  planMap,
   issueCount,
   waitingOf,
   behindOf,
@@ -234,7 +225,6 @@ export function BoardSwimlanes({
                       <LaneCard
                         key={t.id}
                         task={t}
-                        plan={planMap.get(t.id)}
                         openIssues={issueCount.get(t.id) ?? 0}
                         waitingOn={waitingOf(t)}
                         behind={behindOf(t)}
