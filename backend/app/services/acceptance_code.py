@@ -33,4 +33,4 @@ def load_code_context(db: Session, project_id: uuid.UUID, task: Task) -> tuple[C
         log.warning("讀取 PR #%s 的程式碼失敗：%s", task.pr.number, exc.message)
         return None, f"暫時讀不到 GitHub 上的程式碼（{exc.message}），這次只依 PR 摘要與檔名判斷。"
     changed = [ChangedFile(path=f.path, status=f.status, patch=f.patch) for f in files]
-    return build_code_context(changed, task.acceptance_criteria), ""
+    return build_code_context(changed, task.acceptance_criteria, domain=task.domain), ""

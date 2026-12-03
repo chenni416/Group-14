@@ -47,6 +47,10 @@ _LOCKFILE = re.compile(
 )
 _GENERATED = re.compile(r"(\.min\.(js|css)|\.map)$|(^|/)(dist|build|node_modules|\.venv|__pycache__)/")
 _BINARY = re.compile(r"\.(png|jpe?g|gif|svg|ico|webp|pdf|zip|gz|woff2?|ttf|eot|mp4|mov)$", re.IGNORECASE)
+_ARTIFACT = re.compile(r"(^|/)(results|logs?)/|\.(jsonl|log)$", re.IGNORECASE)
+"""測試或程式執行產生的結果與紀錄檔：不是被驗收的程式碼，也很大，不送"""
+_DOC = re.compile(r"(^|/)(docs?|documentation)/|\.(md|mdx|rst|txt)$", re.IGNORECASE)
+_TEST_FILE = re.compile(r"(^|/)(tests?|__tests__|spec)/|[._-](test|spec)\.", re.IGNORECASE)
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 _TEST_HINT = re.compile(r"測試|test", re.IGNORECASE)
 
@@ -60,6 +64,8 @@ def skip_reason(path: str, patch: str | None) -> str | None:
         return "產生或壓縮的檔案"
     if _BINARY.search(path):
         return "圖片或二進位檔"
+    if _ARTIFACT.search(path):
+        return "輸出結果或紀錄檔"
     if not patch:
         return "沒有可讀的變更內容（太大或二進位）"
     return None
@@ -95,6 +101,16 @@ def _keywords(criteria: list[str]) -> list[str]:
     return sorted(words)
 
 
+def _tier(path: str, wants_tests: bool) -> int:
+    """讀取的先後順序：0 原始碼（驗收條件通常在檢查這個）→ 1 測試 → 2 文件與資料。
+    變更很大、額度不夠時，先讀原始碼，文件與測試排後面；條件提到測試時，測試和原始碼一樣優先"""
+    if _DOC.search(path):
+        return 2
+    if _TEST_FILE.search(path):
+        return 0 if wants_tests else 1
+    return 0
+
+
 def _relevance(file: ChangedFile, words: list[str], wants_tests: bool) -> int:
     path = file.path.lower()
     body = (file.patch or "").lower()
@@ -104,8 +120,25 @@ def _relevance(file: ChangedFile, words: list[str], wants_tests: bool) -> int:
     return score
 
 
+_FRONTEND = re.compile(r"(^|/)(frontend|web|client|ui)/|\.(tsx|jsx|vue|svelte|css|scss|html)$", re.IGNORECASE)
+_BACKEND = re.compile(r"(^|/)(backend|server|api)/|\.(py|go|java|rb|rs|sql)$", re.IGNORECASE)
+
+
+def _domain_match(path: str, domain: str | None) -> int:
+    """0＝是這個任務領域的檔案（排前面）、1＝不是。
+    驗收條件通常是中文，抽不出多少關鍵字可以比對；任務的領域（前端、後端…）才是更可靠的線索：
+    前端任務先讀前端檔案，後端任務先讀後端檔案，額度不夠時才不會被另一邊用完"""
+    pattern = _FRONTEND if domain in ("FE", "DS") else _BACKEND if domain in ("BE", "AI", "QA") else None
+    return 0 if pattern is None or pattern.search(path) else 1
+
+
 def build_code_context(
-    files: list[ChangedFile], criteria: list[str], *, max_total: int = MAX_TOTAL_CHARS, max_file: int = MAX_FILE_CHARS
+    files: list[ChangedFile],
+    criteria: list[str],
+    *,
+    domain: str | None = None,
+    max_total: int = MAX_TOTAL_CHARS,
+    max_file: int = MAX_FILE_CHARS,
 ) -> CodeContext:
     ctx = CodeContext(text="")
     words = _keywords(criteria)
@@ -113,7 +146,11 @@ def build_code_context(
     blocks: list[str] = []
     budget = max_total
 
-    for file in sorted(files, key=lambda f: -_relevance(f, words, wants_tests)):
+    order = sorted(
+        files,
+        key=lambda f: (_tier(f.path, wants_tests), _domain_match(f.path, domain), -_relevance(f, words, wants_tests)),
+    )
+    for file in order:
         reason = skip_reason(file.path, file.patch)
         if reason:
             ctx.skipped.append(f"{file.path}（{reason}）")

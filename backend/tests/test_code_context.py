@@ -88,3 +88,44 @@ def test_model_is_told_when_files_were_left_out() -> None:
     # 沒有被省略的檔案時，不會出現這段提示；敏感檔案與鎖定檔不算「被省略」
     small = build_code_context([ChangedFile(".env", "modified", "@@ -1 +1 @@\n+A=1")], ["x"])
     assert "提示：這個 PR 的變更很大" not in small.text
+
+
+def test_source_code_is_read_before_docs_and_tests_and_artifacts_are_skipped() -> None:
+    """大的 PR 額度不夠時，先讀原始碼；文件排最後；測試結果與紀錄檔不送"""
+    body = "@@ -0,0 +1,2 @@\n+x = 1\n+y = 2"
+    files = [
+        ChangedFile("docs/architecture.md", "modified", body),
+        ChangedFile("backend/tests/prompt_eval/results/run-1/summary.md", "added", body),
+        ChangedFile("backend/logs/ai-calls.jsonl", "added", body),
+        ChangedFile("backend/tests/test_login.py", "added", body),
+        ChangedFile("backend/app/services/login.py", "added", body),
+    ]
+    ctx = build_code_context(files, ["可以登入"])
+    assert ctx.read == ["backend/app/services/login.py", "backend/tests/test_login.py", "docs/architecture.md"]
+    assert "backend/tests/prompt_eval/results/run-1/summary.md（輸出結果或紀錄檔）" in ctx.skipped
+    assert "backend/logs/ai-calls.jsonl（輸出結果或紀錄檔）" in ctx.skipped
+    # 條件提到測試時，測試和原始碼一樣優先，不會被排到文件後面
+    with_tests = build_code_context(files, ["有單元測試涵蓋登入"])
+    assert with_tests.read.index("backend/tests/test_login.py") < with_tests.read.index("docs/architecture.md")
+
+
+def test_files_of_the_tasks_own_domain_are_read_first() -> None:
+    """驗收條件是中文、抽不出關鍵字時，用任務的領域決定先讀哪一邊：前端任務先讀前端，後端任務先讀後端"""
+    body = "@@ -0,0 +1,1 @@\n+x = 1"
+    files = [
+        ChangedFile("backend/app/api/routes/studio.py", "added", body),
+        ChangedFile("frontend/src/features/task-studio/Panel.tsx", "added", body),
+        ChangedFile("backend/app/services/chat.py", "added", body),
+        ChangedFile("frontend/src/hooks/useStudio.ts", "added", body),
+    ]
+    criteria = ["AI 請求進行中顯示載入狀態，失敗時顯示錯誤訊息並可重試"]  # 沒有英文關鍵字可以比對
+    fe = build_code_context(files, criteria, domain="FE")
+    assert [p.split("/")[0] for p in fe.read] == ["frontend", "frontend", "backend", "backend"]
+    be = build_code_context(files, criteria, domain="BE")
+    assert [p.split("/")[0] for p in be.read] == ["backend", "backend", "frontend", "frontend"]
+    assert build_code_context(files, criteria, domain=None).read == [  # 沒有領域資訊時維持原本的順序
+        "backend/app/api/routes/studio.py",
+        "frontend/src/features/task-studio/Panel.tsx",
+        "backend/app/services/chat.py",
+        "frontend/src/hooks/useStudio.ts",
+    ]
