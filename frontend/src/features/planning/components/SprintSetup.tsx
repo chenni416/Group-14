@@ -346,7 +346,16 @@ export function SprintSetup({ sprint }: { sprint: Sprint | undefined }) {
 
         <Card className="lg:sticky lg:top-0">
           {analyzing ? (
-            <AnalyzeProgress docCount={knowledge?.length ?? 0} />
+            <AnalyzeProgress
+              expectedSeconds={30}
+              steps={[
+                `讀取專案知識庫（${knowledge?.length ?? 0} 份文件）`,
+                '擷取會議需求與 Sprint Goal',
+                '切分 User Story 與範疇輪廓',
+                '估算各 Story 的預估點數',
+                '對照團隊可用容量',
+              ]}
+            />
           ) : (
             <>
               <CardHeader title={form.name.trim() || '新 Sprint'} description={isNew ? '尚未建立' : dirty ? '有未儲存的修改' : '設定已儲存'} />

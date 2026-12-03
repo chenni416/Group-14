@@ -216,7 +216,7 @@ export function NotificationBell() {
             </button>
           </div>
           {NOTICES.length === 0 && <p className="px-3 pb-4 pt-2 text-sm text-gray-500">目前沒有通知</p>}
-          <ul>
+          <ul className="max-h-[min(28rem,calc(100vh-8rem))] overflow-y-auto">
             {NOTICES.map((n) => {
               const { icon: Icon, className } = TYPE_STYLE[n.type];
               const read = isRead(n);

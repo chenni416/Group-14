@@ -4,6 +4,7 @@ import { Button, Card, CardHeader } from '@/components/ui';
 import { sum } from '@/lib/format';
 import { pendingClarify } from '@/lib/planning';
 import type { Member } from '@/types';
+import { AnalyzeProgress } from '../components/AnalyzeProgress';
 import { StickyWorkspace } from '../components/StickyWorkspace';
 import { StoryCard } from '../components/StoryCard';
 import { StoryInsightPanel } from '../components/StoryInsightPanel';
@@ -67,7 +68,18 @@ export function StoryReviewStep({ members }: { members: Member[] }) {
             </div>
           </Card>
 
-          <StoryInsightPanel story={selected} className="lg:col-span-5" />
+          {generateTasks.isPending ? (
+            // 拆解要呼叫 AI 兩次（拆 Task、建議負責人），實測約 70 秒；等待期間右側改顯示進度
+            <div className="lg:col-span-5">
+              <AnalyzeProgress
+                title="AI 正在拆解 Task"
+                expectedSeconds={70}
+                steps={['讀取確認後的 Story', '拆解 Task 與驗收條件', '估算點數與相依關係', '依技能與容量建議負責人']}
+              />
+            </div>
+          ) : (
+            <StoryInsightPanel story={selected} className="lg:col-span-5" />
+          )}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-3xl border border-gray-100 bg-white p-4 shadow-card">
