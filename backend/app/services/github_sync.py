@@ -163,7 +163,8 @@ def _sync_pull_requests(ctx: _Context) -> list[PullRequestRow]:
         code = parse_task_code(pr.head_branch)
         task_id = ctx.task_ids.get(code) if code else None
         row = existing.get(pr.github_id)
-        changed = row is None or row.github_updated_at != pr.updated_at or row.head_sha != pr.head_sha
+        new_head = row is not None and row.head_sha != pr.head_sha
+        changed = row is None or row.github_updated_at != pr.updated_at or new_head
         if row is None:
             row = PullRequestRow(project_id=ctx.project.id, github_id=pr.github_id, repo_id=ctx.project.github_repo_id)
             ctx.db.add(row)
@@ -176,6 +177,8 @@ def _sync_pull_requests(ctx: _Context) -> list[PullRequestRow]:
         if task_id is not None:
             ctx.result.pull_requests += 1
             mapped.append(row)
+            if new_head and code and code not in ctx.result.new_commit_tasks:
+                ctx.result.new_commit_tasks.append(code)
     return mapped
 
 

@@ -44,9 +44,12 @@ def set_tick(store: MemoryStore, me: Member, task_id: str, index: int, checked: 
     return task
 
 
-def record_ai_check(task: Task, check: AcceptanceCheck) -> None:
-    """把這次 AI 檢查的結論記下來（連同當時 PR 的 commit，之後用來判斷結果是否過期）。不動人工勾選"""
-    commit = task.pr.head_sha if task.pr else None
+def record_ai_check(task: Task, check: AcceptanceCheck, commit: str | None = None) -> None:
+    """把這次 AI 檢查的結論記下來（連同當時 PR 的 commit，之後用來判斷結果是否過期）。不動人工勾選
+
+    commit 是「AI 看的是哪個 commit」：背景自動檢查期間 PR 可能又有新 commit，所以由呼叫端指定；
+    沒指定時用任務目前 PR 的 head commit"""
+    commit = commit or (task.pr.head_sha if task.pr else None)
     items = normalized_items(task)
     now = _now()
     for i, result in enumerate(check.items[: len(items)]):

@@ -32,6 +32,8 @@ export interface TaskTransition {
 }
 
 export interface SyncResult {
+  /** PR 出現新 commit 的任務編號；其中已經請 AI 檢查過的，會在背景重新判定驗收條件（約半分鐘後更新） */
+  newCommitTasks?: string[];
   syncedAt: string;
   /** 對應到任務的 branch 數 */
   branches: number;
