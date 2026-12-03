@@ -111,7 +111,7 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="直接問專案問題，或請我修改 Prompt"
+          placeholder="直接問專案問題，不用重打背景，也可以請我修改 Prompt"
           aria-label="輸入問題"
           className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-gray-400 focus:outline-none"
         />
