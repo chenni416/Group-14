@@ -5,6 +5,7 @@ import { toast } from '@/stores/toast.store';
 import type {
   AddCommentInput,
   AddRetroActionInput,
+  CriteriaChangeInput,
   CreateProposalInput,
   DecideProposalInput,
   ReportIssueInput,
@@ -84,6 +85,27 @@ export function useSetAcTick(taskId: string, meId: string) {
     },
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks, exact: true }),
   });
+}
+
+/** 驗收條件的修改紀錄與等待中的建議（新的在前） */
+export const useCriteriaChanges = (taskId: string) =>
+  useQuery({ queryKey: queryKeys.criteria(taskId), queryFn: () => api.criteria.list(taskId) });
+
+export function useCriteriaActions(taskId: string) {
+  // 條件改了：任務（驗收條件與勾選）、修改紀錄、通知都要重新讀取
+  const keys = [['tasks'], queryKeys.criteria(taskId), ['notifications']];
+  const propose = useApiMutation({
+    mutationFn: (input: CriteriaChangeInput) => api.criteria.propose(taskId, input),
+    invalidate: keys,
+    onSuccess: (c) => toast(c.status === 'applied' ? '已修改驗收條件，負責人與審查者會收到通知' : '已送出建議，等 Leader 決定'),
+  });
+  const decide = useApiMutation({
+    mutationFn: ({ changeId, accept, note }: { changeId: string; accept: boolean; note?: string }) =>
+      api.criteria.decide(taskId, changeId, accept, note),
+    invalidate: keys,
+    onSuccess: (c) => toast(c.status === 'applied' ? '已採用建議，驗收條件已修改' : '已婉拒這個建議'),
+  });
+  return { propose, decide };
 }
 
 export const useAcceptanceRecords = (taskId: string) =>

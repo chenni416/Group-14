@@ -2,7 +2,7 @@ import { CheckCircle2, ExternalLink, GitPullRequest, XCircle } from 'lucide-reac
 import { useState } from 'react';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, Textarea } from '@/components/ui';
 import { useProject } from '@/hooks/queries';
-import { useAcceptanceCheck, useAcceptanceRecords, useExecutionPlans, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
+import { useAcceptanceCheck, useAcceptanceRecords, useCriteriaChanges, useExecutionPlans, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { AC_VERDICT, TEST_STATUS, isOpenIssue } from '@/lib/collab';
 import { REVIEW_POLICIES } from '@/lib/constants';
@@ -11,7 +11,8 @@ import { mention, relativeTime } from '@/lib/format';
 import { canReview } from '@/lib/permissions';
 import { USE_MOCK } from '@/services';
 import { BOARD_STATES, EMPTY_ITEM, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
-import { AcceptanceCriteria, type CriteriaReview } from './AcceptanceCriteria';
+import { AcceptanceCriteria, type CriteriaEdit, type CriteriaReview } from './AcceptanceCriteria';
+import { CriteriaChangeDialog, CriteriaHistory, type EditTarget } from './CriteriaEditor';
 import { GithubActivityCard } from './GithubActivityCard';
 import { PullRequestDetail } from './PullRequestDetail';
 
@@ -346,6 +347,8 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
   const { data: check } = useAcceptanceCheck(task.id);
   const runCheck = useRunAcceptanceCheck(task.id);
   const setTick = useSetAcTick(task.id, me.id);
+  const { data: criteriaChanges = [] } = useCriteriaChanges(task.id);
+  const [editTarget, setEditTarget] = useState<EditTarget | null>(null);
   const editable = canReview(task, me.id);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
@@ -356,6 +359,17 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
   const involved = (owner || editable) && working;
   const items = task.acceptanceCriteria.map((_, i) => task.acceptanceItems?.[i] ?? EMPTY_ITEM);
   // AI 檢查時記下了 PR 的 commit；PR 現在的 commit 不一樣，代表之後又有新的提交
+  // 修改驗收條件：Leader 直接改（立刻生效）；負責人與審查者只能建議，由 Leader 決定；已完成或已延後的任務不能改
+  const isLeader = me.role === 'Leader';
+  const editStates = ['ASSIGNED', 'TODO', 'IN_PROGRESS', 'IN_REVIEW'];
+  const edit: CriteriaEdit | undefined =
+    editStates.includes(task.state) && (isLeader || owner || editable)
+      ? {
+          direct: isLeader,
+          onEdit: setEditTarget,
+          revised: new Set(criteriaChanges.filter((c) => c.status === 'applied' && c.newText).map((c) => c.newText)),
+        }
+      : undefined;
   const stale = !!task.pr?.headSha && items.some((it) => it.ai && it.aiCommit && it.aiCommit !== task.pr?.headSha);
   const review: CriteriaReview | undefined =
     working || task.state === 'DONE'
@@ -383,11 +397,13 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
       {showGithub ? (
         <div className="grid gap-6 lg:h-[22rem] lg:grid-cols-2">
           <GithubActivityCard task={task} memberMap={memberMap} className="lg:h-full" />
-          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" review={review} />
+          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" review={review} edit={edit} />
         </div>
       ) : (
-        <AcceptanceCriteria task={task} showDescription={false} review={review} />
+        <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
       )}
+      <CriteriaHistory taskId={task.id} changes={criteriaChanges} isLeader={isLeader} memberMap={memberMap} />
+      <CriteriaChangeDialog task={task} target={editTarget} direct={isLeader} onClose={() => setEditTarget(null)} />
       {task.state === 'IN_PROGRESS' && owner && <DeliveryForm task={task} githubLinked={githubLinked} />}
       {task.state === 'IN_PROGRESS' && !owner && (
         <Card>

@@ -42,6 +42,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `proposals`、`proposal_comments` | Idea 與改善提案、討論 | `Proposal` |
 | `notifications` | 通知 | `Notification` |
 | `task_acceptance_items` | 每條驗收條件目前的勾選與 AI 最近一次的判斷 | `Task.acceptanceItems` |
+| `task_criteria_changes` | 驗收條件的修改紀錄與修改建議 | `CriteriaChange` |
 | `acceptance_records` | Reviewer 的驗收決定 | `AcceptanceRecord` |
 | `retros`、`retro_entries`、`retro_actions` | Sprint 回顧、成員填寫的內容、改善行動 | `Retro` |
 | `github_installations` | GitHub App 安裝紀錄 | — |
@@ -69,6 +70,7 @@ members ─┬─< project_members >── projects ──○ github_installatio
                                       │            │          ├─< task_comments
                                       │            │          ├─< issues ─< issue_responses
                                       │            │          ├─< task_acceptance_items
+                                      │            │          ├─< task_criteria_changes
                                       │            │          ├─< acceptance_records
                                       │            │          ├─○ backlog_items
                                       │            │          └─○ github_pull_requests
@@ -545,6 +547,30 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `updated_at` | timestamptz | ✓ | `now()` | |
 
 目前用位置對應驗收條件；之後 Leader 可以修改驗收條件時，會再加上穩定的條件 id 與版本紀錄。
+
+### `task_criteria_changes`
+
+驗收條件在核准派工之後，只有 Leader 可以直接修改（立刻生效）；負責人與審查者只能「建議」，由 Leader 接受或婉拒。每一次都留下紀錄。
+
+| 欄位 | 型別 | 必填 | 預設 | 說明 |
+|---|---|---|---|---|
+| `id` | uuid | ✓ | `gen_random_uuid()` | 主鍵 |
+| `task_id` | uuid | ✓ | | → `tasks.id`（CASCADE） |
+| `kind` | text | ✓ | | `edit`（Leader 直接修改）、`suggestion`（建議） |
+| `op` | text | ✓ | | `replace`（改寫）、`add`（新增）、`remove`（刪除） |
+| `position` | integer | | | replace、remove 的是第幾條（0 起算）；add 為 NULL |
+| `old_text` | text | ✓ | `''` | 修改前的內容；套用建議時用它確認那一條沒有在這之間被改過 |
+| `new_text` | text | ✓ | `''` | 修改後的內容（remove 為空） |
+| `reason` | text | ✓ | | 為什麼要改（一定要寫） |
+| `status` | text | ✓ | `'pending'` | `pending`（等 Leader 決定）、`applied`（已生效）、`declined`（已婉拒） |
+| `requested_by_member_id` | uuid | | | → `members.id`（SET NULL） |
+| `decided_by_member_id` | uuid | | | → `members.id`（SET NULL） |
+| `decided_note` | text | ✓ | `''` | 婉拒時的說明 |
+| `created_at`、`decided_at` | timestamptz | | `now()` | |
+| `revision` | integer | | | 生效時的修改次數（每個任務各自計算）；pending 與 declined 為 NULL |
+
+規則（`app/services/criteria_change.py`）：原因必填；只有 `ASSIGNED`、`TODO`、`IN_PROGRESS`、`IN_REVIEW` 的任務能改；至少保留 1 條、最多 12 條；
+每人在同一任務最多 3 個等待中的建議；只有被改的那一條會重置勾選與 AI 判斷；審查中已有的核准會被清掉。
 
 ### `acceptance_records`
 

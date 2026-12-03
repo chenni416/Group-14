@@ -40,10 +40,12 @@ from app.models import Sprint as SprintRow
 from app.models import Task as TaskRow
 from app.models import TaskAcceptanceItem as AcceptanceItemRow
 from app.models import TaskChatMessage as ChatRow
+from app.models import TaskCriteriaChange as CriteriaChangeRow
 from app.models import TaskDependency as DependencyRow
 from app.repo.memory import MemoryStore, PromptThread
 from app.schemas.acceptance import AcceptanceItem, AcceptanceItemState, AcceptanceRecord, Delivery
 from app.schemas.collab import ChatMessage, ExecutionPlan, Notification
+from app.schemas.criteria import CriteriaChange
 from app.schemas.project import ReviewPolicy
 from app.schemas.sprint import BacklogItem, ClarifyQuestion, Sprint, SprintSummary
 from app.schemas.task import (
@@ -95,6 +97,7 @@ class Snapshot:
     chat: dict[str, set[str]] = field(default_factory=dict)
     notifications: dict[str, dict[str, Any]] = field(default_factory=dict)
     records: set[str] = field(default_factory=set)
+    criteria_changes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def _dump(model: BaseModel) -> dict[str, Any]:
@@ -415,6 +418,15 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
         )
         snap.records.add(str(rec.id))
 
+    for ch in db.scalars(
+        select(CriteriaChangeRow)
+        .where(CriteriaChangeRow.task_id.in_(code_of))
+        .order_by(CriteriaChangeRow.created_at, CriteriaChangeRow.id)
+    ):
+        change = _criteria_change(ch, code_of)
+        store.criteria_changes.append(change)
+        snap.criteria_changes[change.id] = _dump(change)
+
     store.docs = [
         DocSnippet(name=name, text=text)
         for name, text in db.execute(
@@ -444,6 +456,7 @@ def save(db: Session, store: MemoryStore, snap: Snapshot) -> None:
     _save_threads(db, store, snap, task_uuid)
     _save_notifications(db, store, snap, task_uuid)
     _save_records(db, store, snap, task_uuid)
+    _save_criteria_changes(db, store, snap, task_uuid)
     db.flush()
 
 
@@ -665,6 +678,57 @@ def _save_notifications(db: Session, store: MemoryStore, snap: Snapshot, task_uu
             row = db.get(NotificationRow, uuid.UUID(n.id))
             if row is not None:
                 row.status = n.status
+
+
+def _criteria_change(row: CriteriaChangeRow, code_of: dict[uuid.UUID, str]) -> CriteriaChange:
+    return CriteriaChange(
+        id=str(row.id),
+        task_id=code_of[row.task_id],
+        kind=row.kind,  # type: ignore[arg-type]
+        op=row.op,  # type: ignore[arg-type]
+        position=row.position,
+        old_text=row.old_text,
+        new_text=row.new_text,
+        reason=row.reason,
+        status=row.status,  # type: ignore[arg-type]
+        requested_by=str(row.requested_by_member_id) if row.requested_by_member_id else "",
+        decided_by=str(row.decided_by_member_id) if row.decided_by_member_id else None,
+        decided_note=row.decided_note,
+        created_at=row.created_at.isoformat(),
+        decided_at=row.decided_at.isoformat() if row.decided_at else None,
+        revision=row.revision,
+    )
+
+
+def _save_criteria_changes(db: Session, store: MemoryStore, snap: Snapshot, task_uuid: dict[str, uuid.UUID]) -> None:
+    """新的建議或修改寫入；等待中的建議被決定後，更新它的狀態與修改次數"""
+    for change in store.criteria_changes:
+        before = snap.criteria_changes.get(change.id)
+        if before == _dump(change):
+            continue
+        task_id = task_uuid.get(change.task_id)
+        if task_id is None:  # 任務已不存在
+            continue
+        row = db.get(CriteriaChangeRow, uuid.UUID(change.id)) if before is not None else None
+        if row is None:
+            row = CriteriaChangeRow(
+                id=uuid.UUID(change.id),
+                task_id=task_id,
+                kind=change.kind,
+                op=change.op,
+                position=change.position,
+                old_text=change.old_text,
+                new_text=change.new_text,
+                reason=change.reason,
+                requested_by_member_id=_uuid(change.requested_by),
+                created_at=_datetime(change.created_at) or datetime.now(UTC),
+            )
+            db.add(row)
+        row.status = change.status
+        row.decided_by_member_id = _uuid(change.decided_by)
+        row.decided_note = change.decided_note
+        row.decided_at = _datetime(change.decided_at)
+        row.revision = change.revision
 
 
 def _save_records(db: Session, store: MemoryStore, snap: Snapshot, task_uuid: dict[str, uuid.UUID]) -> None:

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, HelpCircle, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, HelpCircle, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Badge, Button, Callout, Card, CardHeader } from '@/components/ui';
 import { AnalyzeProgress } from '@/features/planning/components/AnalyzeProgress';
 import { cn } from '@/lib/cn';
@@ -6,6 +6,7 @@ import { friendlyError } from '@/lib/errors';
 import { AC_VERDICT } from '@/lib/collab';
 import { relativeTime } from '@/lib/format';
 import type { AcceptanceCheck, AcceptanceItemState, AcVerdict, Member, Task } from '@/types';
+import type { EditTarget } from './CriteriaEditor';
 
 /** 沿用規劃流程的 AI 進度元件；步驟依 logs/ai-calls.jsonl 的實測（通常約 10 秒）平均推進 */
 const CHECK_STEPS = ['讀取 PR 與程式碼', '對照每條驗收條件', '整理結果'];
@@ -46,6 +47,14 @@ export interface CriteriaReview {
   memberMap: Map<string, Member>;
 }
 
+/** 修改驗收條件（Leader 直接改，負責人與審查者變成建議）；沒有傳入時不顯示編輯按鈕 */
+export interface CriteriaEdit {
+  direct: boolean;
+  onEdit: (target: EditTarget) => void;
+  /** 曾經被修改過的條件內容，卡片上標示「已修改」 */
+  revised: Set<string>;
+}
+
 interface Props {
   task: Task;
   /** 任務頁顯示 AI 技術分析；交付與驗收頁只需要條件本身 */
@@ -53,9 +62,10 @@ interface Props {
   /** 放在固定高度的容器時傳入 h-full：條件太多時在卡片內捲動 */
   className?: string;
   review?: CriteriaReview;
+  edit?: CriteriaEdit;
 }
 
-export function AcceptanceCriteria({ task, showDescription = true, className, review }: Props) {
+export function AcceptanceCriteria({ task, showDescription = true, className, review, edit }: Props) {
   const criteria = task.acceptanceCriteria;
   const checked = review ? review.items.filter((t) => t.checked).length : 0;
   const everChecked = review?.items.some((i) => i.ai);
@@ -117,6 +127,7 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
                   <div className={cn('break-words text-sm leading-6 text-gray-700', state?.checked && 'text-gray-500 line-through decoration-gray-300')}>
                     {review && <span className="mr-1.5 text-xs tabular-nums text-gray-400">{i + 1}.</span>}
                     {ac}
+                    {edit?.revised.has(ac) && <Badge tone="violet" className="ml-2 align-middle">已修改</Badge>}
                   </div>
                   {state?.ai && (
                     <div className={cn('mt-1 flex flex-wrap items-start gap-2 text-xs text-gray-600', review?.stale && 'opacity-60')}>
@@ -150,12 +161,32 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
                     </div>
                   )}
                 </div>
+                {edit && (
+                  <div className="flex shrink-0 gap-0.5">
+                    <button type="button" onClick={() => edit.onEdit({ op: 'replace', index: i })} aria-label={`${edit.direct ? '修改' : '建議修改'}第 ${i + 1} 條`} title={edit.direct ? '修改' : '建議修改'} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700">
+                      <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                    {criteria.length > 1 && (
+                      <button type="button" onClick={() => edit.onEdit({ op: 'remove', index: i })} aria-label={`${edit.direct ? '刪除' : '建議刪除'}第 ${i + 1} 條`} title={edit.direct ? '刪除' : '建議刪除'} className="rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-red-600">
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
         </ol>
       ) : (
         <p className="text-sm text-gray-500">這個任務還沒有驗收條件。</p>
+      )}
+      {edit && (
+        <div className="mt-3 shrink-0">
+          <Button size="xs" onClick={() => edit.onEdit({ op: 'add', index: null })}>
+            <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {edit.direct ? '新增條件' : '建議新增條件'}
+          </Button>
+        </div>
       )}
       {review && !review.canTick && <p className="mt-3 shrink-0 text-xs text-gray-500">只有負責人與審查者可以勾選。</p>}
       {showDescription && task.description && <p className="mt-4 shrink-0 text-xs text-gray-500">{task.description}</p>}

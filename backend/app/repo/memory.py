@@ -14,6 +14,7 @@ from app.ai.context import DocSnippet
 from app.core.errors import ApiError
 from app.schemas.acceptance import AcceptanceRecord
 from app.schemas.collab import ChatMessage, ExecutionPlan, Notification, NotificationType
+from app.schemas.criteria import CriteriaChange
 from app.schemas.member import Member
 from app.schemas.project import KnowledgeDoc, Organization, Project
 from app.schemas.sprint import BacklogItem, Sprint
@@ -55,6 +56,8 @@ class MemoryStore:
     notifications: list[Notification] = field(default_factory=list)
     records: list[AcceptanceRecord] = field(default_factory=list)
     """驗收紀錄（只新增，不修改）"""
+    criteria_changes: list[CriteriaChange] = field(default_factory=list)
+    """驗收條件的修改紀錄與建議（建議的狀態會從等待中變成已採用或已婉拒）"""
     seq: int = 301
 
     # ---------- 查詢 ----------

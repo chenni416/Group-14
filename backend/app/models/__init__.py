@@ -4,6 +4,7 @@ from app.models.acceptance_item import TaskAcceptanceItem
 from app.models.backlog_item import BacklogItem
 from app.models.base import Base
 from app.models.collab import Issue, IssueResponse, Notification, Proposal, ProposalComment, TaskComment
+from app.models.criteria_change import TaskCriteriaChange
 from app.models.document import Document
 from app.models.execution import ExecutionPlan, PromptThread, TaskChatMessage
 from app.models.github_commit import GithubCommit
@@ -38,6 +39,7 @@ __all__ = [
     "Document",
     "Task",
     "TaskAcceptanceItem",
+    "TaskCriteriaChange",
     "TaskDependency",
     "ExecutionPlan",
     "PromptThread",

@@ -149,6 +149,12 @@ export const httpServices: Services = {
     setTick: (taskId, index, checked) => data(http.put(`/tasks/${taskId}/acceptance/ticks/${index}`, { checked })),
     records: (taskId) => data(http.get(`/tasks/${taskId}/acceptance/records`)),
   },
+  criteria: {
+    list: (taskId) => data(http.get(`/tasks/${taskId}/criteria/changes`)),
+    propose: (taskId, input) => data(http.post(`/tasks/${taskId}/criteria/changes`, input)),
+    decide: (taskId, changeId, accept, note = '') =>
+      data(http.post(`/tasks/${taskId}/criteria/changes/${changeId}/decision`, { accept, note })),
+  },
   retros: {
     get: (sprintId) => data(http.get(`/sprints/${sprintId}/retro`)),
     list: () => data(http.get('/retros')),

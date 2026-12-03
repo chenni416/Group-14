@@ -2,6 +2,8 @@ import type {
   AcceptanceCheck,
   AcceptanceItem,
   AcceptanceRecord,
+  CriteriaChange,
+  CriteriaChangeInput,
   AddRetroActionInput,
   BacklogDecision,
   BacklogItem,
@@ -247,6 +249,13 @@ export interface CommentService {
 }
 
 /** G5：AI 驗收檢查與驗收紀錄 */
+/** 驗收條件的修改：Leader 直接生效，負責人與審查者變成等 Leader 決定的建議 */
+export interface CriteriaService {
+  list(taskId: string): Promise<CriteriaChange[]>;
+  propose(taskId: string, input: CriteriaChangeInput): Promise<CriteriaChange>;
+  decide(taskId: string, changeId: string, accept: boolean, note?: string): Promise<CriteriaChange>;
+}
+
 export interface AcceptanceService {
   check(taskId: string): Promise<AcceptanceCheck>;
   /** 勾選或取消勾選一條驗收條件（負責人與審查者都可以） */
@@ -327,6 +336,7 @@ export interface Services {
   proposals: ProposalService;
   comments: CommentService;
   acceptance: AcceptanceService;
+  criteria: CriteriaService;
   retros: RetroService;
   github: GithubService;
 }

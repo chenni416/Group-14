@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 119 個端點：**119 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 122 個端點：**122 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -33,6 +33,14 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | GET | `/api/tasks/{task_id}/comments` | `comments.list` | 已實作 | 資料庫 | 登入 |
 | POST | `/api/tasks/{task_id}/comments` | `comments.add` | 已實作 | 資料庫 | 登入 |
 | POST | `/api/tasks/{task_id}/comments/read` | `comments.markRead` | 已實作 | 資料庫 | 登入 |
+
+## criteria（3／3 已實作）
+
+| 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
+|---|---|---|---|---|---|
+| GET | `/api/tasks/{task_id}/criteria/changes` | `criteria.list` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
+| POST | `/api/tasks/{task_id}/criteria/changes` | `criteria.propose` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
+| POST | `/api/tasks/{task_id}/criteria/changes/{change_id}/decision` | `criteria.decide` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 
 ## docs（5／5 已實作）
 
