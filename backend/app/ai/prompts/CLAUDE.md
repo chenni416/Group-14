@@ -17,7 +17,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 3 | **Task 拆解與派送** | 規劃階段 4：拆 Task → 指派建議；超過 capacity 時建議延後；成員協商退回時重新建議 | ❌（讀 Story） | `generate_tasks.md`、`assign.md`、`defer_tasks.md`、`reassign.md` |
 | 4 | **任務小助理** | 任務指派後，負責人在任務詳情的對話區提問 | 部分（文件片段中可含會議紀錄） | `context_chat.md` |
 
-另外 `execution_plan.md`（執行計畫）與 `acceptance_check.md`（驗收檢查）屬於執行與驗收階段，不在本次修訂範圍，維持 v0.1。
+另外 `execution_plan.md`（執行計畫）屬於執行階段，不在本次修訂範圍，維持 v0.1；`acceptance_check.md`（驗收檢查）v0.3.3 只改了輸出文字風格（見第 7 節）。
 
 ### 規劃流程中的呼叫順序
 
@@ -248,6 +248,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3 | 2026-11-25 | ning | 依第一次真實模型測試（gpt-4.1，18 個案例，110/118）修正，見 `tests/prompt_eval/EVAL_LOG.md` R3–R6：`analyze_minutes` 不把指定或排除特定成員的分工內容寫進 Story（C18）、scope 改為 1–5 項（C02、C03）；`assign`／`reassign` 改看「剩餘」點數，`_render.members_text` 列出剩餘（C09）；C08 的檢查只看負責接收 Webhook 的 Task |
 | v0.3.1 | 2026-11-25 | ning | v0.3 重測後的第二次修正（EVAL_LOG R3b、R4b）：`analyze_minutes` 改為整行分工內容當作不存在（第一次修正的 suggestion 做法讓 C17 變差）；`assign` 只能從程式算出的「剩餘足夠」名單選人（`assignment._eligible`） |
 | v0.3.2 | 2026-11-25 | ning | v0.3.1 重測後（EVAL_LOG R3c、R7、R8）：`analyze_minutes` 不說明略過了分工內容；`context_chat` 範例值寫成 `<你的值>`，文件中的金鑰值由程式遮蔽後才送給模型（`services/_secrets.py`）；相依分析由程式過濾依賴欄已列出的組合 |
+| v0.3.3 | 2026-12-03 | | `acceptance_check`：evidence 改成給一般成員看的一句白話（40 字內，指出依據），summary 改成 1–2 句並先說整體結果。驗收檢查改成按「請 AI 幫我看」才執行，每條驗收條件旁顯示結論與一句理由；尚未加入 prompt 測試案例，AI 讀程式碼時會一併補上 |
 
 ## 8. 修改流程
 

@@ -49,8 +49,8 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, { label: string; tone: Tone
 };
 
 export const AC_VERDICT: Record<AcVerdict, { label: string; tone: Tone }> = {
-  met: { label: '已滿足', tone: 'sky' },
-  unclear: { label: '未確認', tone: 'orange' },
+  met: { label: '看起來符合', tone: 'sky' },
+  unclear: { label: '無法確認', tone: 'orange' },
   mismatch: { label: '可能不符', tone: 'red' },
 };
 

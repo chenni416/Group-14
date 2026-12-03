@@ -298,7 +298,8 @@ def _submit(ctx: _Context, task: Task, pr: PullRequestRow, last_commit: datetime
     previous = task.delivery
     task.delivery = _delivery(task, pr, auto=True)
     try:
-        send_to_review(ctx.store, task)  # 和成員手動送審相同：依 Review 策略通知審查者
+        # 和成員手動送審相同：依 Review 策略通知審查者；CI 沒過時仍然送審，但通知裡要讓審查者先知道
+        send_to_review(ctx.store, task, extra="，CI 未通過" if pr.checks_state == "failed" else "")
     except ApiError as exc:
         # 找不到審查者等情況：停在 IN_PROGRESS，讓負責人處理
         task.delivery = previous
@@ -313,6 +314,7 @@ def _complete(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
     if task.delivery is None:
         task.delivery = _delivery(task, pr, auto=True)
     _move(ctx, task, "DONE", f"PR #{pr.number} 已合併到 {ctx.default_branch}")
+    task.completion_source = "github_merge"
     pr.completed_task = True
     row = ctx.db.get(TaskRow, ctx.task_ids[task.id])
     if row is not None:
@@ -322,13 +324,14 @@ def _complete(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
         row.completion_source = "github_merge"
         row.completed_by_pull_request_id = pr.id
     ctx.store.resolve_notifications(task.id, ["review", "pool"])
-    text = f"PR #{pr.number} 已合併，任務自動完成"
-    notified = {task.assignee_id} if task.assignee_id else set()
+    # 合併就完成，沒有經過審查：負責人收到一般通知，Leader 另外被提醒可以補審查（任務頁的「補審查」按鈕）
+    if task.assignee_id:
+        ctx.store.notify(task.assignee_id, "info", task.id, "", f"PR #{pr.number} 已合併，任務自動完成")
     for m in ctx.store.members:
-        if m.role == "Leader":
-            notified.add(m.id)
-    for member_id in notified:
-        ctx.store.notify(member_id, "info", task.id, "", text)
+        if m.role == "Leader" and m.id != task.assignee_id:  # 負責人自己是 Leader 時只收一則（也不能審查自己的任務）
+            ctx.store.notify(
+                m.id, "info", task.id, "", f"PR #{pr.number} 已合併，任務自動完成，但還沒有經過審查。可以到任務頁補審查"
+            )
 
 
 # ---------- 查詢 ----------

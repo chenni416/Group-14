@@ -41,6 +41,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `issues`、`issue_responses` | 問題回報（Blocker）與回應 | `Issue` |
 | `proposals`、`proposal_comments` | Idea 與改善提案、討論 | `Proposal` |
 | `notifications` | 通知 | `Notification` |
+| `task_acceptance_items` | 每條驗收條件目前的勾選與 AI 最近一次的判斷 | `Task.acceptanceItems` |
 | `acceptance_records` | Reviewer 的驗收決定 | `AcceptanceRecord` |
 | `retros`、`retro_entries`、`retro_actions` | Sprint 回顧、成員填寫的內容、改善行動 | `Retro` |
 | `github_installations` | GitHub App 安裝紀錄 | — |
@@ -67,6 +68,7 @@ members ─┬─< project_members >── projects ──○ github_installatio
                                       │            │          ├─< task_chat_messages
                                       │            │          ├─< task_comments
                                       │            │          ├─< issues ─< issue_responses
+                                      │            │          ├─< task_acceptance_items
                                       │            │          ├─< acceptance_records
                                       │            │          ├─○ backlog_items
                                       │            │          └─○ github_pull_requests
@@ -125,7 +127,7 @@ github_webhook_events（獨立紀錄，以 installation_id、repo_id 對應）
 | 前置任務 | 拆成獨立的 `task_dependencies` | 需要雙向查詢：「A 依賴誰」與「誰依賴 A」 |
 | 每個任務只有一份的資料 | `execution_plans`、`prompt_threads` 以 `task_id` 為主鍵（同時是外鍵）；`retros` 以 `sprint_id` 為主鍵 | 資料庫自動保證一個任務只有一份計畫、一個 Sprint 只有一份回顧 |
 | Living Prompt 存什麼？ | 只存每個版本的釐清結論（`prompt_threads.clarifications`），完整 Prompt 由「任務規格 + 釐清結論」即時組出 | 與 AI 流程一致；任務規格修改後，所有版本的 Prompt 都會更新 |
-| AI 驗收檢查要存嗎？ | 不存，每次即時產生；Reviewer 的最終判斷（含 AI 當時的判斷）存在 `acceptance_records.items` | 與 AI 流程一致，避免保存過時的 AI 結果 |
+| AI 驗收檢查要存嗎？ | 只存「最近一次」每條的結論與一句理由（`task_acceptance_items`），連同當時 PR 的 commit；PR 有新 commit 時畫面標示已過期。Reviewer 的最終判斷（含 AI 當時的判斷）另存在 `acceptance_records.items` | 重新整理後不用再花錢重跑；用 commit 判斷是否過期，避免誤信舊結果 |
 | 邀請碼是否有效 | 由 `revoked_at` 與 `expires_at` 即時判斷，不另存狀態欄位 | 過期會隨時間改變，用目前時間比對永遠正確，不需要排程更新 |
 | 兩種邀請分開存 | 指定 GitHub 帳號用 `project_invitations`；邀請碼用 `project_join_codes` 與 `project_join_requests` | 前者由被邀請的人決定，後者由 Leader 審核，流程與欄位不同 |
 | 通知的 `ref_id` | 不建外鍵 | 依通知類型指向不同的表（問題回報或提案），外鍵只能指向一張表 |
@@ -524,6 +526,25 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `created_at` | timestamptz | ✓ | `now()` | |
 
 索引：`(recipient_member_id, status, created_at)`，用來列出某人的待處理通知。
+
+### `task_acceptance_items`
+
+每個任務、每一條驗收條件一列，只存「有勾選或 AI 檢查過」的條件（沒有的位置讀取時補預設值）。
+
+| 欄位 | 型別 | 必填 | 預設 | 說明 |
+|---|---|---|---|---|
+| `task_id` | uuid | ✓ | | 主鍵之一；→ `tasks.id`（CASCADE） |
+| `position` | integer | ✓ | | 主鍵之一；第幾條驗收條件（0 起算），對應 `tasks.acceptance_criteria` 的順序 |
+| `checked` | boolean | ✓ | `false` | 是否已勾選（負責人與審查者都可以勾） |
+| `checked_by_member_id` | uuid | | | 最後是誰勾的；→ `members.id`（SET NULL） |
+| `checked_at` | timestamptz | | | |
+| `ai_verdict` | text | | | `met`、`unclear`、`mismatch`；還沒檢查過為 NULL |
+| `ai_reason` | text | ✓ | `''` | AI 給的一句理由 |
+| `ai_checked_at` | timestamptz | | | |
+| `ai_commit_sha` | text | | | AI 檢查時 PR 的 head commit，用來判斷結果是否過期 |
+| `updated_at` | timestamptz | ✓ | `now()` | |
+
+目前用位置對應驗收條件；之後 Leader 可以修改驗收條件時，會再加上穩定的條件 id 與版本紀錄。
 
 ### `acceptance_records`
 

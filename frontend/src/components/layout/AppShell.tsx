@@ -5,6 +5,7 @@ import { CollabPanel } from '@/features/board/components/CollabPanel';
 import { TaskStudioDrawer } from '@/features/task-studio/TaskStudioDrawer';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { MAIN_SCROLL_ID, scrollMainToTop } from '@/lib/mainScroll';
+import { AiStatusBanner } from './AiStatusBanner';
 import { HelpModal } from './HelpModal';
 import { RequireProject } from './RequireProject';
 import { SideNav } from './SideNav';
@@ -28,6 +29,7 @@ export function AppShell() {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-3xl bg-white">
           <div id={MAIN_SCROLL_ID} className="scrollbar-thin flex flex-1 flex-col overflow-y-auto p-5 sm:p-8 [&>*]:shrink-0">
             <RequireProject>
+              <AiStatusBanner />
               <Outlet />
             </RequireProject>
           </div>

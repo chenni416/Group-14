@@ -168,6 +168,8 @@ export interface TaskService {
   /** G5：核准；帶入 items 時一併記錄逐條驗收判斷與證據 */
   approveReview(id: string, items?: ReviewItemsInput): Promise<ReviewResult>;
   requestChanges(id: string, note: string, items?: ReviewItemsInput): Promise<Task>;
+  /** Leader 對「PR 合併就自動完成、還沒審查過」的任務補上審查紀錄 */
+  retroactiveReview(id: string, note: string, items?: ReviewItemsInput): Promise<Task>;
   /** G2：成員對延後或調整的回覆 */
   confirmPlan(id: string, status: 'agree' | 'object', note: string): Promise<Task>;
   updatePolicy(id: string, policy: ReviewPolicy): Promise<Task>;
@@ -247,6 +249,8 @@ export interface CommentService {
 /** G5：AI 驗收檢查與驗收紀錄 */
 export interface AcceptanceService {
   check(taskId: string): Promise<AcceptanceCheck>;
+  /** 勾選或取消勾選一條驗收條件（負責人與審查者都可以） */
+  setTick(taskId: string, index: number, checked: boolean): Promise<Task>;
   records(taskId: string): Promise<AcceptanceRecord[]>;
 }
 

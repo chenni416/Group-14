@@ -21,6 +21,7 @@ from app.schemas.task import (
     PlanConfirmBody,
     RequestChangesBody,
     ResendResult,
+    RetroactiveReviewBody,
     ReviewResult,
     ReviseTaskInput,
     SetCarryInput,
@@ -188,6 +189,16 @@ def approve_review(id: str, body: ApproveReviewBody, store: ProjectStore, me: Cu
 )
 def request_changes(id: str, body: RequestChangesBody, store: ProjectStore, me: CurrentMember) -> Task:
     return task_lifecycle.request_changes(store, me, id, body)
+
+
+@router.post(
+    "/tasks/{id}/review/retroactive",
+    operation_id="tasks.retroactiveReview",
+    summary="Leader 對「PR 合併就自動完成、還沒審查過」的任務補上審查紀錄",
+    response_model=Task,
+)
+def retroactive_review(id: str, body: RetroactiveReviewBody, store: ProjectStore, me: CurrentMember) -> Task:
+    return task_lifecycle.retroactive_review(store, me, id, body)
 
 
 @router.post(

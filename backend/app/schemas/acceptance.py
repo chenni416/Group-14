@@ -14,6 +14,26 @@ class DeliverableItem(ApiModel):
     provided: bool
 
 
+class AcceptanceItemState(ApiModel):
+    """一條驗收條件目前的狀態：人工勾選（負責人與審查者都可以勾）＋AI 最近一次的判斷。
+    存在 task_acceptance_items，順序與 acceptance_criteria 相同"""
+
+    checked: bool = False
+    by_id: str | None = None
+    """最後是誰勾的"""
+    at: str | None = None
+    ai: AcVerdict | None = None
+    """AI 最近一次的判斷；還沒檢查過為 null"""
+    ai_reason: str = ""
+    ai_at: str | None = None
+    ai_commit: str | None = None
+    """AI 檢查時 PR 的 head commit；和目前 PR 的 head commit 不同就代表結果過期了"""
+
+
+class SetAcTickInput(ApiModel):
+    checked: bool
+
+
 class Delivery(ApiModel):
     """成員送審時提交的交付內容"""
 

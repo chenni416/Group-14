@@ -38,10 +38,11 @@ from app.models import Project as ProjectRow
 from app.models import PromptThread as ThreadRow
 from app.models import Sprint as SprintRow
 from app.models import Task as TaskRow
+from app.models import TaskAcceptanceItem as AcceptanceItemRow
 from app.models import TaskChatMessage as ChatRow
 from app.models import TaskDependency as DependencyRow
 from app.repo.memory import MemoryStore, PromptThread
-from app.schemas.acceptance import AcceptanceItem, AcceptanceRecord, Delivery
+from app.schemas.acceptance import AcceptanceItem, AcceptanceItemState, AcceptanceRecord, Delivery
 from app.schemas.collab import ChatMessage, ExecutionPlan, Notification
 from app.schemas.project import ReviewPolicy
 from app.schemas.sprint import BacklogItem, ClarifyQuestion, Sprint, SprintSummary
@@ -116,6 +117,7 @@ def _pull_request(row: PullRequestRow | None) -> PullRequest | None:
         title=row.title,
         draft=row.draft,
         head_branch=row.head_branch,
+        head_sha=row.head_sha,
         review_state=row.review_state,  # type: ignore[arg-type]
         additions=row.additions,
         deletions=row.deletions,
@@ -177,7 +179,30 @@ def _task_schema(
         deliverables=list(row.deliverables),
         plan_confirms=[PlanConfirm.model_validate(c) for c in row.plan_confirms or []],
         delivery=Delivery.model_validate(row.delivery) if row.delivery else None,
+        completion_source=row.completion_source,  # type: ignore[arg-type]
     )
+
+
+def _acceptance_items(rows: list[AcceptanceItemRow]) -> list[AcceptanceItemState]:
+    """資料列依位置排成清單；中間沒有資料列的位置（還沒勾、還沒檢查）補預設值"""
+    by_position = {r.position: r for r in rows}
+    out: list[AcceptanceItemState] = []
+    for position in range(max(by_position, default=-1) + 1):
+        r = by_position.get(position)
+        out.append(
+            AcceptanceItemState()
+            if r is None
+            else AcceptanceItemState(
+                checked=r.checked,
+                by_id=str(r.checked_by_member_id) if r.checked_by_member_id else None,
+                at=_iso(r.checked_at),
+                ai=r.ai_verdict,  # type: ignore[arg-type]
+                ai_reason=r.ai_reason,
+                ai_at=_iso(r.ai_checked_at),
+                ai_commit=r.ai_commit_sha,
+            )
+        )
+    return out
 
 
 def _apply_task(row: TaskRow, t: Task) -> None:
@@ -196,6 +221,8 @@ def _apply_task(row: TaskRow, t: Task) -> None:
     if t.state == "DONE" and row.state != "DONE":  # 變成完成的這一刻：記錄完成時間（燃盡圖用）
         row.completed_at = datetime.now(UTC)
         row.completion_source = "review"
+    elif t.state == "DONE" and t.completion_source:  # 事後補審查會把 github_merge 改成 review
+        row.completion_source = t.completion_source
     row.state = t.state
     row.assignee_member_id = _uuid(t.assignee_id)
     row.suggested_assignee_member_id = _uuid(t.suggested_assignee_id)
@@ -292,8 +319,12 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
         key=lambda r: (r.state != "closed", r.opened_at),
     ):
         latest_pr[pr.task_id] = pr  # type: ignore[index]
+    items_of: dict[uuid.UUID, list[AcceptanceItemRow]] = {}
+    for item in db.scalars(select(AcceptanceItemRow).where(AcceptanceItemRow.task_id.in_(code_of))):
+        items_of.setdefault(item.task_id, []).append(item)
     for r in task_rows:
         task = _task_schema(r, number_of, code_of, deps, latest_pr.get(r.id))
+        task.acceptance_items = _acceptance_items(items_of.get(r.id, []))
         store.tasks[r.code] = task
         snap.tasks[r.code] = _dump(task)
 
@@ -405,6 +436,7 @@ def save(db: Session, store: MemoryStore, snap: Snapshot) -> None:
 
     _save_sprints(db, store, snap, sprint_rows)
     task_uuid = _save_tasks(db, store, snap, sprint_uuid)
+    _save_acceptance_items(db, store, snap, task_uuid)
     _save_backlog(db, store, snap, sprint_rows, task_uuid)
     _save_plans(db, store, snap, task_uuid)
     _save_threads(db, store, snap, task_uuid)
@@ -484,6 +516,35 @@ def _save_tasks(
                 seen.add(dep.id)
                 db.add(DependencyRow(task_id=task_uuid[code], depends_on_task_id=target, reason=dep.reason))
     return task_uuid
+
+
+def _save_acceptance_items(db: Session, store: MemoryStore, snap: Snapshot, task_uuid: dict[str, uuid.UUID]) -> None:
+    """每條驗收條件的勾選與 AI 判斷：有變動的任務整批重寫（一個任務最多幾十列）"""
+    now = datetime.now(UTC)
+    for code, task in store.tasks.items():
+        task_id = task_uuid.get(code)
+        current = [i.model_dump(mode="json") for i in task.acceptance_items]
+        if task_id is None or current == snap.tasks.get(code, {}).get("acceptance_items", []):
+            continue
+        db.execute(delete(AcceptanceItemRow).where(AcceptanceItemRow.task_id == task_id))
+        for position, item in enumerate(task.acceptance_items[: len(task.acceptance_criteria)]):
+            if not item.checked and item.ai is None:
+                continue  # 還沒勾也還沒檢查：不用存，讀取時補預設值
+            db.add(
+                AcceptanceItemRow(
+                    task_id=task_id,
+                    position=position,
+                    checked=item.checked,
+                    checked_by_member_id=_uuid(item.by_id),
+                    checked_at=_datetime(item.at),
+                    ai_verdict=item.ai,
+                    ai_reason=item.ai_reason,
+                    ai_checked_at=_datetime(item.ai_at),
+                    ai_commit_sha=item.ai_commit,
+                    updated_at=now,
+                )
+            )
+    db.flush()
 
 
 def _save_backlog(

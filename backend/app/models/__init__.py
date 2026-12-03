@@ -1,5 +1,6 @@
 """所有資料表都要在這裡匯入，Alembic autogenerate 才找得到"""
 
+from app.models.acceptance_item import TaskAcceptanceItem
 from app.models.backlog_item import BacklogItem
 from app.models.base import Base
 from app.models.collab import Issue, IssueResponse, Notification, Proposal, ProposalComment, TaskComment
@@ -36,6 +37,7 @@ __all__ = [
     "Sprint",
     "Document",
     "Task",
+    "TaskAcceptanceItem",
     "TaskDependency",
     "ExecutionPlan",
     "PromptThread",

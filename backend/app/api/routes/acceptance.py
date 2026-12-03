@@ -11,8 +11,10 @@ from fastapi import APIRouter
 
 from app.ai.llm import Llm
 from app.api.deps import ProjectStore
-from app.schemas.acceptance import AcceptanceCheck, AcceptanceRecord
-from app.services import task_flow
+from app.core.auth import CurrentMember
+from app.schemas.acceptance import AcceptanceCheck, AcceptanceRecord, SetAcTickInput
+from app.schemas.task import Task
+from app.services import acceptance_ticks, task_flow
 
 router = APIRouter(tags=["驗收"])
 
@@ -25,6 +27,16 @@ router = APIRouter(tags=["驗收"])
 )
 def check(task_id: str, store: ProjectStore, llm: Llm) -> AcceptanceCheck:
     return task_flow.check_acceptance(store, task_id, llm)
+
+
+@router.put(
+    "/tasks/{task_id}/acceptance/ticks/{index}",
+    operation_id="acceptance.setTick",
+    summary="勾選或取消勾選一條驗收條件（負責人與審查者都可以）",
+    response_model=Task,
+)
+def set_tick(task_id: str, index: int, body: SetAcTickInput, store: ProjectStore, me: CurrentMember) -> Task:
+    return acceptance_ticks.set_tick(store, me, task_id, index, body.checked)
 
 
 @router.get(

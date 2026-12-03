@@ -22,19 +22,22 @@ def _lines(text: str) -> list[str]:
 
 def check_delivery(task: Task, llm: LlmClient) -> AcceptanceCheck:
     delivery = task.delivery
-    if delivery is None:
-        raise ApiError("成員尚未提交交付內容，無法檢查", status=409, code="NO_DELIVERY")
+    if delivery is None and task.pr is None:
+        raise ApiError("還沒有 PR 或交付內容，無法檢查", status=409, code="NO_DELIVERY")
     if not task.acceptance_criteria:
         raise ApiError("這個任務沒有驗收條件，無法檢查", status=409, code="NO_ACCEPTANCE_CRITERIA")
 
     pr = task.pr
     tests = (pr.tests if pr else None) or "none"
     changed = (pr.changed_files if pr else None) or []
-    provided = "\n".join(f"- [{'已提供' if d.provided else '未提供'}] {d.text}" for d in delivery.deliverables)
-    delivery_text = (
-        f"PR：{delivery.pr_url}\n交付項目：\n{provided}\n測試說明：{delivery.test_note or '（未填）'}\n"
-        f"未完成事項：{delivery.unfinished or '（無）'}\n想確認的問題：{delivery.questions or '（無）'}"
-    )
+    if delivery is None:  # 開發中、還沒送審：只有 PR 可以看
+        delivery_text = "（成員還沒有送審，這是開發中的檢查，只能依 PR 判斷）"
+    else:
+        provided = "\n".join(f"- [{'已提供' if d.provided else '未提供'}] {d.text}" for d in delivery.deliverables)
+        delivery_text = (
+            f"PR：{delivery.pr_url}\n交付項目：\n{provided}\n測試說明：{delivery.test_note or '（未填）'}\n"
+            f"未完成事項：{delivery.unfinished or '（無）'}\n想確認的問題：{delivery.questions or '（無）'}"
+        )
     pr_text = (
         f"測試結果：{_TEST_TEXT[tests]}\n變更檔案：{', '.join(changed) or '（無資料）'}\n"
         f"PR 摘要：{(pr.summary if pr else None) or '（無）'}"
@@ -79,7 +82,7 @@ def check_delivery(task: Task, llm: LlmClient) -> AcceptanceCheck:
                     criterion=item.ac,
                 )
                 item.ai = "unclear"
-    missing = [d.text for d in delivery.deliverables if not d.provided]
+    missing = [d.text for d in delivery.deliverables if not d.provided] if delivery else []
     return AcceptanceCheck(
         task_id=task.id,
         items=items,
@@ -87,9 +90,9 @@ def check_delivery(task: Task, llm: LlmClient) -> AcceptanceCheck:
         missing_deliverables=missing,
         goal_match=[GoalMatch(label=g.label, verdict=g.verdict, detail=g.detail) for g in result.goal_match],
         tests=tests,
-        test_summary=_TEST_TEXT[tests] + (f"：{delivery.test_note}" if delivery.test_note else ""),
-        unfinished=_lines(delivery.unfinished),
-        questions=_lines(delivery.questions),
+        test_summary=_TEST_TEXT[tests] + (f"：{delivery.test_note}" if delivery and delivery.test_note else ""),
+        unfinished=_lines(delivery.unfinished) if delivery else [],
+        questions=_lines(delivery.questions) if delivery else [],
         changed_files=changed,
         summary=result.summary,
     )

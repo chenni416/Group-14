@@ -421,6 +421,12 @@ export const tasks: TaskService = {
       return { completed: true, approvals: task.approvals.length, required: policy.targets.length };
     }),
 
+  // 原型的 PR 合併會直接走審查流程，沒有「合併就完成」的任務，所以不會用到補審查
+  retroactiveReview: () =>
+    respond(() => {
+      throw new ApiError('原型沒有「合併就完成」的任務，不需要補審查');
+    }),
+
   requestChanges: (id, note, items) =>
     respond(() => {
       if (!note.trim()) throw new ApiError('要求修改時請填寫意見');

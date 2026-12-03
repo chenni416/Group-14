@@ -88,6 +88,7 @@ function LaneCard({
   const state = task.state as BoardState;
   const progress = plan?.confirmedAt ? checklistProgress(plan) : null;
   const tag = 'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px]';
+  const unreviewed = state === 'DONE' && task.completionSource === 'github_merge';
   return (
     <button
       type="button"
@@ -104,7 +105,7 @@ function LaneCard({
         <span className="text-[11px] font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
       </span>
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
-      {(openIssues > 0 || waitingOn.length > 0 || behind || progress || state === 'IN_REVIEW') && (
+      {(openIssues > 0 || waitingOn.length > 0 || behind || progress || state === 'IN_REVIEW' || unreviewed) && (
         <span className="mt-2 flex flex-wrap gap-1">
           {openIssues > 0 && (
             <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>
@@ -119,6 +120,7 @@ function LaneCard({
             </span>
           )}
           {behind && <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>進度落後</span>}
+          {unreviewed && <span className={cn(tag, 'border-orange-200 bg-white text-orange-700')}>未審查</span>}
           {state === 'IN_REVIEW' && (
             <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>{reviewLabel(task, memberMap)}</span>
           )}

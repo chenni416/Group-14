@@ -13,6 +13,9 @@ const DEFAULT_TIMEOUT = 15_000;
  */
 export const AI_REQUEST = { timeout: 120_000 } as const;
 
+/** GitHub 同步要逐一讀取 PR 與 commit，後端實測約 30 秒（資料庫在海外），所以放寬到 60 秒 */
+export const SYNC_REQUEST = { timeout: 60_000 } as const;
+
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? '/api',
   timeout: DEFAULT_TIMEOUT,

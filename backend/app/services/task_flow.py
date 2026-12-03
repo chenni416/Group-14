@@ -10,7 +10,7 @@ from app.schemas.acceptance import AcceptanceCheck
 from app.schemas.collab import ChatMessage, ExecutionPlan, PromptState
 from app.schemas.member import Member
 from app.schemas.task import Task
-from app.services import acceptance_ai, chat_ai, execution_ai
+from app.services import acceptance_ai, acceptance_ticks, chat_ai, execution_ai
 
 
 def _owner_only(task: Task, member: Member, action: str) -> None:
@@ -44,7 +44,10 @@ def suggest_execution_plan(
 
 
 def check_acceptance(store: MemoryStore, task_id: str, llm: LlmClient) -> AcceptanceCheck:
-    return acceptance_ai.check_delivery(store.find_task(task_id), llm)
+    task = store.find_task(task_id)
+    result = acceptance_ai.check_delivery(task, llm)
+    acceptance_ticks.record_ai_check(task, result)  # 結論存下來，重新整理後還在；也用來判斷之後是否過期
+    return result
 
 
 # ---------- Living Prompt 與專案脈絡助理（僅任務負責人） ----------

@@ -14,6 +14,26 @@ export interface Delivery {
   auto?: boolean;
 }
 
+/**
+ * 一條驗收條件目前的狀態：人工勾選（負責人與審查者都可以勾）＋AI 最近一次的判斷。
+ * 順序與 Task.acceptanceCriteria 相同；沒有的位置視為還沒勾、還沒檢查
+ */
+export interface AcceptanceItemState {
+  checked: boolean;
+  /** 最後是誰勾的 */
+  byId: string | null;
+  at: string | null;
+  /** AI 最近一次的判斷；還沒檢查過為 null */
+  ai: AcVerdict | null;
+  /** AI 給的一句理由 */
+  aiReason: string;
+  aiAt: string | null;
+  /** AI 檢查時 PR 的 head commit；和目前 PR 的 headSha 不同就代表結果過期了 */
+  aiCommit: string | null;
+}
+
+export const EMPTY_ITEM: AcceptanceItemState = { checked: false, byId: null, at: null, ai: null, aiReason: '', aiAt: null, aiCommit: null };
+
 export interface SubmitDeliveryInput {
   prUrl: string;
   deliverables: { text: string; provided: boolean }[];

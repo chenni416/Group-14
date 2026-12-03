@@ -1,8 +1,8 @@
-import { ExternalLink, GitPullRequest, Sparkles } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Select, Skeleton, Textarea } from '@/components/ui';
+import { CheckCircle2, ExternalLink, GitPullRequest, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, Textarea } from '@/components/ui';
 import { useProject } from '@/hooks/queries';
-import { useAcceptanceCheck, useAcceptanceRecords, useExecutionPlans, useIssues } from '@/hooks/useCollab';
+import { useAcceptanceCheck, useAcceptanceRecords, useExecutionPlans, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { AC_VERDICT, TEST_STATUS, isOpenIssue } from '@/lib/collab';
 import { REVIEW_POLICIES } from '@/lib/constants';
@@ -10,9 +10,8 @@ import { checklistProgress } from '@/lib/execution';
 import { mention, relativeTime } from '@/lib/format';
 import { canReview } from '@/lib/permissions';
 import { USE_MOCK } from '@/services';
-import { useUiStore } from '@/stores/ui.store';
-import { BOARD_STATES, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
-import { AcceptanceCriteria } from './AcceptanceCriteria';
+import { BOARD_STATES, EMPTY_ITEM, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
+import { AcceptanceCriteria, type CriteriaReview } from './AcceptanceCriteria';
 import { GithubActivityCard } from './GithubActivityCard';
 import { PullRequestDetail } from './PullRequestDetail';
 
@@ -178,121 +177,40 @@ function VerdictBadge({ v }: { v: AcVerdict }) {
   );
 }
 
-/** G5（Reviewer 端）：AI 逐條整理驗收證據，Reviewer 可調整判斷與補充備註 */
-function AcceptanceCheckCard({ task, check, editable }: { task: Task; check: AcceptanceCheck; editable: boolean }) {
-  const drafts = useUiStore((s) => s.reviewDrafts[task.id]);
-  const setDraft = useUiStore((s) => s.setReviewDraft);
-  // 每條都帶上 Reviewer 目前看到的 AI 判斷與證據，核准或要求修改時一起送出，驗收紀錄才有 AI 當時的判斷
-  const items = check.items.map((c, i) => ({
-    reviewer: drafts?.[i]?.reviewer ?? null,
-    note: drafts?.[i]?.note ?? '',
-    ai: c.ai,
-    evidence: c.evidence,
-  }));
-  const stale = check.items.some((c, i) => drafts?.[i]?.ai !== c.ai || drafts?.[i]?.evidence !== c.evidence);
-  useEffect(() => {
-    if (editable && stale) setDraft(task.id, items);
-  }); // 只在 AI 檢查結果與草稿不一致時寫入一次（寫入後 stale 為 false，不會重複觸發）
-  const patch = (i: number, p: Partial<{ reviewer: AcVerdict | null; note: string }>) =>
-    setDraft(task.id, items.map((it, k) => (k === i ? { ...it, ...p } : it)));
+/** AI 檢查之外的補充資料（交付物、測試、變更檔案…）：預設收合，需要時才展開，主畫面只看每條驗收條件 */
+function CheckDetails({ check }: { check: AcceptanceCheck }) {
   const test = TEST_STATUS[check.tests];
-
   return (
-    <Card className="space-y-4 p-5">
-      <CardHeader
-        title="AI 驗收檢查"
-        description={`${check.summary} · AI 只提供建議，由 Reviewer 決定是否驗收`}
-        className="mb-0"
-        action={
-          <Badge tone="violet">
-            <Sparkles className="h-3 w-3" strokeWidth={2} />
-            AI 建議
-          </Badge>
-        }
-      />
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="rounded-2xl bg-gray-50 px-4 py-3">
-          <div className="text-xs text-gray-500">交付物</div>
-          <div className="mt-1 flex items-center gap-2 text-sm">
+    <Card className="p-5">
+      <details>
+        <summary className="cursor-pointer text-sm font-medium text-gray-700">更多檢查細節（交付物、測試、變更檔案）</summary>
+        <div className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-xs text-gray-500">交付物</span>
             <Badge tone={check.deliverablesComplete ? 'sky' : 'orange'} dot>
               {check.deliverablesComplete ? '齊全' : '不齊全'}
             </Badge>
             {check.missingDeliverables.length > 0 && <span className="text-gray-600">缺：{check.missingDeliverables.join('、')}</span>}
           </div>
-        </div>
-        <div className="rounded-2xl bg-gray-50 px-4 py-3">
-          <div className="text-xs text-gray-500">測試結果</div>
-          <div className="mt-1 flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-xs text-gray-500">測試結果</span>
             <Badge tone={test.tone} dot>
               {test.label}
             </Badge>
             <span className="text-gray-600">{check.testSummary}</span>
           </div>
+          {check.goalMatch.map((g) => (
+            <div key={g.label} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="w-20 shrink-0 text-xs text-gray-500">{g.label}</span>
+              <VerdictBadge v={g.verdict} />
+              <span className="text-gray-700">{g.detail}</span>
+            </div>
+          ))}
+          <Lines label={USE_MOCK ? '變更檔案（mock）' : '變更檔案'} items={check.changedFiles} />
+          <Lines label="未完成項目" items={check.unfinished} />
+          <Lines label="需要確認的問題" items={check.questions} />
         </div>
-      </div>
-
-      <div className="space-y-2">
-        {check.goalMatch.map((g) => (
-          <div key={g.label} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="w-20 shrink-0 text-xs font-medium text-gray-500">{g.label}</span>
-            <VerdictBadge v={g.verdict} />
-            <span className="text-gray-700">{g.detail}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-sm">
-          <thead className="text-xs text-gray-500">
-            <tr>
-              <th className="pb-2 pr-3 font-medium">驗收條件</th>
-              <th className="pb-2 pr-3 font-medium">AI 判斷與證據</th>
-              <th className="pb-2 font-medium">Reviewer 判斷</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100 align-top">
-            {check.items.map((it, i) => (
-              <tr key={it.ac}>
-                <td className="py-3 pr-3 text-gray-800">
-                  <span className="mr-1.5 text-xs tabular-nums text-gray-500">{i + 1}.</span>
-                  {it.ac}
-                </td>
-                <td className="py-3 pr-3">
-                  <VerdictBadge v={it.ai} />
-                  <p className="mt-1 text-xs text-gray-600">{it.evidence}</p>
-                </td>
-                <td className="py-3">
-                  {editable ? (
-                    <div className="space-y-1.5">
-                      <Select
-                        aria-label={`第 ${i + 1} 條的判斷`}
-                        value={items[i]?.reviewer ?? ''}
-                        onChange={(e) => patch(i, { reviewer: (e.target.value || null) as AcVerdict | null })}
-                      >
-                        <option value="">沿用 AI 判斷</option>
-                        {(Object.keys(AC_VERDICT) as AcVerdict[]).map((v) => (
-                          <option key={v} value={v}>
-                            {AC_VERDICT[v].label}
-                          </option>
-                        ))}
-                      </Select>
-                      <Input aria-label={`第 ${i + 1} 條的備註`} value={items[i]?.note ?? ''} onChange={(e) => patch(i, { note: e.target.value })} placeholder="補充備註" />
-                    </div>
-                  ) : (
-                    <span className="text-xs text-gray-400">—</span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <Lines label={USE_MOCK ? '變更檔案（mock）' : '變更檔案'} items={check.changedFiles} />
-      <Lines label="未完成項目" items={check.unfinished} />
-      <Lines label="需要確認的問題" items={check.questions} />
-      {editable && <Callout>在上方調整判斷後，用下方「核准」或「要求修改」送出，系統會把逐條判斷與證據存成驗收紀錄。</Callout>}
+      </details>
     </Card>
   );
 }
@@ -331,27 +249,140 @@ function RecordsCard({ task, memberMap }: { task: Task; memberMap: Map<string, M
   );
 }
 
+/** 一行說明目前驗收到哪裡、CI 有沒有過：審查者看「要決定幾條」，負責人看「還差幾條」 */
+function StatusStrip({ task, editable, check }: { task: Task; editable: boolean; check?: AcceptanceCheck }) {
+  const total = task.acceptanceCriteria.length;
+  const done = task.acceptanceCriteria.filter((_, i) => task.acceptanceItems?.[i]?.checked).length;
+  const left = total - done;
+  const aiMismatch = check?.items.filter((i) => i.ai === 'mismatch').length ?? 0;
+  const ci = task.pr?.tests;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 text-sm text-gray-700">
+      {ci === 'failed' && (
+        <Badge tone="red">
+          <XCircle className="h-3 w-3" strokeWidth={2} aria-hidden />
+          CI 未通過
+        </Badge>
+      )}
+      {ci === 'passed' && (
+        <Badge tone="sky">
+          <CheckCircle2 className="h-3 w-3" strokeWidth={2} aria-hidden />
+          CI 通過
+        </Badge>
+      )}
+      <span>
+        {left === 0
+          ? '所有驗收條件都已確認'
+          : editable
+            ? `${done} 條已確認，${left} 條需要你決定`
+            : `${done} / ${total} 條已確認，還差 ${left} 條`}
+      </span>
+      {aiMismatch > 0 && <span className="text-red-700">AI 認為其中 {aiMismatch} 條可能不符</span>}
+    </div>
+  );
+}
+
+/** PR 合併就自動完成的任務沒有經過審查：提醒所有人，Leader 可以事後補上審查紀錄 */
+function UnreviewedNotice({ task, me, ticks }: { task: Task; me: Member; ticks: { checked: boolean }[] }) {
+  const { retroactiveReview } = useTaskActions();
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const canFix = me.role === 'Leader' && task.assigneeId !== me.id;
+  return (
+    <>
+      <Callout tone="warning" title="這個任務沒有經過審查">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>PR 合併後系統自動標為完成，但沒有人對照驗收條件審查過。</span>
+          {canFix && (
+            <Button size="sm" onClick={() => setOpen(true)}>
+              補審查
+            </Button>
+          )}
+        </div>
+      </Callout>
+      <Modal open={open} onClose={() => setOpen(false)} title="補審查" className="max-w-md">
+        <p className="text-sm leading-relaxed text-gray-600">
+          對照下面的驗收條件看過之後，簡單寫下結果。系統會把目前的勾選結果與你的說明存成驗收紀錄，任務維持完成。
+        </p>
+        <ul className="mt-3 space-y-1 text-sm">
+          {task.acceptanceCriteria.map((ac, i) => (
+            <li key={i} className="flex gap-2">
+              <span className="text-gray-500">{ticks[i]?.checked ? '☑' : '☐'}</span>
+              <span className="text-gray-700">{ac}</span>
+            </li>
+          ))}
+        </ul>
+        <Field label="審查說明" htmlFor="retro-note" className="mt-4">
+          <Textarea id="retro-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="例如：對照 PR 看過，三條都符合" />
+        </Field>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button onClick={() => setOpen(false)}>取消</Button>
+          <Button
+            variant="primary"
+            loading={retroactiveReview.isPending}
+            disabled={!note.trim()}
+            onClick={() =>
+              retroactiveReview.mutate(
+                { id: task.id, note, items: task.acceptanceCriteria.map((_, i) => ({ reviewer: ticks[i]?.checked ? 'met' : null, note: '' })) },
+                { onSuccess: () => setOpen(false) },
+              )
+            }
+          >
+            補上審查紀錄
+          </Button>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
 /** G5：交付與驗收分頁（成員提交、AI 檢查、Reviewer 驗收與紀錄） */
 export function DeliveryTab({ task, me, memberMap }: Props) {
   const owner = task.assigneeId === me.id;
   const reviewing = task.state === 'IN_REVIEW' || task.state === 'DONE';
-  const { data: check, isLoading } = useAcceptanceCheck(task.id, reviewing && !!task.pr);
+  const { data: check } = useAcceptanceCheck(task.id);
+  const runCheck = useRunAcceptanceCheck(task.id);
+  const setTick = useSetAcTick(task.id, me.id);
   const editable = canReview(task, me.id);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
   const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
 
+  // 開始開發之後就可以勾選與請 AI 幫忙看（不必等到送審）；負責人與審查者都可以。有 PR 或交付內容 AI 才有東西可以看
+  const working = task.state === 'IN_PROGRESS' || task.state === 'IN_REVIEW';
+  const involved = (owner || editable) && working;
+  const items = task.acceptanceCriteria.map((_, i) => task.acceptanceItems?.[i] ?? EMPTY_ITEM);
+  // AI 檢查時記下了 PR 的 commit；PR 現在的 commit 不一樣，代表之後又有新的提交
+  const stale = !!task.pr?.headSha && items.some((it) => it.ai && it.aiCommit && it.aiCommit !== task.pr?.headSha);
+  const review: CriteriaReview | undefined =
+    working || task.state === 'DONE'
+      ? {
+          items,
+          canTick: involved,
+          onTick: (index, checked) => setTick.mutate({ index, checked }),
+          canAsk: involved && (!!task.delivery || !!task.pr),
+          asking: runCheck.isPending,
+          onAsk: () => runCheck.mutate(),
+          check,
+          stale,
+          memberMap,
+        }
+      : undefined;
+
+
   return (
     <div className="space-y-6">
+      {task.state === 'DONE' && task.completionSource === 'github_merge' && <UnreviewedNotice task={task} me={me} ticks={items} />}
+      {working && <StatusStrip task={task} editable={editable} check={check} />}
       {/* 上方左右兩欄：左邊是 branch 的 commit 與 PR，右邊是驗收條件，兩欄同高、內容多時在卡片內捲動；
           沒有連結 GitHub 時驗收條件占滿。視窗窄時上下排列，高度依內容 */}
       {showGithub ? (
         <div className="grid gap-6 lg:h-[22rem] lg:grid-cols-2">
           <GithubActivityCard task={task} memberMap={memberMap} className="lg:h-full" />
-          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" />
+          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" review={review} />
         </div>
       ) : (
-        <AcceptanceCriteria task={task} showDescription={false} />
+        <AcceptanceCriteria task={task} showDescription={false} review={review} />
       )}
       {task.state === 'IN_PROGRESS' && owner && <DeliveryForm task={task} githubLinked={githubLinked} />}
       {task.state === 'IN_PROGRESS' && !owner && (
@@ -366,16 +397,7 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
       )}
       {task.state === 'IN_PROGRESS' && task.delivery && !owner && <DeliverySummary task={task} />}
       {reviewing && <DeliverySummary task={task} />}
-      {reviewing &&
-        task.pr &&
-        (isLoading || !check ? (
-          <Card className="space-y-3 p-5">
-            <p className="text-sm text-gray-500">AI 正在比對 PR 與任務目標、範圍和驗收條件…</p>
-            <Skeleton className="h-24" />
-          </Card>
-        ) : (
-          <AcceptanceCheckCard task={task} check={check} editable={editable} />
-        ))}
+      {check && <CheckDetails check={check} />}
       <RecordsCard task={task} memberMap={memberMap} />
     </div>
   );
