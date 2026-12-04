@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient, type MutationKey, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { errorText } from '@/lib/errors';
 import { toast } from '@/stores/toast.store';
 
 interface Options<TVars, TData> {
@@ -47,7 +48,7 @@ export function useApiMutation<TVars = void, TData = unknown>({
       context?.rollback?.();
       // 樂觀更新失敗：還原後重新抓一次，確保畫面跟資料庫一致
       if (optimistic) void Promise.all(invalidate.map((queryKey) => qc.invalidateQueries({ queryKey })));
-      toast(err instanceof Error ? err.message : '發生未知錯誤');
+      toast(errorText(err));
     },
   });
 }

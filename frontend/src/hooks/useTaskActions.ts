@@ -47,10 +47,14 @@ export function useTaskActions() {
     mutationFn: ({ id, note, items }: { id: string; note: string; items?: ReviewItemsInput }) => api.tasks.requestChanges(id, note, items),
     onSuccess: () => toast('已退回負責人修改，驗收紀錄已保存'),
   });
+  const retroactiveReview = useApiMutation({
+    mutationFn: ({ id, note, items }: { id: string; note: string; items?: ReviewItemsInput }) => api.tasks.retroactiveReview(id, note, items),
+    onSuccess: () => toast('已補上審查紀錄'),
+  });
   const updatePolicy = useApiMutation({
     mutationFn: ({ id, policy }: { id: string; policy: ReviewPolicy }) => api.tasks.updatePolicy(id, policy),
     invalidate: [['tasks']],
   });
 
-  return { accept, negotiate, confirmPlan, claim, startDev, submitReview, approve, requestChanges, updatePolicy };
+  return { accept, negotiate, confirmPlan, claim, startDev, submitReview, approve, requestChanges, retroactiveReview, updatePolicy };
 }

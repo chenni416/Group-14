@@ -221,18 +221,43 @@ class ChatMessage(ApiModel):
     role: Literal["user", "assistant"]
     text: str
     sources: list[str] | None = None
+    prompt_revision: list[str] | None = None
+    """AI 建議的新版整份 Prompt（只在這次回覆裡，由使用者看過差異後決定要不要套用）；沒有建議修改時為 null"""
     prompt_addition: str | None = None
+    """已不使用（改成整份 Prompt 的修改建議）；保留欄位讓舊的對話紀錄仍可讀取"""
     prompt_version: int | None = None
+    """已不使用；保留欄位讓舊的對話紀錄仍可讀取"""
+
+
+class PromptMeta(ApiModel):
+    scope: list[int] | None = None
+    """這一版要完成的驗收條件（0 起算的位置）；null 代表全部"""
+    done: list[int] = []
+    """產生這一版時，已經確認完成的條件；之後驗收進度變了，畫面會提示「要不要依目前進度重新產生」"""
+    edited: bool = False
+    """這一版的內容是負責人修改過（或套用了 AI 建議的修改）的；重新產生會取代它，所以畫面會先提醒"""
 
 
 class PromptState(ApiModel):
     versions: list[list[str]]
     """每個版本完整的 Prompt 行"""
     current: int
+    meta: list[PromptMeta] = []
+    """每個版本的範圍與產生時的進度，順序與 versions 相同"""
 
 
 class PromptVersionBody(ApiModel):
     version: int
+
+
+class SetPromptTextBody(ApiModel):
+    lines: list[str]
+    """整份 Prompt 的新內容（一行一個元素）"""
+
+
+class GeneratePromptBody(ApiModel):
+    criteria: list[int] | None = None
+    """這次要完成的驗收條件（0 起算的位置）；null 或全部代表整份驗收條件"""
 
 
 class AskBody(ApiModel):

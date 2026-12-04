@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from app.schemas.acceptance import Delivery, ReviewItemInput
+from app.schemas.acceptance import AcceptanceItemState, Delivery, ReviewItemInput
 from app.schemas.base import ApiModel
 from app.schemas.member import Domain
 from app.schemas.project import ReviewPolicy
@@ -38,6 +38,8 @@ class PullRequest(ApiModel):
     title: str | None = None
     draft: bool = False
     head_branch: str | None = None
+    head_sha: str | None = None
+    """PR 目前最新的 commit；AI 驗收檢查用它判斷結果是否過期"""
     review_state: Literal["none", "approved", "changes_requested", "commented"] = "none"
     additions: int = 0
     deletions: int = 0
@@ -124,6 +126,10 @@ class Task(ApiModel):
     deliverables: list[str]
     plan_confirms: list[PlanConfirm]
     delivery: Delivery | None
+    acceptance_items: list[AcceptanceItemState] = []
+    """每條驗收條件的勾選與 AI 判斷（可能比 acceptance_criteria 短，沒有的視為還沒勾、還沒檢查）"""
+    completion_source: Literal["review", "github_merge"] | None = None
+    """任務怎麼完成的：review＝審查者核准（或事後補審查）；github_merge＝PR 合併自動完成，還沒有經過審查"""
 
 
 class UpdateTaskInput(ApiModel):
@@ -183,6 +189,13 @@ class ApproveReviewBody(ApiModel):
 
 
 class RequestChangesBody(ApiModel):
+    note: str
+    items: list[ReviewItemInput] | None = None
+
+
+class RetroactiveReviewBody(ApiModel):
+    """Leader 對「PR 合併就自動完成、還沒審查過」的任務補上審查紀錄"""
+
     note: str
     items: list[ReviewItemInput] | None = None
 

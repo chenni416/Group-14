@@ -33,6 +33,7 @@ from app.schemas.task import (
     NegotiateInput,
     Negotiation,
     RequestChangesBody,
+    RetroactiveReviewBody,
     ReturnSnapshot,
     ReviewResult,
     Task,
@@ -147,7 +148,7 @@ def start_development(store: MemoryStore, me: Member, task_id: str) -> Task:
     return task
 
 
-def send_to_review(store: MemoryStore, task: Task) -> None:
+def send_to_review(store: MemoryStore, task: Task, *, extra: str = "") -> None:
     """依 Review 策略決定誰要審查，並發出通知（成員送審與 GitHub 同步偵測到 PR 時共用）"""
     policy = task.policy
     if policy.mode == "target" and not policy.targets:
@@ -157,7 +158,7 @@ def send_to_review(store: MemoryStore, task: Task) -> None:
     task.approvals = []
     task.reviewer_id = None
     task.claimed_at = None
-    pr_note = f"PR {task.delivery.pr_url}" if task.delivery else "PR"
+    pr_note = (f"PR {task.delivery.pr_url}" if task.delivery else "PR") + extra
     if policy.mode == "leader":
         leaders = [m for m in _leaders(store) if m.id != task.assignee_id]
         if not leaders:
@@ -286,6 +287,24 @@ def request_changes(store: MemoryStore, me: Member, task_id: str, body: RequestC
     task.approvals = []
     store.resolve_notifications(task.id, ["review", "pool"])
     store.notify(task.assignee_id, "info", task.id, me.id, f"要求修改：{note}")
+    return task
+
+
+def retroactive_review(store: MemoryStore, me: Member, task_id: str, body: RetroactiveReviewBody) -> Task:
+    """PR 合併就自動完成的任務沒有經過審查：Leader 事後補上驗收紀錄（不改變任務狀態）"""
+    task = store.find_task(task_id)
+    if me.role != "Leader":
+        raise ApiError("只有 Leader 可以補審查", status=403, code="FORBIDDEN")
+    if task.state != "DONE" or task.completion_source != "github_merge":
+        raise ApiError("這個任務已經審查過，不需要補審查", status=409, code="INVALID_STATE")
+    if me.id == task.assignee_id:
+        raise ApiError("不能審查自己的任務", status=403, code="FORBIDDEN")
+    note = body.note.strip()
+    if not note:
+        raise ApiError("補審查請簡單說明結果", status=422, code="VALIDATION_ERROR")
+    _record_acceptance(store, task, me, "approved", note, body.items)
+    task.completion_source = "review"
+    store.notify(task.assignee_id, "info", task.id, me.id, "Leader 已補上這個任務的審查紀錄")
     return task
 
 

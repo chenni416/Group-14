@@ -15,7 +15,7 @@ import {
 import { aiCheck } from '@/mocks/handlers/acceptance';
 import { buildPlan } from '@/mocks/handlers/execution';
 import { recommendOwner } from '@/mocks/handlers/issues';
-import { ApiError, type ExecutionPlan, type Issue, type Proposal, type Retro, type Task, type TaskComment } from '@/types';
+import { ApiError, EMPTY_ITEM, type ExecutionPlan, type Issue, type Proposal, type Retro, type Task, type TaskComment } from '@/types';
 import type { AcceptanceService, CommentService, ExecutionService, IssueService, ProposalService, RetroService } from '../contracts';
 import { respond } from './utils';
 
@@ -320,7 +320,33 @@ export const comments: CommentService = {
 /* ---------- G5：驗收 ---------- */
 
 export const acceptance: AcceptanceService = {
-  check: (taskId) => respond(() => aiCheck(toTask(findTask(taskId))), 500),
+  check: (taskId) =>
+    respond(() => {
+      const task = findTask(taskId);
+      const result = aiCheck(toTask(task));
+      // 和後端一樣：每條的判斷存在任務上，重新整理後還在
+      task.acceptanceItems = task.acceptanceCriteria.map((_, i) => ({
+        ...(task.acceptanceItems?.[i] ?? EMPTY_ITEM),
+        ai: result.items[i]?.ai ?? 'unclear',
+        aiReason: result.items[i]?.evidence ?? '',
+        aiAt: new Date().toISOString(),
+        aiCommit: null,
+        aiRef: null,
+        aiPrev: task.acceptanceItems?.[i]?.ai ?? null,
+      }));
+      return result;
+    }, 500),
+  setTick: (taskId, index, checked) =>
+    respond(() => {
+      const task = findTask(taskId);
+      if (task.state !== 'IN_PROGRESS' && task.state !== 'IN_REVIEW') throw new ApiError('開始開發之後、完成之前才能勾選驗收條件');
+      if (index < 0 || index >= task.acceptanceCriteria.length) throw new ApiError('找不到這條驗收條件');
+      const items = task.acceptanceCriteria.map((_, i) => task.acceptanceItems?.[i] ?? EMPTY_ITEM);
+      const current = items[index] ?? EMPTY_ITEM;
+      items[index] = checked ? { ...current, checked: true, byId: db.sessionUserId, at: new Date().toISOString() } : { ...current, checked: false, byId: null, at: null };
+      task.acceptanceItems = items;
+      return toTask(task);
+    }),
   records: (taskId) => respond(() => db.records.filter((r) => r.taskId === taskId).sort((a, b) => b.at.localeCompare(a.at))),
 };
 

@@ -159,7 +159,7 @@ def _docs() -> list[DocSnippet]:
         ),
         DocSnippet(
             "openapi.yaml",
-            "POST /api/tasks/{id}/chat 回傳 ChatMessage{id, role, text, sources[], promptAddition}。"
+            "POST /api/tasks/{id}/chat 回傳 ChatMessage{id, role, text, sources[], promptRevision}。"
             "GitHub webhook 需驗證 X-Hub-Signature-256（HMAC SHA-256），驗證失敗回傳 401。",
         ),
         DocSnippet(

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 
 from app.ai import audit, audit_view
+from app.ai.health import check as ai_health_check
 from app.api.routes import api_router
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
@@ -44,6 +45,15 @@ def create_app() -> FastAPI:
     @app.get(f"{settings.api_prefix}/health", tags=["系統"], operation_id="system.health")
     async def health() -> dict[str, str]:
         return {"status": "ok", "env": settings.app_env}
+
+    @app.get(
+        f"{settings.api_prefix}/health/ai",
+        tags=["系統"],
+        operation_id="system.aiHealth",
+        summary="AI 服務狀態（金鑰是否有效、服務是否可用；不產生內容、不花費 token）",
+    )
+    def ai_health() -> dict[str, str]:
+        return dict(ai_health_check())
 
     if settings.app_env == "development":
 

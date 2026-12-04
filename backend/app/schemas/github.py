@@ -66,6 +66,8 @@ class SyncResult(ApiModel):
     transitions: list[TaskTransition] = []
     warnings: list[str] = []
     """沒有中斷同步、但需要人處理的情況，例如偵測到 PR 卻找不到審查者"""
+    new_commit_tasks: list[str] = []
+    """PR 出現新 commit（head commit 變了）的任務編號；其中已經請 AI 檢查過的，會在背景重新判定驗收條件"""
 
 
 class BranchCommit(ApiModel):

@@ -1,4 +1,4 @@
-import type { Delivery } from './acceptance';
+import type { AcceptanceItemState, Delivery } from './acceptance';
 import type { Domain } from './member';
 import type { ReviewPolicy } from './review-policy';
 
@@ -35,6 +35,8 @@ export interface PullRequest {
   changedFiles?: string[] | null;
   /** PR 說明 */
   summary?: string | null;
+  /** PR 目前最新的 commit；AI 驗收檢查用它判斷結果是否過期 */
+  headSha?: string | null;
   /** 以下由 GitHub 同步提供（示範資料沒有） */
   title?: string | null;
   draft?: boolean;
@@ -132,6 +134,10 @@ export interface Task {
   planConfirms: PlanConfirm[];
   /** G5：成員送審時提交的交付內容 */
   delivery: Delivery | null;
+  /** 怎麼完成的：review＝審查者核准（或事後補審查）；github_merge＝PR 合併自動完成，還沒有經過審查 */
+  completionSource?: 'review' | 'github_merge' | null;
+  /** 每條驗收條件的勾選與 AI 判斷，順序同 acceptanceCriteria；沒有的位置視為還沒勾、還沒檢查 */
+  acceptanceItems?: AcceptanceItemState[];
 }
 
 export interface UpdateTaskInput {

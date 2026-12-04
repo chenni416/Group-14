@@ -421,6 +421,12 @@ export const tasks: TaskService = {
       return { completed: true, approvals: task.approvals.length, required: policy.targets.length };
     }),
 
+  // 原型的 PR 合併會直接走審查流程，沒有「合併就完成」的任務，所以不會用到補審查
+  retroactiveReview: () =>
+    respond(() => {
+      throw new ApiError('原型沒有「合併就完成」的任務，不需要補審查');
+    }),
+
   requestChanges: (id, note, items) =>
     respond(() => {
       if (!note.trim()) throw new ApiError('要求修改時請填寫意見');
@@ -759,7 +765,11 @@ function ensureGreeting(taskId: string) {
 
 const promptState = (taskId: string) => {
   const task = findTask(taskId);
-  return { versions: task.clarifications.map((_, v) => buildPrompt(task, v)), current: task.promptCursor };
+  return {
+    versions: task.clarifications.map((_, v) => buildPrompt(task, v)),
+    current: task.promptCursor,
+    meta: task.clarifications.map((_, v) => ({ scope: task.promptMeta?.[v]?.scope ?? null, done: task.promptMeta?.[v]?.done ?? [], edited: !!task.promptMeta?.[v]?.lines })),
+  };
 };
 
 export const studio: StudioService = {
@@ -770,24 +780,53 @@ export const studio: StudioService = {
       task.promptCursor = Math.max(0, Math.min(task.clarifications.length - 1, version));
       return promptState(taskId);
     }, 60),
+  setPromptText: (taskId, lines) =>
+    respond(() => {
+      const task = findTask(taskId);
+      const cleaned = lines.map((l) => l.trimEnd());
+      while (cleaned.length && !cleaned[0]!.trim()) cleaned.shift();
+      while (cleaned.length && !cleaned.at(-1)!.trim()) cleaned.pop();
+      if (!cleaned.length) throw new ApiError('Prompt 不能是空的');
+      if (cleaned.length > 200 || cleaned.join('').length > 20000) throw new ApiError('Prompt 太長了，請精簡後再存');
+      const same = buildPrompt(task, task.promptCursor).join("|") === cleaned.join("|");
+      if (!same) {
+        const meta = task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] });
+        const current = meta[task.promptCursor] ?? { scope: null, done: [] };
+        task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...(task.clarifications[task.promptCursor] ?? [])]];
+        task.promptMeta = [...meta.slice(0, task.promptCursor + 1), { scope: current.scope, done: current.done, lines: cleaned }];
+        task.promptCursor = task.clarifications.length - 1;
+      }
+      return promptState(taskId);
+    }, 60),
+  generatePrompt: (taskId, criteria) =>
+    respond(() => {
+      const task = findTask(taskId);
+      const total = task.acceptanceCriteria.length;
+      const chosen = criteria == null ? null : [...new Set(criteria)].sort((a, b) => a - b);
+      if (chosen && (!chosen.length || chosen.some((i) => i < 0 || i >= total))) throw new ApiError('請至少選一條存在的驗收條件');
+      const done = task.acceptanceCriteria.map((_, i) => i).filter((i) => task.acceptanceItems?.[i]?.checked);
+      const meta = task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] });
+      const current = task.clarifications[task.promptCursor] ?? [];
+      task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...current]];
+      task.promptMeta = [...meta.slice(0, task.promptCursor + 1), { scope: chosen && chosen.length === total ? null : chosen, done }];
+      task.promptCursor = task.clarifications.length - 1;
+      return promptState(taskId);
+    }, 60),
   getChat: (taskId) => respond(() => ensureGreeting(taskId).chat, 60),
   ask: (taskId, question) =>
     respond((): ChatMessage => {
       const task = ensureGreeting(taskId);
       task.chat.push({ id: `${Date.now()}-u`, role: 'user', text: question });
       const reply = aiReply(task, question);
-      const current = task.clarifications[task.promptCursor] ?? [];
-      if (!current.includes(reply.addition)) {
-        task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...current, reply.addition]];
-        task.promptCursor = task.clarifications.length - 1;
-      }
+      // 和後端一樣：AI 只提出修改後的整份 Prompt，由負責人看過差異後決定要不要套用，不會自動改
+      const current = buildPrompt(task, task.promptCursor);
+      const line = `- ${reply.addition}`;
       const message: ChatMessage = {
         id: `${Date.now()}-a`,
         role: 'assistant',
         text: reply.answer,
         sources: reply.sources,
-        promptAddition: reply.addition,
-        promptVersion: task.promptCursor + 1,
+        promptRevision: current.includes(line) ? undefined : [...current, line],
       };
       task.chat.push(message);
       return message;

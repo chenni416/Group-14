@@ -14,9 +14,15 @@ export function GithubSyncButton({ project }: { project: Project | undefined }) 
   if (!project?.gitIntegration || project.githubLinkStatus !== 'linked') return null;
   const last = project.githubLastSyncedAt ? `上次同步：${relativeTime(project.githubLastSyncedAt)}` : '尚未同步過';
   return (
-    <Button size="sm" loading={sync.isPending} onClick={() => sync.mutate()} title={`同步 ${project.repo} 的 commit 與 PR（${last}）`}>
-      <RefreshCw className={cn('h-3.5 w-3.5', sync.isPending && 'animate-spin')} strokeWidth={1.75} />
-      {sync.isPending ? '同步中…' : '同步 GitHub'}
-    </Button>
+    <span className="inline-flex items-center gap-2">
+      <Button size="sm" loading={sync.isPending} onClick={() => sync.mutate()} title={`同步 ${project.repo} 的 commit 與 PR（${last}）`}>
+        <RefreshCw className={cn('h-3.5 w-3.5', sync.isPending && 'animate-spin')} strokeWidth={1.75} />
+        {sync.isPending ? '同步中…' : '同步 GitHub'}
+      </Button>
+      {/* 同步要逐一讀取 PR 與 commit，可能要 30 秒以上：說明還在跑，避免以為當機而重複按 */}
+      <span className="text-xs text-gray-500" aria-live="polite">
+        {sync.isPending ? '正在讀取 GitHub，可能需要 30 秒到 1 分鐘，請不要重複按' : last}
+      </span>
+    </span>
   );
 }

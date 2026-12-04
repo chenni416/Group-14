@@ -438,3 +438,97 @@ def test_sync_failure_writes_nothing(db: Session, fake: FakeGitHub, monkeypatch:
     db.rollback()
     assert _state(db, code) == "TODO"
     assert _count(db, GithubCommit) == 0
+
+
+# ---------- 新 commit 後自動重新判定驗收條件（S112） ----------
+
+
+class _AcceptanceLlm:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def generate_json(self, *, system: str, user: str, schema):
+        from app.ai import schemas as s
+
+        self.calls += 1
+        item = s.LlmAcItem(ac_index=0, verdict="met", evidence="auth.py 有登入", ref="backend/app/auth.py:1")
+        return s.LlmAcceptance(items=[item], goal_match=[], summary="ok")
+
+    def generate_text(self, *, system: str, user: str) -> str:
+        return ""
+
+
+def _auto_check_setup(
+    db: Session, fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch, *, checked_before: bool, at: datetime
+):
+    """PR 已送審（head h1）；可選擇先放一筆「之前請 AI 檢查過」的紀錄；然後 PR 出現新 commit（h2）"""
+    from contextlib import contextmanager
+
+    from app.models import TaskAcceptanceItem
+    from app.services import auto_check
+
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_PROGRESS")
+    fake.branches[_branch(code)] = [_commit("c1", T0)]
+    fake.prs = [_pr(1, _branch(code))]
+    _sync(db, pid)
+    if checked_before:
+        row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+        db.add(
+            TaskAcceptanceItem(
+                task_id=row.id, position=0, ai_verdict="met", ai_reason="舊", ai_checked_at=at, ai_commit_sha="h1"
+            )
+        )
+        db.commit()
+    fake.prs = [_pr(1, _branch(code), head_sha="h2", updated_at=T0 + timedelta(hours=1))]
+    monkeypatch.setattr(
+        gh,
+        "pull_request_files",
+        lambda *_: [gh.PullRequestFile("backend/app/auth.py", "added", "@@ -0,0 +1,1 @@\n+def login(): ...")],
+    )
+    llm = _AcceptanceLlm()
+
+    @contextmanager
+    def same_session():
+        yield db  # 測試的資料在同一個交易裡，背景工作要用同一個連線才看得到
+
+    monkeypatch.setattr(auto_check, "get_llm", lambda: llm)
+    monkeypatch.setattr(auto_check, "get_sessionmaker", lambda: same_session)
+    return lh, code, llm
+
+
+def test_new_commit_rechecks_tasks_that_were_checked_before(db: Session, fake: FakeGitHub, monkeypatch) -> None:
+    from app.models import TaskAcceptanceItem
+
+    lh, code, llm = _auto_check_setup(db, fake, monkeypatch, checked_before=True, at=T0)
+    res = client.post("/api/github/sync", headers=lh)
+    assert res.status_code == 200 and res.json()["newCommitTasks"] == [code]
+    assert llm.calls == 1
+    db.expire_all()
+    item = db.scalars(select(TaskAcceptanceItem)).one()
+    assert (item.ai_commit_sha, item.ai_ref, item.ai_prev_verdict) == ("h2", "backend/app/auth.py:1", "met")
+    assert item.ai_reason == "auth.py 有登入"
+
+
+def test_new_commit_does_not_check_tasks_nobody_asked_about(db: Session, fake: FakeGitHub, monkeypatch) -> None:
+    lh, code, llm = _auto_check_setup(db, fake, monkeypatch, checked_before=False, at=T0)
+    res = client.post("/api/github/sync", headers=lh)
+    assert res.json()["newCommitTasks"] == [code]  # 偵測得到，但沒有人要求過 AI 檢查，就不花錢
+    assert llm.calls == 0
+
+
+def test_recent_check_is_not_repeated(db: Session, fake: FakeGitHub, monkeypatch) -> None:
+    lh, _code, llm = _auto_check_setup(db, fake, monkeypatch, checked_before=True, at=datetime.now(UTC))
+    client.post("/api/github/sync", headers=lh)
+    assert llm.calls == 0  # 剛檢查過不到 2 分鐘
+
+
+def test_ai_failure_does_not_break_sync(db: Session, fake: FakeGitHub, monkeypatch) -> None:
+    lh, code, llm = _auto_check_setup(db, fake, monkeypatch, checked_before=True, at=T0)
+
+    def boom(**_kwargs):
+        raise ApiError("AI 服務暫時無法使用", status=502, code="AI_UNAVAILABLE")
+
+    llm.generate_json = boom  # type: ignore[method-assign]
+    res = client.post("/api/github/sync", headers=lh)
+    assert res.status_code == 200 and res.json()["newCommitTasks"] == [code]

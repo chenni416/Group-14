@@ -258,9 +258,9 @@ def test_acceptance_check_on_seed_delivery(client) -> None:
         FakeLlm(
             s.LlmAcceptance(
                 items=[
-                    s.LlmAcItem(ac_index=0, verdict="met", evidence="schema 已附"),
-                    s.LlmAcItem(ac_index=1, verdict="met", evidence="說有"),
-                    s.LlmAcItem(ac_index=2, verdict="met", evidence="測試通過"),
+                    s.LlmAcItem(ac_index=0, verdict="met", evidence="schema 已附", ref=None),
+                    s.LlmAcItem(ac_index=1, verdict="met", evidence="說有", ref=None),
+                    s.LlmAcItem(ac_index=2, verdict="met", evidence="測試通過", ref=None),
                 ],
                 goal_match=[s.LlmGoalMatch(label="任務目標", verdict="met", detail="符合")],
                 summary="摘要",
@@ -281,8 +281,8 @@ def test_acceptance_check_on_seed_delivery(client) -> None:
 # ---------- Living Prompt 與專案脈絡助理 ----------
 
 
-def chat_result(addition="sources 為文件名稱陣列") -> s.LlmChat:
-    return s.LlmChat(answer="放引用文件名稱", sources=["openapi.yaml", "不存在.md"], prompt_addition=addition)
+def chat_result(revision: list[str] | None = None) -> s.LlmChat:
+    return s.LlmChat(answer="放引用文件名稱", sources=["openapi.yaml", "不存在.md"], revised_prompt=revision)
 
 
 def test_studio_is_owner_only(client) -> None:
@@ -290,6 +290,8 @@ def test_studio_is_owner_only(client) -> None:
     for method, url, body in [
         ("get", "/api/tasks/S-212/prompt", None),
         ("put", "/api/tasks/S-212/prompt/current", {"version": 0}),
+        ("put", "/api/tasks/S-212/prompt/text", {"lines": ["x"]}),
+        ("post", "/api/tasks/S-212/prompt/generate", {"criteria": [0]}),
         ("get", "/api/tasks/S-212/chat", None),
         ("post", "/api/tasks/S-212/chat", {"question": "hi"}),
     ]:
@@ -297,33 +299,49 @@ def test_studio_is_owner_only(client) -> None:
         assert res.status_code == 403, url
 
 
-def test_chat_ask_grows_prompt_versions_and_switching_back(client) -> None:
-    use(FakeLlm(chat_result()))
+def test_chat_proposes_a_full_prompt_and_owner_applies_it(client) -> None:
     first = client.get("/api/tasks/S-212/prompt", headers=OWNER_M3).json()
     assert len(first["versions"]) == 1 and first["current"] == 0
     assert client.get("/api/tasks/S-212/chat", headers=OWNER_M3).json()[0]["id"] == "greeting"
+    original = first["versions"][0]
+    revised = [*original, "已釐清的決定與限制：", "- sources 為文件名稱陣列"]
+    use(FakeLlm(chat_result(revised)))
 
     msg = client.post("/api/tasks/S-212/chat", json={"question": "sources 要放什麼？"}, headers=OWNER_M3).json()
 
     assert msg["sources"] == ["openapi.yaml"]  # 編造的文件名稱被丟掉
-    assert msg["promptAddition"] == "sources 為文件名稱陣列" and msg["promptVersion"] == 2
+    assert msg["promptRevision"] == revised  # AI 建議的是整份新 Prompt，不是追加一句
     state = client.get("/api/tasks/S-212/prompt", headers=OWNER_M3).json()
-    assert len(state["versions"]) == 2 and state["current"] == 1
-    assert "- sources 為文件名稱陣列" in state["versions"][1] and "- sources 為文件名稱陣列" not in state["versions"][0]
+    assert len(state["versions"]) == 1 and state["current"] == 0  # 還沒套用，不會自動多一個版本
     chat = client.get("/api/tasks/S-212/chat", headers=OWNER_M3).json()
     assert [m["role"] for m in chat] == ["assistant", "user", "assistant"]
+
+    # 負責人看過差異後套用：存成新版本，原本的版本還在
+    applied = client.put("/api/tasks/S-212/prompt/text", json={"lines": revised}, headers=OWNER_M3).json()
+    assert len(applied["versions"]) == 2 and applied["current"] == 1 and applied["versions"][1] == revised
+    assert applied["versions"][0] == original
+    assert [m["edited"] for m in applied["meta"]] == [False, True]  # 修改過的版本，重新產生前畫面會提醒
+    # 內容沒有變時不會多一個版本
+    again = client.put("/api/tasks/S-212/prompt/text", json={"lines": revised}, headers=OWNER_M3).json()
+    assert len(again["versions"]) == 2
 
     back = client.put("/api/tasks/S-212/prompt/current", json={"version": 0}, headers=OWNER_M3).json()
     assert back["current"] == 0
     assert client.put("/api/tasks/S-212/prompt/current", json={"version": 99}, headers=OWNER_M3).json()["current"] == 1
 
-    # 回到舊版本後再問：新版本從舊版本長出來，捨棄之後的版本
+    # 回到舊版本後再改：新版本從舊版本長出來，捨棄之後的版本
     client.put("/api/tasks/S-212/prompt/current", json={"version": 0}, headers=OWNER_M3)
-    use(FakeLlm(chat_result("另一個決定")))
-    client.post("/api/tasks/S-212/chat", json={"question": "另一題"}, headers=OWNER_M3)
-    state = client.get("/api/tasks/S-212/prompt", headers=OWNER_M3).json()
-    assert len(state["versions"]) == 2 and "- 另一個決定" in state["versions"][1]
-    assert "- sources 為文件名稱陣列" not in state["versions"][1]
+    other = client.put(
+        "/api/tasks/S-212/prompt/text", json={"lines": [*original, "- 另一個決定"]}, headers=OWNER_M3
+    ).json()
+    assert len(other["versions"]) == 2 and "- 另一個決定" in other["versions"][1]
+    assert "- sources 為文件名稱陣列" not in other["versions"][1]
+
+
+def test_prompt_text_validation(client) -> None:
+    for bad in ([], ["", "  "], ["x"] * 201, ["x" * 20_001]):
+        res = client.put("/api/tasks/S-212/prompt/text", json={"lines": bad}, headers=OWNER_M3)
+        assert res.status_code == 422, bad[:1]
 
 
 def test_chat_failure_leaves_no_half_conversation(client, store) -> None:
