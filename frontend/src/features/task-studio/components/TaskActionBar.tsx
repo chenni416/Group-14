@@ -1,11 +1,12 @@
 import { Check, GitPullRequest, Play, Zap } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, Input } from '@/components/ui';
+import { Badge, Button, Card, ConfirmDialog, Input } from '@/components/ui';
 import { NegotiateDialog } from '@/components/domain/NegotiateDialog';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
-import { useUiStore } from '@/stores/ui.store';
+import { useAcceptanceCheck } from '@/hooks/useCollab';
+import { buildReviewItems, changesNoteDraft, unconfirmedCriteria } from '@/lib/acceptance';
 import { REVIEW_POLICIES } from '@/lib/constants';
 import { mention } from '@/lib/format';
 import { canClaim, canReview } from '@/lib/permissions';
@@ -18,8 +19,12 @@ export function TaskActionBar({ task, userId, members }: { task: Task; userId: s
   const actions = useTaskActions();
   const negotiate = useDisclosure();
   const drawer = useTaskDrawer();
-  const reviewDraft = useUiStore((s) => s.reviewDrafts[task.id]);
+  const { data: check } = useAcceptanceCheck(task.id);
   const [note, setNote] = useState('');
+  const [confirmApprove, setConfirmApprove] = useState(false);
+  const unconfirmed = unconfirmedCriteria(task);
+  const reviewItems = buildReviewItems(task, check);
+  const ciFailed = task.pr?.tests === 'failed';
   const owner = task.assigneeId === userId;
   const name = (id: string | null) => mention(members.get(id ?? '')?.name);
   const p = task.policy;
@@ -90,13 +95,22 @@ export function TaskActionBar({ task, userId, members }: { task: Task; userId: s
               aria-label="審查意見"
               className="min-w-[200px] flex-1 rounded-full"
             />
-            <Button variant="primary" loading={actions.approve.isPending} onClick={() => actions.approve.mutate({ id: task.id, items: reviewDraft })}>
+            {unconfirmed.length > 0 && !note && (
+              <Button size="sm" onClick={() => setNote(changesNoteDraft(task))}>
+                帶入未確認條件
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              loading={actions.approve.isPending}
+              onClick={() => (unconfirmed.length > 0 || ciFailed ? setConfirmApprove(true) : actions.approve.mutate({ id: task.id, items: reviewItems }))}
+            >
               <Check className="h-4 w-4" strokeWidth={2} />
               核准
             </Button>
             <Button
               loading={actions.requestChanges.isPending}
-              onClick={() => actions.requestChanges.mutate({ id: task.id, note, items: reviewDraft }, { onSuccess: () => setNote('') })}
+              onClick={() => actions.requestChanges.mutate({ id: task.id, note, items: reviewItems }, { onSuccess: () => setNote('') })}
             >
               要求修改
             </Button>
@@ -126,7 +140,12 @@ export function TaskActionBar({ task, userId, members }: { task: Task; userId: s
       );
       break;
     case 'DONE':
-      content = <Badge tone="sky" dot>已通過審查</Badge>;
+      content =
+        task.completionSource === 'github_merge' ? (
+          <Badge tone="orange" dot>PR 合併後自動完成，尚未審查</Badge>
+        ) : (
+          <Badge tone="sky" dot>已通過審查</Badge>
+        );
       break;
   }
 
@@ -134,6 +153,32 @@ export function TaskActionBar({ task, userId, members }: { task: Task; userId: s
     <Card className="flex flex-wrap items-center gap-3 p-4">
       {content}
       <NegotiateDialog task={task} open={negotiate.isOpen} onClose={negotiate.close} />
+      <ConfirmDialog
+        open={confirmApprove}
+        onClose={() => setConfirmApprove(false)}
+        title={unconfirmed.length > 0 ? `還有 ${unconfirmed.length} 條驗收條件沒確認` : 'CI 沒有通過'}
+        description={
+          unconfirmed.length > 0
+            ? (
+              <>
+                核准後，這些條件會在驗收紀錄裡記為「未確認」。要先回去確認，還是直接核准？
+                <ul className="mt-2 list-disc space-y-0.5 pl-5 text-gray-800">
+                  {unconfirmed.map(({ index, text }) => (
+                    <li key={index}>
+                      第 {index + 1} 條：{text}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )
+            : '要先確認失敗的原因，還是直接核准？'
+        }
+        warning={ciFailed && unconfirmed.length > 0 ? 'PR 的 CI 也沒有通過。' : undefined}
+        confirmLabel="仍要核准"
+        cancelLabel="回去確認"
+        loading={actions.approve.isPending}
+        onConfirm={() => actions.approve.mutate({ id: task.id, items: reviewItems }, { onSuccess: () => setConfirmApprove(false) })}
+      />
     </Card>
   );
 }

@@ -386,3 +386,20 @@ def pull_request_detail(token: str, full_name: str, pr: PullRequest) -> PullRequ
         review_state=_review_state(reviews),
         checks_state=_checks_state(runs.get("check_runs", [])),
     )
+
+
+@dataclass(frozen=True)
+class PullRequestFile:
+    path: str
+    status: str
+    """added、modified、removed、renamed…"""
+    patch: str | None
+    """unified diff；二進位或太大的檔案 GitHub 不提供"""
+
+
+def pull_request_files(token: str, full_name: str, number: int) -> list[PullRequestFile]:
+    """PR 的檔案變更（含每個檔案的 diff），給 AI 驗收檢查讀程式碼用"""
+    files = _paged(_repo_url(full_name, f"pulls/{number}/files"), token)
+    return [
+        PullRequestFile(path=f["filename"], status=f.get("status", "modified"), patch=f.get("patch")) for f in files
+    ]

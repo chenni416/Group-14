@@ -159,7 +159,6 @@ export function BoardPage() {
         isLeader={isLead(me)}
         showEmptyRows={boardFilter === 'all'}
         memberMap={members}
-        planMap={planMap}
         issueCount={issueCount}
         waitingOf={(t) => blockedBy(t, taskMap)}
         behindOf={(t) => isBehind(planMap.get(t.id), today)}

@@ -140,6 +140,7 @@ class LlmAcItem(BaseModel):
     ac_index: int
     verdict: Literal["met", "unclear", "mismatch"]
     evidence: str
+    ref: str | None
 
 
 class LlmGoalMatch(BaseModel):
@@ -157,4 +158,4 @@ class LlmAcceptance(BaseModel):
 class LlmChat(BaseModel):
     answer: str
     sources: list[str]
-    prompt_addition: str | None
+    revised_prompt: list[str] | None

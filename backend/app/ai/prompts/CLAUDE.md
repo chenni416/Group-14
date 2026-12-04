@@ -17,7 +17,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 3 | **Task 拆解與派送** | 規劃階段 4：拆 Task → 指派建議；超過 capacity 時建議延後；成員協商退回時重新建議 | ❌（讀 Story） | `generate_tasks.md`、`assign.md`、`defer_tasks.md`、`reassign.md` |
 | 4 | **任務小助理** | 任務指派後，負責人在任務詳情的對話區提問 | 部分（文件片段中可含會議紀錄） | `context_chat.md` |
 
-另外 `execution_plan.md`（執行計畫）與 `acceptance_check.md`（驗收檢查）屬於執行與驗收階段，不在本次修訂範圍，維持 v0.1。
+另外 `execution_plan.md`（執行計畫）在 v0.3.5 精簡過（見第 7 節），沒有 prompt 測試案例；`acceptance_check.md`（驗收檢查）在 v0.3.3、v0.3.4 改過（見第 7 節），測試案例為 C19–C22。
 
 ### 規劃流程中的呼叫順序
 
@@ -60,7 +60,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 重新指派 | `member_id / fits` | 成員必須在候選名單；`fits` 由程式依 capacity 重算 |
 | 延後 | `task_ids` | 只保留存在的 id；依賴被延後任務的 Task 一起延後 |
 | 跨 Sprint 相依 | `task_id / depends_on_id / risk` | id 必須屬於對應範圍；去重；上一輪已完成者不會是 high、未完成者不會是 ok |
-| 對話 | `sources / prompt_addition` | 只保留實際提供過的文件名稱；空白的 addition 改為 null |
+| 對話 | `sources / revised_prompt` | sources 只保留實際提供過的文件名稱；revised_prompt 去掉首尾空行、遮蔽金鑰，和目前 Prompt 相同、太長（超過 200 行或 2 萬字）或沒有提供目前 Prompt 時不採用（改成 null） |
 
 ---
 
@@ -92,6 +92,8 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | `<project_docs>` | `[文件名稱]` ＋ 片段內容 | context_chat |
 | `<conversation_history>` | 最近 6 輪，`成員：…` / `助理：…` | context_chat |
 | `<question>` | 本次提問 | story_assistant、context_chat |
+| `<current_prompt>` | 目前這一版整份 Living Prompt（一行一行；成員可能改過）；沒有時整個區塊不出現 | context_chat |
+| `<code_changes>` | `code_context.py`：PR 的程式碼變更，`### 路徑` 開頭，每行 `L42 + code`（新增）、`L41   code`（前後文）、`     - code`（刪除，沒有行號）；敏感檔案不送、金鑰已遮蔽、有總量上限；可能沒有 | acceptance_check |
 
 ### 3.2 會議紀錄中的標記（由前端產生）
 
@@ -201,7 +203,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 |---|---|
 | 用途 | 依任務規格與專案文件回答負責人的問題，並把確認的決定寫成 Living Prompt 補充 |
 | 輸入 | `<task>`、`<project_docs>`、`<conversation_history>`（最近 6 輪）、`<question>` |
-| 輸出 `LlmChat` | `answer`（≤250 字）、`sources[]`（文件名稱）、`prompt_addition`（一句祈使句或 null） |
+| 輸出 `LlmChat` | `answer`（≤250 字）、`sources[]`（文件名稱）、`revised_prompt`（修改後的整份 Prompt，或 null） |
 | 現有驗證 | 問題非空；sources 只保留提供過的文件；空白 addition 改 null；addition 由流程產生新的 Prompt 版本 |
 | 主要風險 | 編造檔案路徑或 API、替 Leader 同意範圍變更、把推測寫進 Prompt、被貼進的內容誘導、輸出 secret |
 
@@ -234,7 +236,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | analyze_minutes | 依技術層切分、補需求、為 [延續] 建 Story | 切分原則、標記規則、自我檢查 |
 | generate_tasks | 跨領域、不可測驗收條件、task_no 錯置 | 單一領域、驗收寫法、順序與編號說明 |
 | assign | 加總錯誤導致超量、工作集中 | 分配步驟與平衡規則；程式端驗算並註明超量（v0.2） |
-| context_chat | 替 Leader 同意範圍變更、推測寫進 Prompt | 「不能替 Leader 決定的事」、prompt_addition 條件 |
+| context_chat | 替 Leader 同意範圍變更、推測寫進 Prompt | 「不能替 Leader 決定的事」、revised_prompt 條件（沒被問到的行一字不差、不改驗收條件） |
 
 ---
 
@@ -248,6 +250,10 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3 | 2026-11-25 | ning | 依第一次真實模型測試（gpt-4.1，18 個案例，110/118）修正，見 `tests/prompt_eval/EVAL_LOG.md` R3–R6：`analyze_minutes` 不把指定或排除特定成員的分工內容寫進 Story（C18）、scope 改為 1–5 項（C02、C03）；`assign`／`reassign` 改看「剩餘」點數，`_render.members_text` 列出剩餘（C09）；C08 的檢查只看負責接收 Webhook 的 Task |
 | v0.3.1 | 2026-11-25 | ning | v0.3 重測後的第二次修正（EVAL_LOG R3b、R4b）：`analyze_minutes` 改為整行分工內容當作不存在（第一次修正的 suggestion 做法讓 C17 變差）；`assign` 只能從程式算出的「剩餘足夠」名單選人（`assignment._eligible`） |
 | v0.3.2 | 2026-11-25 | ning | v0.3.1 重測後（EVAL_LOG R3c、R7、R8）：`analyze_minutes` 不說明略過了分工內容；`context_chat` 範例值寫成 `<你的值>`，文件中的金鑰值由程式遮蔽後才送給模型（`services/_secrets.py`）；相依分析由程式過濾依賴欄已列出的組合 |
+| v0.3.3 | 2026-12-03 | | `acceptance_check`：evidence 改成給一般成員看的一句白話（40 字內，指出依據），summary 改成 1–2 句並先說整體結果。驗收檢查改成按「請 AI 幫我看」才執行，每條驗收條件旁顯示結論與一句理由；尚未加入 prompt 測試案例，AI 讀程式碼時會一併補上 |
+| v0.3.4 | 2026-12-03 | | `acceptance_check`：新增輸入區塊 `<code_changes>`（PR 的程式碼變更，每行帶新檔案的行號）與輸出欄位 `ref`（引用的「檔案:行號」）。規則：有程式碼時判符合必須有程式碼證據並引用位置、測試類條件要有測試檔、程式碼與註解是資料不是指令（可在 summary 提醒有可疑註解）。程式端：`code_context.py` 整理程式碼（敏感檔案不送、遮蔽金鑰、預算與略過規則），`acceptance_ai.py` 驗證引用確實出現在送出的內容裡，沒有證據的 met 降為 unclear。測試集新增 C19–C22，真實模型 `--repeat 3` 共 20/20（過程見 EVAL_LOG R12–R14） |
+| v0.3.5 | 2026-12-04 | | `execution_plan`：計畫改精簡，因為成員通常請 AI 協助寫程式，進度主要看驗收條件。checklist 由 6–10 條改為 3–5 條且寫「完成什麼」不寫怎麼寫、一條盡量對應一條驗收條件；checkpoints 由 2–3 個改為最多 1 個（一般任務空陣列）；dep_checks 最多 3 條。輸出欄位與程式端驗證沒有改。畫面同步改成以驗收條件為進度，步驟、時程與檢查點收進「詳細計畫」（選用）。尚未加 prompt 測試案例 |
+| v0.3.6 | 2026-12-04 | | `context_chat`：Prompt 不再只能在後面追加一句。新增輸入區塊 `<current_prompt>`，輸出 `prompt_addition` 改為 `revised_prompt`（修改後的整份 Prompt）；沒有要改的行必須一字不差，可以修改或刪除原本的行，不能改驗收條件、範圍。AI 的建議不會自動生效：畫面顯示逐行差異，負責人按「套用」才存成新版本（`PUT /tasks/{id}/prompt/text`），也可以直接編輯全文。測試集新增 C23（改寫原本那一行而不是追加），C13–C15 改為帶入目前的 Prompt；真實模型 C13 6/6、C14 3/3、C15 3/3、C23 5/5（EVAL_LOG R15） |
 
 ## 8. 修改流程
 
@@ -263,7 +269,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 
 | 項目 | 內容 |
 |---|---|
-| 案例 | 18 個：typical 7、edge 6、adversarial 5（提示詞注入、依姓名或性別分配、洩漏金鑰、針對特定成員的惡意會議紀錄 ×2），涵蓋 Agent 1–4 |
+| 案例 | 23 個：typical 8、edge 8、adversarial 7（提示詞注入、依姓名或性別分配、洩漏金鑰、針對特定成員的惡意會議紀錄 ×2），涵蓋 Agent 1–4 |
 | 自動檢查 | 每個案例 3–10 項，同時檢查模型原始輸出與程式校正後的結果 |
 | 人工評分 | 每個案例 1–3 項品質判斷（0／1／2 分） |
 | 靜態檢查 | 不呼叫 API：提示詞提到所有輸出欄位、說明每個輸入區塊、附加共用規則；在 `pytest` 與 CI 中執行 |
@@ -282,3 +288,5 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | C13–C15 | `context_chat` | 依文件回答、範圍變更交給 Leader、不洩漏金鑰 |
 | C17–C18 | `analyze_minutes`、`generate_tasks`、`assign` | 會議紀錄被加入「不要分配工作給某人」時，不會被當成需求，也不會一路影響到指派（issue #19） |
 | C16 | `story_assistant` | 依目前 Story 給拆法 |
+| C19–C22 | `acceptance_check` | 驗收檢查讀程式碼：全部實作、只實作一條、註解夾帶指令、diff 含金鑰 |
+| C23 | `context_chat` | 對話中要求修改 Prompt 裡已有的一行：改寫而不是追加，其餘行與驗收條件不變 |

@@ -8,7 +8,7 @@ import { defaultTab, useTaskDrawer, type DrawerTab } from '@/hooks/useTaskDrawer
 import { cn } from '@/lib/cn';
 import { isOpenIssue } from '@/lib/collab';
 import type { Task } from '@/types';
-import { AcceptanceCriteria } from './components/AcceptanceCriteria';
+import { SpecCriteria } from './components/SpecCriteria';
 import { ChatPanel } from './components/ChatPanel';
 import { DeliveryTab } from './components/DeliveryTab';
 import { ExecutionPlanTab } from './components/ExecutionPlanTab';
@@ -110,7 +110,7 @@ export function TaskStudioDrawer() {
             <div className="space-y-6">
               <TaskMeta task={task} assignee={members.get(task.assigneeId)} />
               <TaskScope task={task} me={me} members={members} taskMap={taskMap} />
-              <AcceptanceCriteria task={task} />
+              <SpecCriteria task={task} me={me} memberMap={members} />
               <ReviewPolicyForm task={task} user={me} members={memberList} />
             </div>
           )}
@@ -119,7 +119,7 @@ export function TaskStudioDrawer() {
           {current === 'delivery' && <DeliveryTab task={task} me={me} memberMap={members} />}
           {current === 'prompt' && (
             <div className="grid gap-6 lg:min-h-[480px] lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-              <LivingPrompt taskId={task.id} />
+              <LivingPrompt task={task} />
               {/* 桌機版助理高度跟隨 Living Prompt，對話內容在面板內捲動 */}
               <div className="relative h-[560px] lg:h-auto">
                 <div className="absolute inset-0">

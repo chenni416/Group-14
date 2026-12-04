@@ -317,8 +317,15 @@ def test_approve_and_request_changes_are_recorded_newest_first(store: MemoryStor
     assert records[1]["reason"] == "缺錯誤訊息"
     assert records[0]["reviewerId"] == "m1"
     assert records[1]["items"] == [
-        {"ac": "可以登入", "ai": "met", "evidence": "PR 有登入頁", "reviewer": None, "note": ""},
-        {"ac": "失敗有訊息", "ai": "met", "evidence": "有 try/catch", "reviewer": "unclear", "note": "沒看到錯誤訊息"},
+        {"ac": "可以登入", "ai": "met", "evidence": "PR 有登入頁", "ref": None, "reviewer": None, "note": ""},
+        {
+            "ac": "失敗有訊息",
+            "ai": "met",
+            "evidence": "有 try/catch",
+            "ref": None,
+            "reviewer": "unclear",
+            "note": "沒看到錯誤訊息",
+        },
     ]
 
 

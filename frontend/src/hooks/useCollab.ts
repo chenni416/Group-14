@@ -5,12 +5,15 @@ import { toast } from '@/stores/toast.store';
 import type {
   AddCommentInput,
   AddRetroActionInput,
+  CriteriaChangeInput,
   CreateProposalInput,
   DecideProposalInput,
   ReportIssueInput,
   SaveExecutionPlanInput,
   SubmitRetroEntryInput,
+  Task,
 } from '@/types';
+import { EMPTY_ITEM } from '@/types';
 import { useApiMutation } from './useApiMutation';
 
 /* ---------- 讀取 ---------- */
@@ -27,8 +30,111 @@ export const useRetro = (sprintId: number | undefined) =>
     enabled: sprintId != null,
   });
 
-export const useAcceptanceCheck = (taskId: string, enabled: boolean) =>
-  useQuery({ queryKey: queryKeys.acceptanceCheck(taskId), queryFn: () => api.acceptance.check(taskId), enabled });
+/**
+ * AI 驗收檢查的結果：不會自動執行（要花時間也花費用），按「請 AI 幫我看」才會跑，
+ * 結果放在快取裡（`useRunAcceptanceCheck` 寫入），切換分頁回來還在，重新整理頁面後需要再按一次
+ */
+export const useAcceptanceCheck = (taskId: string) =>
+  useQuery({
+    queryKey: queryKeys.acceptanceCheck(taskId),
+    queryFn: () => api.acceptance.check(taskId),
+    enabled: false,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+
+export function useRunAcceptanceCheck(taskId: string) {
+  const qc = useQueryClient();
+  return useApiMutation({
+    mutationFn: async () => {
+      const result = await api.acceptance.check(taskId);
+      // 每條驗收條件旁的結論是從任務資料（後端存下來的那份）顯示的：回應一到就先寫進任務列表的快取，
+      // 負責人按完馬上在每一條看到判斷，不用等重新讀取；之後的重新讀取會讓它和資料庫完全一致
+      qc.setQueryData<Task[]>(queryKeys.tasks, (list) =>
+        list?.map((t) =>
+          t.id !== taskId
+            ? t
+            : {
+                ...t,
+                acceptanceItems: t.acceptanceCriteria.map((_, i) => {
+                  const current = t.acceptanceItems?.[i] ?? EMPTY_ITEM;
+                  const r = result.items[i];
+                  if (!r) return current;
+                  return {
+                    ...current,
+                    ai: r.ai,
+                    aiReason: r.evidence,
+                    aiRef: r.ref ?? null,
+                    aiAt: new Date().toISOString(),
+                    aiCommit: t.pr?.headSha ?? null,
+                    aiPrev: current.ai,
+                  };
+                }),
+              },
+        ),
+      );
+      return result;
+    },
+    invalidate: [['tasks']], // 和資料庫對一次（也會帶回後端判斷的其他欄位）
+    onSuccess: (result) => qc.setQueryData(queryKeys.acceptanceCheck(taskId), result),
+  });
+}
+
+/**
+ * 勾選或取消勾選一條驗收條件。每次請求後端都要讀寫整個專案，要等 1–3 秒，
+ * 所以先在畫面上更新（樂觀更新），背景送出；失敗就還原並提示，最後再和後端對一次。
+ */
+export function useSetAcTick(taskId: string, meId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ index, checked }: { index: number; checked: boolean }) => api.acceptance.setTick(taskId, index, checked),
+    onMutate: async ({ index, checked }) => {
+      await qc.cancelQueries({ queryKey: queryKeys.tasks, exact: true });
+      const previous = qc.getQueryData<Task[]>(queryKeys.tasks);
+      qc.setQueryData<Task[]>(queryKeys.tasks, (list) =>
+        list?.map((t) =>
+          t.id !== taskId
+            ? t
+            : {
+                ...t,
+                acceptanceItems: t.acceptanceCriteria.map((_, i) => {
+                  const current = t.acceptanceItems?.[i] ?? EMPTY_ITEM;
+                  if (i !== index) return current;
+                  return checked ? { ...current, checked: true, byId: meId, at: new Date().toISOString() } : { ...current, checked: false, byId: null, at: null };
+                }),
+              },
+        ),
+      );
+      return { previous };
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) qc.setQueryData(queryKeys.tasks, ctx.previous);
+      toast(err instanceof Error ? err.message : '勾選失敗，請再試一次');
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks, exact: true }),
+  });
+}
+
+/** 驗收條件的修改紀錄與等待中的建議（新的在前） */
+export const useCriteriaChanges = (taskId: string) =>
+  useQuery({ queryKey: queryKeys.criteria(taskId), queryFn: () => api.criteria.list(taskId) });
+
+export function useCriteriaActions(taskId: string) {
+  // 條件改了：任務（驗收條件與勾選）、修改紀錄、通知都要重新讀取
+  const keys = [['tasks'], queryKeys.criteria(taskId), ['notifications']];
+  const propose = useApiMutation({
+    mutationFn: (input: CriteriaChangeInput) => api.criteria.propose(taskId, input),
+    invalidate: keys,
+    onSuccess: (c) => toast(c.status === 'applied' ? '已修改驗收條件，負責人與審查者會收到通知' : '已送出建議，等 Leader 決定'),
+  });
+  const decide = useApiMutation({
+    mutationFn: ({ changeId, accept, note }: { changeId: string; accept: boolean; note?: string }) =>
+      api.criteria.decide(taskId, changeId, accept, note),
+    invalidate: keys,
+    onSuccess: (c) => toast(c.status === 'applied' ? '已採用建議，驗收條件已修改' : '已婉拒這個建議'),
+  });
+  return { propose, decide };
+}
 
 export const useAcceptanceRecords = (taskId: string) =>
   useQuery({ queryKey: queryKeys.acceptanceRecords(taskId), queryFn: () => api.acceptance.records(taskId) });

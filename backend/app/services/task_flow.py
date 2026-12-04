@@ -5,12 +5,14 @@ from datetime import date
 from app.ai.llm import LlmClient
 from app.core.errors import ApiError
 from app.repo import MemoryStore
-from app.repo.memory import PromptThread
+from app.repo.memory import PromptThread, PromptVersion
 from app.schemas.acceptance import AcceptanceCheck
-from app.schemas.collab import ChatMessage, ExecutionPlan, PromptState
+from app.schemas.collab import ChatMessage, ExecutionPlan, PromptMeta, PromptState
 from app.schemas.member import Member
 from app.schemas.task import Task
-from app.services import acceptance_ai, chat_ai, execution_ai
+from app.services import acceptance_ai, acceptance_ticks, chat_ai, execution_ai
+from app.services.chat_ai import MAX_PROMPT_CHARS, MAX_PROMPT_LINES, trim_blank_edges
+from app.services.code_context import CodeContext
 
 
 def _owner_only(task: Task, member: Member, action: str) -> None:
@@ -43,30 +45,95 @@ def suggest_execution_plan(
 # ---------- G5：驗收檢查 ----------
 
 
-def check_acceptance(store: MemoryStore, task_id: str, llm: LlmClient) -> AcceptanceCheck:
-    return acceptance_ai.check_delivery(store.find_task(task_id), llm)
+def check_acceptance(
+    store: MemoryStore, task_id: str, llm: LlmClient, code: CodeContext | None = None, code_note: str = ""
+) -> AcceptanceCheck:
+    task = store.find_task(task_id)
+    result = acceptance_ai.check_delivery(task, llm, code, code_note)
+    acceptance_ticks.record_ai_check(task, result)  # 結論存下來，重新整理後還在；也用來判斷之後是否過期
+    return result
 
 
 # ---------- Living Prompt 與專案脈絡助理（僅任務負責人） ----------
 
 
-def build_prompt(task: Task, additions: list[str]) -> list[str]:
-    """Living Prompt：任務規格 + 對話中累積的釐清結論"""
+def build_prompt(task: Task, version: PromptVersion) -> list[str]:
+    """Living Prompt：任務規格 + 這一版要完成的驗收條件 + 對話中累積的釐清結論。
+
+    沒有指定範圍時列出全部驗收條件；指定範圍時只列出要完成的，編號維持原本的條件編號，
+    並註明已經完成、不用再做的條件，避免 Coding Agent 重做"""
+    if version.lines is not None:  # 負責人編輯過、或套用了 AI 建議：這一版就是這份文字
+        return list(version.lines)
+    total = len(task.acceptance_criteria)
+    focused = version.scope is not None
+    chosen = [i for i in (version.scope if version.scope is not None else range(total)) if 0 <= i < total]
     lines = [
         f"你正在協助完成任務 {task.id}：{task.title}",
         f"任務目標：{task.description}",
         f"工作範圍：{task.scope}",
-        "驗收條件：",
-        *[f"{i}. {a}" for i, a in enumerate(task.acceptance_criteria, start=1)],
+        "這次要完成的驗收條件：" if focused else "驗收條件：",
+        *[f"{i + 1}. {task.acceptance_criteria[i]}" for i in chosen],
     ]
-    if additions:
-        lines += ["已釐清的決定與限制：", *[f"- {a}" for a in additions]]
+    finished = [i for i in version.done if 0 <= i < total and i not in chosen]
+    if finished:
+        lines.append("已經完成、不用再做：" + "、".join(f"第 {i + 1} 條" for i in finished))
+    if version.additions:
+        lines += ["已釐清的決定與限制：", *[f"- {a}" for a in version.additions]]
     return lines
 
 
 def _prompt_state(task: Task, thread: PromptThread) -> PromptState:
-    versions = [build_prompt(task, adds) for adds in thread.clarifications]
-    return PromptState(versions=versions, current=thread.cursor)
+    return PromptState(
+        versions=[build_prompt(task, v) for v in thread.clarifications],
+        current=thread.cursor,
+        meta=[PromptMeta(scope=v.scope, done=v.done, edited=v.lines is not None) for v in thread.clarifications],
+    )
+
+
+def set_prompt_text(store: MemoryStore, task_id: str, lines: list[str], member: Member) -> PromptState:
+    """負責人直接修改整份 Prompt（或套用 AI 建議的修改）：存成新版本，原本的版本保留，可以還原。
+    從目前版本往後長出新版本，捨棄被還原版本之後的舊版本；內容沒有變時不會多一個版本"""
+    task = store.find_task(task_id)
+    _owner_only(task, member, "修改 Prompt")
+    cleaned = trim_blank_edges(lines)
+    if not cleaned:
+        raise ApiError("Prompt 不能是空的", status=422, code="VALIDATION_ERROR")
+    if len(cleaned) > MAX_PROMPT_LINES or sum(len(line) for line in cleaned) > MAX_PROMPT_CHARS:
+        raise ApiError("Prompt 太長了，請精簡後再存", status=422, code="VALIDATION_ERROR")
+    thread = store.thread(task_id)
+    current = thread.clarifications[thread.cursor]
+    if cleaned != build_prompt(task, current):
+        thread.clarifications = [
+            *thread.clarifications[: thread.cursor + 1],
+            PromptVersion(
+                additions=list(current.additions), scope=current.scope, done=list(current.done), lines=cleaned
+            ),
+        ]
+        thread.cursor = len(thread.clarifications) - 1
+    return _prompt_state(task, thread)
+
+
+def generate_prompt(store: MemoryStore, task_id: str, criteria: list[int] | None, member: Member) -> PromptState:
+    """依選擇的驗收條件產生新版本的 Prompt（沿用目前版本的釐清結論），並記下產生當下已完成的條件。
+    從目前版本往後長出新版本，捨棄被還原版本之後的舊版本"""
+    task = store.find_task(task_id)
+    _owner_only(task, member, "產生 Prompt")
+    total = len(task.acceptance_criteria)
+    scope: list[int] | None = None
+    if criteria is not None:
+        chosen = sorted(set(criteria))
+        if not chosen or any(not 0 <= i < total for i in chosen):
+            raise ApiError("請至少選一條存在的驗收條件", status=422, code="VALIDATION_ERROR")
+        scope = None if chosen == list(range(total)) else chosen
+    done = [i for i, item in enumerate(acceptance_ticks.normalized_items(task)) if item.checked]
+    thread = store.thread(task_id)
+    current = thread.clarifications[thread.cursor]
+    thread.clarifications = [
+        *thread.clarifications[: thread.cursor + 1],
+        PromptVersion(additions=list(current.additions), scope=scope, done=done),
+    ]
+    thread.cursor = len(thread.clarifications) - 1
+    return _prompt_state(task, thread)
 
 
 def get_prompt(store: MemoryStore, task_id: str, member: Member) -> PromptState:
@@ -109,13 +176,10 @@ def ask(store: MemoryStore, task_id: str, question: str, member: Member, llm: Ll
     task = store.find_task(task_id)
     _owner_only(task, member, "使用專案脈絡助理")
     thread = _ensure_greeting(store, task)
-    reply = chat_ai.ask(task, question, store.docs, thread.chat, llm)  # 失敗時不會留下半截對話
+    current = build_prompt(task, thread.clarifications[thread.cursor])
+    # 失敗時不會留下半截對話。AI 如果建議修改 Prompt，回覆裡帶著新版整份 Prompt，
+    # 由負責人看過差異後決定要不要套用，不會自動改
+    reply = chat_ai.ask(task, question, store.docs, thread.chat, llm, current_prompt=current)
     thread.chat.append(ChatMessage(id=f"m-{len(thread.chat)}-u", role="user", text=question.strip()))
-    current = thread.clarifications[thread.cursor]
-    if reply.prompt_addition and reply.prompt_addition not in current:
-        # 從目前版本往後長出新版本（捨棄被還原版本之後的舊版本）
-        thread.clarifications = [*thread.clarifications[: thread.cursor + 1], [*current, reply.prompt_addition]]
-        thread.cursor = len(thread.clarifications) - 1
-    reply.prompt_version = thread.cursor + 1
     thread.chat.append(reply)
     return reply

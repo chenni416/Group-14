@@ -1,5 +1,5 @@
 import type { Services } from '../contracts';
-import { AI_REQUEST, data, http } from './client';
+import { AI_REQUEST, SYNC_REQUEST, data, http } from './client';
 
 /**
  * 真實後端實作。端點為預留的 REST 設計，串接時依後端 OpenAPI 調整即可，
@@ -89,6 +89,7 @@ export const httpServices: Services = {
     submitForReview: (id, delivery) => data(http.post(`/tasks/${id}/review`, delivery)),
     approveReview: (id, items) => data(http.post(`/tasks/${id}/review/approve`, { items })),
     requestChanges: (id, note, items) => data(http.post(`/tasks/${id}/review/request-changes`, { note, items })),
+    retroactiveReview: (id, note, items) => data(http.post(`/tasks/${id}/review/retroactive`, { note, items })),
     confirmPlan: (id, status, note) => data(http.post(`/tasks/${id}/plan-confirm`, { status, note })),
     updatePolicy: (id, policy) => data(http.put(`/tasks/${id}/policy`, policy)),
   },
@@ -112,6 +113,8 @@ export const httpServices: Services = {
   studio: {
     getPrompt: (taskId) => data(http.get(`/tasks/${taskId}/prompt`)),
     setPromptVersion: (taskId, version) => data(http.put(`/tasks/${taskId}/prompt/current`, { version })),
+    setPromptText: (taskId, lines) => data(http.put(`/tasks/${taskId}/prompt/text`, { lines })),
+    generatePrompt: (taskId, criteria) => data(http.post(`/tasks/${taskId}/prompt/generate`, { criteria })),
     getChat: (taskId) => data(http.get(`/tasks/${taskId}/chat`)),
     ask: (taskId, question) => data(http.post(`/tasks/${taskId}/chat`, { question }, AI_REQUEST)),
   },
@@ -145,7 +148,14 @@ export const httpServices: Services = {
   },
   acceptance: {
     check: (taskId) => data(http.post(`/tasks/${taskId}/acceptance/check`, undefined, AI_REQUEST)),
+    setTick: (taskId, index, checked) => data(http.put(`/tasks/${taskId}/acceptance/ticks/${index}`, { checked })),
     records: (taskId) => data(http.get(`/tasks/${taskId}/acceptance/records`)),
+  },
+  criteria: {
+    list: (taskId) => data(http.get(`/tasks/${taskId}/criteria/changes`)),
+    propose: (taskId, input) => data(http.post(`/tasks/${taskId}/criteria/changes`, input)),
+    decide: (taskId, changeId, accept, note = '') =>
+      data(http.post(`/tasks/${taskId}/criteria/changes/${changeId}/decision`, { accept, note })),
   },
   retros: {
     get: (sprintId) => data(http.get(`/sprints/${sprintId}/retro`)),
@@ -160,7 +170,7 @@ export const httpServices: Services = {
     completeInstallation: (input) => data(http.post('/github/installations', input)),
     chooseRepository: (repoFullName) => data(http.put('/github/repository', { repoFullName })),
     unlink: () => data(http.delete('/github/repository')),
-    sync: () => data(http.post('/github/sync')),
+    sync: () => data(http.post('/github/sync', undefined, SYNC_REQUEST)),
     taskCommits: (taskId) => data(http.get(`/tasks/${taskId}/commits`)),
   },
 };

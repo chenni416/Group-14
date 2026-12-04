@@ -4,7 +4,7 @@
 - 同步 PR 與 commit（專案成員都可以觸發；流程見 app/services/github_sync.py）
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 
 from app.api.deps import Db, ProjectId, ProjectStore
 from app.core.auth import AccountMember, CurrentMember
@@ -17,7 +17,7 @@ from app.schemas.github import (
     SyncResult,
     TaskCommits,
 )
-from app.services import github_link, github_sync, projects
+from app.services import auto_check, github_link, github_sync, projects
 
 router = APIRouter(tags=["GitHub 整合"])
 
@@ -72,10 +72,16 @@ def unlink(me: CurrentMember, db: Db, project_id: ProjectId = None) -> None:
     summary="同步 GitHub 的 branch、commit、PR，並推進任務狀態",
     response_model=SyncResult,
 )
-def sync(me: CurrentMember, db: Db, store: ProjectStore, project_id: ProjectId = None) -> SyncResult:
+def sync(
+    me: CurrentMember, db: Db, store: ProjectStore, background: BackgroundTasks, project_id: ProjectId = None
+) -> SyncResult:
     current = projects.require_current_project_id(db, _member_id(me), project_id)
     # 狀態變更寫在 store 上，由 ProjectStore 在請求結束時寫回；PR、commit 直接寫入資料表，一起 commit
-    return github_sync.sync_project(db, store, current)
+    result = github_sync.sync_project(db, store, current)
+    if result.new_commit_tasks:
+        # 有新 commit 的任務，已經請 AI 檢查過的，在背景重新判定驗收條件（同步本身不用等）
+        background.add_task(auto_check.run, current, list(result.new_commit_tasks))
+    return result
 
 
 @router.get(

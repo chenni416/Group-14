@@ -2,6 +2,8 @@ import type {
   AcceptanceCheck,
   AcceptanceItem,
   AcceptanceRecord,
+  CriteriaChange,
+  CriteriaChangeInput,
   AddRetroActionInput,
   BacklogDecision,
   BacklogItem,
@@ -168,6 +170,8 @@ export interface TaskService {
   /** G5：核准；帶入 items 時一併記錄逐條驗收判斷與證據 */
   approveReview(id: string, items?: ReviewItemsInput): Promise<ReviewResult>;
   requestChanges(id: string, note: string, items?: ReviewItemsInput): Promise<Task>;
+  /** Leader 對「PR 合併就自動完成、還沒審查過」的任務補上審查紀錄 */
+  retroactiveReview(id: string, note: string, items?: ReviewItemsInput): Promise<Task>;
   /** G2：成員對延後或調整的回覆 */
   confirmPlan(id: string, status: 'agree' | 'object', note: string): Promise<Task>;
   updatePolicy(id: string, policy: ReviewPolicy): Promise<Task>;
@@ -202,6 +206,10 @@ export interface NotificationService {
 export interface StudioService {
   getPrompt(taskId: string): Promise<PromptState>;
   setPromptVersion(taskId: string, version: number): Promise<PromptState>;
+  /** 修改整份 Prompt（或套用 AI 建議的修改）：存成新版本，原本的版本保留 */
+  setPromptText(taskId: string, lines: string[]): Promise<PromptState>;
+  /** 依選擇的驗收條件（0 起算的位置；null 代表全部）產生新版本的 Prompt */
+  generatePrompt(taskId: string, criteria: number[] | null): Promise<PromptState>;
   getChat(taskId: string): Promise<ChatMessage[]>;
   ask(taskId: string, question: string): Promise<ChatMessage>;
 }
@@ -245,8 +253,17 @@ export interface CommentService {
 }
 
 /** G5：AI 驗收檢查與驗收紀錄 */
+/** 驗收條件的修改：Leader 直接生效，負責人與審查者變成等 Leader 決定的建議 */
+export interface CriteriaService {
+  list(taskId: string): Promise<CriteriaChange[]>;
+  propose(taskId: string, input: CriteriaChangeInput): Promise<CriteriaChange>;
+  decide(taskId: string, changeId: string, accept: boolean, note?: string): Promise<CriteriaChange>;
+}
+
 export interface AcceptanceService {
   check(taskId: string): Promise<AcceptanceCheck>;
+  /** 勾選或取消勾選一條驗收條件（負責人與審查者都可以） */
+  setTick(taskId: string, index: number, checked: boolean): Promise<Task>;
   records(taskId: string): Promise<AcceptanceRecord[]>;
 }
 
@@ -323,6 +340,7 @@ export interface Services {
   proposals: ProposalService;
   comments: CommentService;
   acceptance: AcceptanceService;
+  criteria: CriteriaService;
   retros: RetroService;
   github: GithubService;
 }

@@ -30,7 +30,7 @@ client = TestClient(app)
 class FakeLlm:
     def generate_json(self, *, system: str, user: str, schema):
         assert schema is LlmChat, f"這些測試只預期 Prompt 對話會呼叫 LLM，卻要求 {schema.__name__}"
-        return LlmChat(answer="這是 AI 的回答", sources=[], prompt_addition="登入使用 GitHub OAuth")
+        return LlmChat(answer="這是 AI 的回答", sources=[], revised_prompt=None)
 
     def generate_text(self, *, system: str, user: str) -> str:
         return "這是 AI 的回答"
@@ -230,9 +230,13 @@ def test_prompt_chat_is_persisted_once(db: Session) -> None:
     assert [m["role"] for m in messages[-2:]] == ["user", "assistant"]
     assert messages[-1]["text"] == "這是 AI 的回答"
     assert len(messages) == len(again) + 2
-    assert messages[-1]["promptVersion"] == 2
-    # Prompt 版本紀錄也存起來了：新的請求讀到同一份
+    assert messages[-1]["promptRevision"] is None  # 沒有建議修改 Prompt，也不會自動多一個版本
     prompt = client.get("/api/tasks/S-101/prompt", headers=h)
     assert prompt.status_code == 200, prompt.json()
-    assert prompt.json()["current"] == 1
-    assert any("登入使用 GitHub OAuth" in line for line in prompt.json()["versions"][1])
+    assert prompt.json()["current"] == 0 and len(prompt.json()["versions"]) == 1
+    # 負責人修改整份 Prompt：存成新版本，新的請求讀到同一份
+    lines = [*prompt.json()["versions"][0], "登入使用 GitHub OAuth"]
+    saved = client.put("/api/tasks/S-101/prompt/text", headers=h, json={"lines": lines})
+    assert saved.status_code == 200, saved.json()
+    prompt = client.get("/api/tasks/S-101/prompt", headers=h)
+    assert prompt.json()["current"] == 1 and prompt.json()["versions"][1] == lines

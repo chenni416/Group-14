@@ -6,6 +6,7 @@ from app.api.routes import (
     acceptance,
     auth,
     comments,
+    criteria,
     docs,
     execution,
     github,
@@ -38,6 +39,7 @@ api_router.include_router(notifications.router)
 api_router.include_router(studio.router)
 api_router.include_router(execution.router)
 api_router.include_router(comments.router)
+api_router.include_router(criteria.router)
 api_router.include_router(issues.router)
 api_router.include_router(proposals.router)
 api_router.include_router(acceptance.router)
