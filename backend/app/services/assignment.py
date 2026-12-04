@@ -22,6 +22,16 @@ def _draft_text(t: TaskDraft, code_of: dict[str, str] | None = None, eligible: l
     return line
 
 
+def _aliases(members: list[Member]) -> dict[str, str]:
+    """成員 id → 這次呼叫用的短代號（P1、P2…）。
+
+    資料庫的成員 id 是 36 字的 UUID，模型每指派一張 Task 就要完整抄一次，
+    15 張 Task 約多 300 個輸出 token（約 3 秒）。代號只在這次呼叫中有效、不存進資料庫，
+    所以同一個人在不同專案或不同次呼叫拿到不同代號也沒關係。
+    """
+    return {m.id: f"P{i}" for i, m in enumerate(members, 1)}
+
+
 def _eligible(t: TaskDraft, members: list[Member], loads: dict[str, int]) -> list[str]:
     """[v0.3.1 修改] 指派前剩餘點數（capacity − 已分配）足以承接這張 Task 的成員 id"""
     return [m.id for m in members if m.capacity - loads.get(m.id, 0) >= t.story_points]
@@ -66,23 +76,30 @@ def suggest_assignments(
     if not drafts or not members:
         return {}
     code_of = {d.id: d.code for d in drafts}
+    # 送給模型的是短代號，回來後再換回真正的成員 id
+    alias = _aliases(members)
+    real = {short: full for full, short in alias.items()}
+    short_members = [m.model_copy(update={"id": alias[m.id]}) for m in members]
+    short_loads = {alias[k]: v for k, v in (loads or {}).items() if k in alias}
     result = llm.generate_json(
         system=load_prompt("assign"),
-        user=block("members", members_text(members, loads))
+        user=block("members", members_text(short_members, short_loads))
         + "\n\n"
-        + block("tasks", "\n".join(_draft_text(d, code_of, _eligible(d, members, loads or {})) for d in drafts)),
+        + block("tasks", "\n".join(_draft_text(d, code_of, _eligible(d, short_members, short_loads)) for d in drafts)),
         schema=LlmAssignments,
     )
     codes = {d.code for d in drafts}
     member_ids = {m.id for m in members}
     out: dict[str, tuple[str, str]] = {}
     for a in result.assignments:
-        if a.task_code in codes and a.member_id in member_ids and a.task_code not in out:
-            out[a.task_code] = (a.member_id, a.reason)
+        # 代號換回真正的 id；模型若直接回真正的 id 也接受
+        member_id = real.get(a.member_id, a.member_id)
+        if a.task_code in codes and member_id in member_ids and a.task_code not in out:
+            out[a.task_code] = (member_id, a.reason)
         else:
             if a.task_code not in codes:
                 why = "任務編號不存在"
-            elif a.member_id not in member_ids:
+            elif member_id not in member_ids:
                 why = "成員 id 不存在"
             else:
                 why = "同一個任務重複指派"

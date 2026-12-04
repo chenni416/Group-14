@@ -25,10 +25,22 @@ def test_assign_lists_only_members_with_enough_remaining_points() -> None:
     assignment.suggest_assignments(C09_DRAFTS, MEMBERS, llm, loads=C09_LOADS)
     lines = {line.split(" | ")[0]: line for line in llm.user.splitlines() if line.startswith("S-4")}
     # m2 已分配 8/10（剩 2 點）、m3 已分配 6/8（剩 2 點）：都不能接 5 點的 S-411
-    assert lines["S-411"].endswith("剩餘足夠：m1, m4, m5")
+    # 送給模型的成員 id 是短代號：m1～m5 依序為 P1～P5
+    assert lines["S-411"].endswith("剩餘足夠：P1, P4, P5")
     # 2 點的 S-414 每個人都接得下
-    assert lines["S-414"].endswith("剩餘足夠：m1, m2, m3, m4, m5")
+    assert lines["S-414"].endswith("剩餘足夠：P1, P2, P3, P4, P5")
     assert "| 剩餘 2 點" in llm.user
+
+
+def test_assign_sends_short_aliases_and_maps_them_back() -> None:
+    """成員 id 以短代號（P1、P2…）送給模型，回覆的代號換回真正的 id"""
+    members = [m.model_copy(update={"id": f"00000000-0000-0000-0000-00000000000{i}"}) for i, m in enumerate(MEMBERS, 1)]
+    reply = s.LlmAssignments(assignments=[s.LlmAssignment(task_code=C09_DRAFTS[0].code, member_id="P2", reason="後端")])
+    llm = FakeLlm(reply)
+    out = assignment.suggest_assignments(C09_DRAFTS[:1], members, llm)
+    assert "00000000-0000" not in llm.user
+    assert "P2 | " in llm.user
+    assert out[C09_DRAFTS[0].code][0] == members[1].id
 
 
 def test_eligible_list_is_empty_when_nobody_has_room() -> None:
