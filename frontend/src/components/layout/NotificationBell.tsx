@@ -130,17 +130,31 @@ export function NotificationBell() {
   const qc = useQueryClient();
   const currentId = useProjectStore((s) => s.currentId);
 
-  // GitHub 登入時讀資料庫的通知，每分鐘更新一次；示範模式用寫死的通知
+  // GitHub 登入時讀資料庫的通知；示範模式用寫死的通知
+  // 每 30 秒更新一次（分頁在背景時暫停），切回這個分頁、打開通知鈴時也會馬上更新
   const { data } = useQuery({
     queryKey: queryKeys.notifications,
     queryFn: api.notifications.list,
     enabled: AUTH_ENABLED,
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
   });
   const NOTICES: Notice[] = AUTH_ENABLED ? (data ?? []).map(toNotice) : DEMO_NOTICES;
   const isRead = (n: Notice) => (AUTH_ENABLED ? Boolean(n.read) || seenIds.includes(n.id) : readIds.includes(n.id));
   const unread = NOTICES.filter((n) => !isRead(n)).length;
   const refresh = () => qc.invalidateQueries({ queryKey: queryKeys.notifications });
+  // 樂觀更新：先把通知在畫面上標成已讀，再在背景通知後端（連 Supabase 每個請求約 1 秒）
+  const markReadLocally = async (ids: string[]) => {
+    await qc.cancelQueries({ queryKey: queryKeys.notifications });
+    qc.setQueryData<Notification[]>(queryKeys.notifications, (list) =>
+      list?.map((n) => (ids.includes(n.id) ? { ...n, status: 'done' } : n)),
+    );
+  };
+  const markReadOnServer = (ids: string[]) =>
+    Promise.all(ids.map((id) => api.notifications.markRead(id)))
+      // 不論成功或失敗都重新抓一次，確保畫面跟資料庫一致（失敗時已讀會被還原）
+      .catch(() => undefined)
+      .finally(() => void refresh());
 
   // 點擊面板外面時自動關閉
   useEffect(() => {
@@ -164,8 +178,8 @@ export function NotificationBell() {
     // 待處理的通知只導向頁面，由使用者在頁面上決定是否接受（不在這裡標記已讀）
     if (n.actionable) markSeen([n.id]);
     else if (!n.read) {
-      await api.notifications.markRead(n.id);
-      void refresh();
+      await markReadLocally([n.id]);
+      void markReadOnServer([n.id]);
     }
     if (!n.link) return;
     setOpen(false);
@@ -180,8 +194,9 @@ export function NotificationBell() {
     const unreadNotices = NOTICES.filter((n) => !isRead(n));
     markSeen(unreadNotices.filter((n) => n.actionable).map((n) => n.id));
     const infoIds = unreadNotices.filter((n) => !n.actionable).map((n) => n.id);
-    await Promise.all(infoIds.map((id) => api.notifications.markRead(id)));
-    void refresh();
+    if (!infoIds.length) return;
+    await markReadLocally(infoIds);
+    void markReadOnServer(infoIds);
   };
 
   return (
@@ -189,7 +204,11 @@ export function NotificationBell() {
       <button
         type="button"
         aria-label="通知"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          // 打開通知鈴時抓最新的通知：畫面先顯示目前的清單，新通知約 1 秒後出現
+          if (!open && AUTH_ENABLED) void refresh();
+          setOpen((v) => !v);
+        }}
         className={cn(
           'relative flex h-10 w-10 items-center justify-center rounded-full border transition-colors duration-150',
           open ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50',
