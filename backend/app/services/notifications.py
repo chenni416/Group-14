@@ -113,16 +113,20 @@ def _backfill_invitations(db: Session, me: MemberRow) -> None:
         db.commit()
 
 
-def _target(db: Session, row: NotificationRow) -> tuple[str | None, str | None]:
-    """通知要前往的頁面與專案：(link, project_id)"""
+def _target(
+    row: NotificationRow,
+    invitations: dict[uuid.UUID, InvitationRow],
+    requests: dict[uuid.UUID, RequestRow],
+) -> tuple[str | None, str | None]:
+    """通知要前往的頁面與專案：(link, project_id)。邀請與申請由呼叫者一次查好傳進來"""
     if row.ref_id is None:
         return None, None
-    inv = db.get(InvitationRow, row.ref_id)
+    inv = invitations.get(row.ref_id)
     if inv is not None:
         if row.type == "invite":
             return "/projects/join", None
         return "/team", str(inv.project_id)
-    req = db.get(RequestRow, row.ref_id)
+    req = requests.get(row.ref_id)
     if req is not None:
         if row.recipient_member_id == req.member_id:
             # 申請人：同意後前往該專案；被拒絕時不需要前往
@@ -143,16 +147,24 @@ def list_mine(db: Session, member_id: uuid.UUID) -> list[Notification]:
         .order_by(NotificationRow.created_at.desc())
         .limit(LIST_LIMIT)
     ).all()
+    # 通知指向的邀請、申請、任務各用一次查詢取回，不要每則通知各查一次（N+1）：
+    # 連到 Supabase 時每次查詢都要來回一趟網路，50 則通知逐一查詢會多出上百次來回
+    ref_ids = {r.ref_id for r in rows if r.ref_id is not None}
+    task_ids = {r.task_id for r in rows if r.task_id is not None}
+    invitations = (
+        {i.id: i for i in db.scalars(select(InvitationRow).where(InvitationRow.id.in_(ref_ids)))} if ref_ids else {}
+    )
+    requests = {r.id: r for r in db.scalars(select(RequestRow).where(RequestRow.id.in_(ref_ids)))} if ref_ids else {}
+    tasks = {t.id: t for t in db.scalars(select(TaskRow).where(TaskRow.id.in_(task_ids)))} if task_ids else {}
+
     result = []
     for row in rows:
-        link, project_id = _target(db, row)
+        link, project_id = _target(row, invitations, requests)
         task_code = ""
-        if (
-            row.task_id is not None
-        ):  # 任務通知：API 的任務 id 是任務編號（code），並帶上任務所在的專案，前端才能切換過去
-            task = db.get(TaskRow, row.task_id)
-            if task is not None:
-                task_code, project_id = task.code, str(task.project_id)
+        # 任務通知：API 的任務 id 是任務編號（code），並帶上任務所在的專案，前端才能切換過去
+        task = tasks.get(row.task_id) if row.task_id is not None else None
+        if task is not None:
+            task_code, project_id = task.code, str(task.project_id)
         result.append(
             Notification(
                 id=str(row.id),
