@@ -16,7 +16,7 @@ import { aiCheck } from '@/mocks/handlers/acceptance';
 import { buildPlan } from '@/mocks/handlers/execution';
 import { recommendOwner } from '@/mocks/handlers/issues';
 import { ApiError, EMPTY_ITEM, type ExecutionPlan, type Issue, type Proposal, type Retro, type Task, type TaskComment } from '@/types';
-import type { AcceptanceService, CommentService, ExecutionService, IssueService, ProposalService, RetroService } from '../contracts';
+import type { AcceptanceService, ActivityService, CommentService, ExecutionService, IssueService, ProposalService, RetroService } from '../contracts';
 import { respond } from './utils';
 
 const me = () => sessionUser();
@@ -408,4 +408,9 @@ export const retros: RetroService = {
       retro.status = 'closed';
       return retro;
     }),
+};
+
+/** 示範模式的最新動態直接用 ActivityFeed 裡寫死的資料，這裡不另外提供 */
+export const activity: ActivityService = {
+  list: () => respond(() => []),
 };

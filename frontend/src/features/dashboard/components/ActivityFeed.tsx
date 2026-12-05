@@ -1,25 +1,28 @@
 import { Activity as ActivityIcon, CircleCheck, Eye, GitPullRequest, Hand, type LucideIcon } from 'lucide-react';
 import { Avatar, Card, CardHeader, EmptyState } from '@/components/ui';
-import { useMemberMap } from '@/hooks/queries';
+import { useActivity, useMemberMap } from '@/hooks/queries';
+import { relativeTime } from '@/lib/format';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import type { DemoActivity } from '@/stores/project.store';
 import { USE_MOCK } from '@/services';
 import { toast } from '@/stores/toast.store';
 
-/** 動態的種類：完成任務、發 PR、完成 Review、認領任務 */
-type ActivityType = 'done' | 'pr' | 'review' | 'claim';
+import type { ActivityType } from '@/types';
 
-interface Activity {
+/** 畫面上一則動態（後端資料、示範資料、示意專案的資料都轉成這個格式） */
+interface Row {
   id: string;
   memberId: string;
+  /** 不是專案成員時（例如外部的 PR 作者）顯示的名字 */
+  actorName?: string;
   type: ActivityType;
   taskId: string;
   text: string;
   time: string;
 }
 
-/** Demo 用的寫死資料：之後串接後端時改成從 API 取得 */
-const ACTIVITIES: Activity[] = [
+/** 示範模式（mock）用的寫死資料；真實後端改用 GET /api/activity */
+const ACTIVITIES: Row[] = [
   { id: 'a1', memberId: 'm5', type: 'pr', taskId: 'S-231', text: '發了 PR #34「通知中心 UI 設計稿」', time: '1 小時前' },
   { id: 'a2', memberId: 'm4', type: 'review', taskId: 'S-221', text: '認領了 S-221 的 Code Review', time: '2 小時前' },
   { id: 'a3', memberId: 'm3', type: 'pr', taskId: 'S-212', text: '發了 PR #31「AI 任務拆解 Prompt 設計」', time: '3 小時前' },
@@ -41,18 +44,38 @@ const TYPE_STYLE: Record<ActivityType, { icon: LucideIcon; className: string }> 
 export function ActivityFeed({ items }: { items?: DemoActivity[] }) {
   const memberMap = useMemberMap();
   const drawer = useTaskDrawer();
-  // 真實後端還沒有動態紀錄：不顯示寫死的示意動態（mock 模式與示意專案才顯示）
-  if (!items && !USE_MOCK) {
+  // 真實後端：從 GET /api/activity 讀（任務完成、審查、GitHub PR 整理出來的動態）
+  const live = !items && !USE_MOCK;
+  const { data: activity = [], isLoading } = useActivity(live);
+
+  const rows: Row[] =
+    items ??
+    (USE_MOCK
+      ? ACTIVITIES
+      : activity.map((a) => ({
+          id: a.id,
+          memberId: a.memberId ?? '',
+          actorName: a.actorName,
+          type: a.type,
+          taskId: a.taskId,
+          text: a.text,
+          time: relativeTime(a.at),
+        })));
+
+  if (live && !isLoading && rows.length === 0) {
     return (
       <Card>
         <CardHeader title="最新動態" description="團隊成員最近的進度" />
-        <EmptyState icon={ActivityIcon} title="動態紀錄尚未提供" description="任務完成、審查等動態之後會顯示在這裡" />
+        <EmptyState icon={ActivityIcon} title="還沒有動態" description="任務完成、審查、發 PR 之後會顯示在這裡" />
       </Card>
     );
   }
   // 只顯示最新 5 則，讓概況分頁不需往下捲動
-  const list = (items ?? ACTIVITIES).slice(0, 5);
-  const open = (taskId: string) => (items ? toast('示意專案的任務僅供展示') : drawer.open(taskId));
+  const list = rows.slice(0, 5);
+  const open = (taskId: string) => {
+    if (items) toast('示意專案的任務僅供展示');
+    else if (taskId) drawer.open(taskId); // PR 沒有對應任務時不開啟
+  };
 
   return (
     <Card>
@@ -70,7 +93,7 @@ export function ActivityFeed({ items }: { items?: DemoActivity[] }) {
               >
                 <Avatar member={member} size="sm" />
                 <div className="min-w-0 flex-1 text-sm">
-                  <span className="font-medium text-gray-900">{member?.name ?? '未知成員'}</span>
+                  <span className="font-medium text-gray-900">{member?.name ?? a.actorName ?? '未知成員'}</span>
                   <span className="ml-1.5 text-gray-600">{a.text}</span>
                 </div>
                 <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${className}`}>

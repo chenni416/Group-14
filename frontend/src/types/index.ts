@@ -1,4 +1,5 @@
 export * from './acceptance';
+export * from './activity';
 export * from './api';
 export * from './chat';
 export * from './comment';

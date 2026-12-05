@@ -24,6 +24,7 @@
 | `proposals` | `backend/app/api/routes/proposals.py` | `frontend/src/services/mock/collab.ts` |
 | `acceptance` | `backend/app/api/routes/acceptance.py` | `frontend/src/services/mock/collab.ts`、`frontend/src/mocks/handlers/acceptance.ts` |
 | `retros` | `backend/app/api/routes/retros.py` | `frontend/src/services/mock/collab.ts` |
+| `activity` | `backend/app/api/routes/activity.py` | `frontend/src/services/mock/collab.ts` |
 
 ## auth
 
@@ -192,6 +193,12 @@
 | `retros.addAction` | POST | `/api/sprints/{sprint_id}/retro/actions` |
 | `retros.toggleAction` | POST | `/api/sprints/{sprint_id}/retro/actions/{action_id}/toggle` |
 | `retros.close` | POST | `/api/sprints/{sprint_id}/retro/close` |
+
+## activity
+
+| 方法 | HTTP | 路徑 |
+|---|---|---|
+| `activity.list` | GET | `/api/activity` |
 
 ## github
 
