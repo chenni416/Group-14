@@ -70,8 +70,8 @@ export function ActivityFeed({ items }: { items?: DemoActivity[] }) {
       </Card>
     );
   }
-  // 只顯示最新 5 則，讓概況分頁不需往下捲動
-  const list = rows.slice(0, 5);
+  // 後端最多回傳 20 則；卡片內約顯示 5 則的高度，其他的在卡片裡捲動，概況分頁本身不用往下捲
+  const list = rows;
   const open = (taskId: string) => {
     if (items) toast('示意專案的任務僅供展示');
     else if (taskId) drawer.open(taskId); // PR 沒有對應任務時不開啟
@@ -80,7 +80,7 @@ export function ActivityFeed({ items }: { items?: DemoActivity[] }) {
   return (
     <Card>
       <CardHeader title="最新動態" description="團隊成員最近的進度" />
-      <ul className="divide-y divide-gray-100">
+      <ul className="max-h-80 divide-y divide-gray-100 overflow-y-auto">
         {list.map((a) => {
           const member = memberMap.get(a.memberId);
           const { icon: Icon, className } = TYPE_STYLE[a.type];
