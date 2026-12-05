@@ -1,5 +1,6 @@
 import type {
   AcceptanceCheck,
+  Activity,
   AcceptanceItem,
   AcceptanceRecord,
   CriteriaChange,
@@ -323,6 +324,11 @@ export interface GithubService {
   taskCommits(taskId: string): Promise<TaskCommits>;
 }
 
+export interface ActivityService {
+  /** 目前專案的最新動態（新的在前） */
+  list(): Promise<Activity[]>;
+}
+
 export interface Services {
   auth: AuthService;
   members: MemberService;
@@ -343,4 +349,5 @@ export interface Services {
   criteria: CriteriaService;
   retros: RetroService;
   github: GithubService;
+  activity: ActivityService;
 }

@@ -157,6 +157,9 @@ export const httpServices: Services = {
     decide: (taskId, changeId, accept, note = '') =>
       data(http.post(`/tasks/${taskId}/criteria/changes/${changeId}/decision`, { accept, note })),
   },
+  activity: {
+    list: () => data(http.get('/activity')),
+  },
   retros: {
     get: (sprintId) => data(http.get(`/sprints/${sprintId}/retro`)),
     list: () => data(http.get('/retros')),

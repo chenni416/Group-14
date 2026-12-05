@@ -30,6 +30,10 @@ export const useDependencies = (sprintId: number | undefined) =>
     enabled: sprintId != null,
   });
 
+/** Dashboard 的最新動態；enabled 為 false 時不呼叫後端（示範模式、示意專案） */
+export const useActivity = (enabled = true) =>
+  useQuery({ queryKey: queryKeys.activity, queryFn: api.activity.list, enabled });
+
 export const useNotifications = () =>
   useQuery({ queryKey: queryKeys.notifications, queryFn: api.notifications.list });
 

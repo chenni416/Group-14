@@ -28,6 +28,7 @@ export const queryKeys = {
   /** 放在 tasks 底下：同步後讓 tasks 失效時一起重新抓取 */
   taskCommits: (taskId: string) => ['tasks', taskId, 'commits'] as const,
   notifications: ['notifications'] as const,
+  activity: ['activity'] as const,
   comments: (taskId: string) => ['tasks', taskId, 'comments'] as const,
   chat: (taskId: string) => ['tasks', taskId, 'chat'] as const,
   prompt: (taskId: string) => ['tasks', taskId, 'prompt'] as const,

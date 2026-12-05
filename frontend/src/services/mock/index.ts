@@ -1,6 +1,6 @@
 import type { Services } from '../contracts';
 import { notifications, planning, sprints, studio, tasks } from './tasks';
-import { acceptance, comments, execution, issues, proposals, retros } from './collab';
+import { acceptance, activity, comments, execution, issues, proposals, retros } from './collab';
 import { criteria } from './criteria';
 import { auth, docs, github, invitations, joinCodes, members, workspace } from './workspace';
 
@@ -24,4 +24,5 @@ export const mockServices: Services = {
   criteria,
   retros,
   github,
+  activity,
 };

@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.routes import (
     acceptance,
+    activity,
     auth,
     comments,
     criteria,
@@ -44,3 +45,4 @@ api_router.include_router(issues.router)
 api_router.include_router(proposals.router)
 api_router.include_router(acceptance.router)
 api_router.include_router(retros.router)
+api_router.include_router(activity.router)
