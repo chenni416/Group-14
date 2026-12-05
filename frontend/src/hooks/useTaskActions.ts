@@ -1,14 +1,46 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import type { ReviewItemsInput } from '@/services';
 import { toast } from '@/stores/toast.store';
-import type { NegotiateInput, ReviewPolicy, SubmitDeliveryInput } from '@/types';
+import type { NegotiateInput, Notification, ReviewPolicy, SubmitDeliveryInput, Task } from '@/types';
 import { useApiMutation } from './useApiMutation';
 
 /** 任務流程相關操作（指派確認、送審、審查） */
 export function useTaskActions() {
+  const qc = useQueryClient();
+  // 接受：樂觀更新。按下去馬上顯示已接受；後端成功後改用回傳的任務（以後端的結果為準），
+  // 失敗時還原畫面並顯示錯誤（例如任務剛好被 Leader 改派或延後）
   const accept = useApiMutation({
     mutationFn: api.tasks.accept,
-    onSuccess: (t) => toast(`已接受 ${t.id}`),
+    mutationKey: ['tasks', 'accept'],
+    waitForRefetch: false,
+    optimistic: async (id: string, qc) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: queryKeys.tasks }),
+        qc.cancelQueries({ queryKey: queryKeys.notifications }),
+      ]);
+      const tasksBefore = qc.getQueryData<Task[]>(queryKeys.tasks);
+      const notesBefore = qc.getQueryData<Notification[]>(queryKeys.notifications);
+      qc.setQueryData<Task[]>(queryKeys.tasks, (list) =>
+        list?.map((t) => {
+          if (t.id !== id) return t;
+          // 上輪帶入／延後的確認只改 carryStatus；一般任務接受後變成 ASSIGNED（和後端 task_lifecycle.accept 相同）
+          return t.carryStatus === 'pending' ? { ...t, carryStatus: 'accepted' } : { ...t, state: 'ASSIGNED' };
+        }),
+      );
+      qc.setQueryData<Notification[]>(queryKeys.notifications, (list) =>
+        list?.map((n) => (n.taskId === id && n.type === 'invite' ? { ...n, status: 'done' } : n)),
+      );
+      return () => {
+        qc.setQueryData(queryKeys.tasks, tasksBefore);
+        qc.setQueryData(queryKeys.notifications, notesBefore);
+      };
+    },
+    onSuccess: (t) => {
+      qc.setQueryData<Task[]>(queryKeys.tasks, (list) => list?.map((x) => (x.id === t.id ? t : x)));
+      toast(`已接受 ${t.id}`);
+    },
   });
   const negotiate = useApiMutation({
     mutationFn: ({ id, input }: { id: string; input: NegotiateInput }) => api.tasks.negotiate(id, input),
