@@ -23,13 +23,13 @@ client = TestClient(app)
 
 # 每支 API 最多可以查幾次資料庫（包含登入身份、專案權限檢查）
 BASELINE = {
-    "POST /api/tasks": 24,
-    "PATCH /api/tasks/S-101": 23,
-    "POST /api/tasks/drafts/approve": 25,
-    "GET /api/tasks": 21,
-    "GET /api/execution-plans": 21,
-    "GET /api/tasks/S-101/chat": 22,
-    "POST /api/tasks/S-101/accept": 25,
+    "POST /api/tasks": 16,
+    "PATCH /api/tasks/S-101": 15,
+    "POST /api/tasks/drafts/approve": 18,
+    "GET /api/tasks": 13,
+    "GET /api/execution-plans": 14,
+    "GET /api/tasks/S-101/chat": 17,
+    "POST /api/tasks/S-101/accept": 18,
 }
 
 
