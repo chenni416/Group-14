@@ -21,6 +21,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      # 前端自動化測試（vitest），AI API 以假回應取代，不會呼叫後端或 AI
+      - run: npm test
       - run: npm run build
 
   backend:
