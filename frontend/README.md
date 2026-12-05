@@ -12,7 +12,14 @@ npm run dev        # http://localhost:5173
 npm run build      # tsc 型別檢查 + 產出 dist/
 npm run typecheck  # 只做型別檢查
 npm run lint
+npm test           # 自動化測試（vitest），CI 每次都會跑
 ```
+
+### 測試
+
+- 測試檔放在元件旁的 `__tests__/*.test.tsx`，共用設定在 `src/test/`（`setup.ts`、可控制成功或失敗時機的 `deferred.ts`）。
+- AI 相關的 API 用 `vi.mock('@/services', …)` 換成假回應，不會呼叫後端或 AI，也不需要金鑰。
+- 目前涵蓋兩個 AI 介面的成功、載入中、失敗後重試：驗收條件的「請 AI 幫我看」（`AcceptanceCriteria`）與 Planning Studio 的 Story 微調對話（`StoryInsightPanel`）。
 
 環境變數見 `.env.example`，個人設定放在 `.env.local`（不會 commit）：
 
