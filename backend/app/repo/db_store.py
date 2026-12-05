@@ -98,6 +98,9 @@ class Snapshot:
     notifications: dict[str, dict[str, Any]] = field(default_factory=dict)
     records: set[str] = field(default_factory=set)
     criteria_changes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # 載入時查到的資料列：寫回時直接沿用，不用再查一次（連 Supabase 每次查詢約 72 ms）
+    sprint_rows: dict[int, SprintRow] = field(default_factory=dict)
+    task_rows: dict[str, TaskRow] = field(default_factory=dict)
 
 
 def _dump(model: BaseModel) -> dict[str, Any]:
@@ -301,6 +304,7 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
 
     sprint_rows = db.scalars(select(SprintRow).where(SprintRow.project_id == project_id)).all()
     number_of = {r.id: r.number for r in sprint_rows}
+    snap.sprint_rows = {r.number: r for r in sprint_rows}
     for r in sprint_rows:
         sprint = _sprint_schema(r)
         store.sprints[r.number] = sprint
@@ -311,6 +315,7 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
 
     task_rows = db.scalars(select(TaskRow).where(TaskRow.project_id == project_id).order_by(TaskRow.code)).all()
     code_of = {r.id: r.code for r in task_rows}
+    snap.task_rows = {r.code: r for r in task_rows}
     deps: dict[uuid.UUID, list[TaskDependency]] = {}
     for d in db.scalars(select(DependencyRow).where(DependencyRow.task_id.in_(code_of))):
         if d.depends_on_task_id in code_of:
@@ -446,7 +451,11 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
 def save(db: Session, store: MemoryStore, snap: Snapshot) -> None:
     """把和載入時不同的資料寫回資料庫（呼叫者負責 commit）"""
     project_id = snap.project_id
-    sprint_rows = {r.number: r for r in db.scalars(select(SprintRow).where(SprintRow.project_id == project_id))}
+    sprint_rows = snap.sprint_rows
+    needed = set(store.sprints) | {t.sprint_id for t in store.tasks.values()}
+    if not needed <= sprint_rows.keys():
+        # 有載入時沒有的 Sprint（例如這次請求新增的）：重新查一次
+        sprint_rows = {r.number: r for r in db.scalars(select(SprintRow).where(SprintRow.project_id == project_id))}
     sprint_uuid = {number: r.id for number, r in sprint_rows.items()}
 
     _save_sprints(db, store, snap, sprint_rows)
@@ -495,7 +504,10 @@ def _save_tasks(
 ) -> dict[str, uuid.UUID]:
     """回傳 任務編號 → 資料列 id（含新增的），給延續事項、執行計畫、通知對應用"""
     project_id = snap.project_id
-    rows = {r.code: r for r in db.scalars(select(TaskRow).where(TaskRow.project_id == project_id))}
+    rows = snap.task_rows
+    if not store.tasks.keys() <= rows.keys():
+        # 這次請求新增了任務：重新查一次，確保不會和資料庫裡已有的編號重複
+        rows = {r.code: r for r in db.scalars(select(TaskRow).where(TaskRow.project_id == project_id))}
     task_uuid = {code: r.id for code, r in rows.items()}
 
     removed = [code for code in snap.tasks if code not in store.tasks]
