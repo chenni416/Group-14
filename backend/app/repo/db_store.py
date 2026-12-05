@@ -18,6 +18,7 @@
 """
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -98,6 +99,9 @@ class Snapshot:
     notifications: dict[str, dict[str, Any]] = field(default_factory=dict)
     records: set[str] = field(default_factory=set)
     criteria_changes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # 載入時查到的資料列：寫回時直接沿用，不用再查一次（連 Supabase 每次查詢約 72 ms）
+    sprint_rows: dict[int, SprintRow] = field(default_factory=dict)
+    task_rows: dict[str, TaskRow] = field(default_factory=dict)
 
 
 def _dump(model: BaseModel) -> dict[str, Any]:
@@ -281,6 +285,209 @@ def _sprint_schema(row: SprintRow) -> Sprint:
     )
 
 
+# ---------- 用到才讀 ----------
+
+
+@dataclass
+class _LoadContext:
+    """「用到才讀」的資料要用的連線與對照表（載入 Sprint 與任務時建立）"""
+
+    db: Session
+    snap: Snapshot
+    project_id: uuid.UUID
+    code_of: dict[uuid.UUID, str]
+    number_of: dict[uuid.UUID, int]
+    name_of: dict[uuid.UUID, str]
+
+
+def _load_backlog(ctx: _LoadContext) -> list[BacklogItem]:
+    out: list[BacklogItem] = []
+    for b in ctx.db.scalars(
+        select(BacklogRow)
+        .where(BacklogRow.project_id == ctx.project_id)
+        .order_by(BacklogRow.created_at, BacklogRow.text, BacklogRow.id)
+    ):
+        item = BacklogItem(
+            id=str(b.id),
+            text=b.text,
+            from_sprint=ctx.name_of.get(b.from_sprint_id, "") if b.from_sprint_id else "",
+            kind=b.kind,  # type: ignore[arg-type]
+            task_id=ctx.code_of.get(b.task_id) if b.task_id else None,
+            used_in_sprint_id=ctx.number_of.get(b.used_in_sprint_id) if b.used_in_sprint_id else None,
+            decision=b.decision,  # type: ignore[arg-type]
+        )
+        out.append(item)
+        ctx.snap.backlog[item.id] = _dump(item)
+    return out
+
+
+def _load_plans(ctx: _LoadContext) -> dict[str, ExecutionPlan]:
+    out: dict[str, ExecutionPlan] = {}
+    for p in ctx.db.scalars(select(PlanRow).where(PlanRow.task_id.in_(ctx.code_of))):
+        plan = ExecutionPlan(
+            task_id=ctx.code_of[p.task_id],
+            checklist=p.checklist,  # type: ignore[arg-type]
+            checkpoints=p.checkpoints,  # type: ignore[arg-type]
+            dep_checks=p.dep_checks,  # type: ignore[arg-type]
+            origin=p.origin,  # type: ignore[arg-type]
+            edited=p.edited,
+            confirmed_at=_iso(p.confirmed_at),
+        )
+        out[plan.task_id] = plan
+        ctx.snap.plans[plan.task_id] = _dump(plan)
+    return out
+
+
+def _load_threads(ctx: _LoadContext) -> dict[str, PromptThread]:
+    """Prompt 版本與對話紀錄（一起載入：對話掛在 thread 底下）"""
+    code_of, snap = ctx.code_of, ctx.snap
+    out: dict[str, PromptThread] = {}
+    chat_rows = ctx.db.scalars(select(ChatRow).where(ChatRow.task_id.in_(code_of)).order_by(ChatRow.created_at)).all()
+    for t in ctx.db.scalars(select(ThreadRow).where(ThreadRow.task_id.in_(code_of))):
+        code = code_of[t.task_id]
+        versions = [PromptVersion.from_json(c) for c in t.clarifications]
+        out[code] = PromptThread(clarifications=versions, cursor=t.cursor)
+        snap.threads[code] = ([v.to_json() for v in versions], t.cursor)
+    for m in chat_rows:
+        code = code_of[m.task_id]
+        thread = out.setdefault(code, PromptThread())
+        thread.chat.append(
+            ChatMessage(
+                id=str(m.id),
+                role=m.role,  # type: ignore[arg-type]
+                text=m.text,
+                sources=list(m.sources) if m.sources is not None else None,
+                prompt_addition=m.prompt_addition,
+                prompt_version=m.prompt_version,
+            )
+        )
+        snap.chat.setdefault(code, set()).add(str(m.id))
+    return out
+
+
+def _load_notifications(ctx: _LoadContext) -> list[Notification]:
+    code_of = ctx.code_of
+    out: list[Notification] = []
+    for n in ctx.db.scalars(
+        select(NotificationRow).where(NotificationRow.task_id.in_(code_of)).order_by(NotificationRow.created_at.desc())
+    ):
+        note = Notification(
+            id=str(n.id),
+            to_id=str(n.recipient_member_id),
+            from_id=str(n.sender_member_id) if n.sender_member_id else "",
+            type=n.type,  # type: ignore[arg-type]
+            task_id=code_of[n.task_id] if n.task_id else "",
+            ref_id=str(n.ref_id) if n.ref_id else None,
+            text=n.text,
+            created_at=_iso(n.created_at) or "",
+            status=n.status,  # type: ignore[arg-type]
+        )
+        out.append(note)
+        ctx.snap.notifications[note.id] = _dump(note)
+    return out
+
+
+def _load_records(ctx: _LoadContext) -> list[AcceptanceRecord]:
+    code_of = ctx.code_of
+    out: list[AcceptanceRecord] = []
+    for rec in ctx.db.scalars(
+        select(RecordRow).where(RecordRow.task_id.in_(code_of)).order_by(RecordRow.created_at, RecordRow.id)
+    ):
+        out.append(
+            AcceptanceRecord(
+                id=str(rec.id),
+                task_id=code_of[rec.task_id],
+                items=[AcceptanceItem(**item) for item in rec.items],
+                decision=rec.decision,  # type: ignore[arg-type]
+                reason=rec.reason,
+                reviewer_id=str(rec.reviewer_member_id) if rec.reviewer_member_id else "",
+                at=_iso(rec.created_at) or "",
+            )
+        )
+        ctx.snap.records.add(str(rec.id))
+    return out
+
+
+def _load_criteria_changes(ctx: _LoadContext) -> list[CriteriaChange]:
+    out: list[CriteriaChange] = []
+    for ch in ctx.db.scalars(
+        select(CriteriaChangeRow)
+        .where(CriteriaChangeRow.task_id.in_(ctx.code_of))
+        .order_by(CriteriaChangeRow.created_at, CriteriaChangeRow.id)
+    ):
+        change = _criteria_change(ch, ctx.code_of)
+        out.append(change)
+        ctx.snap.criteria_changes[change.id] = _dump(change)
+    return out
+
+
+def _load_docs(ctx: _LoadContext) -> list[DocSnippet]:
+    """AI 讀的專案文件全文（只讀不寫）"""
+    return [
+        DocSnippet(name=name, text=text)
+        for name, text in ctx.db.execute(
+            select(DocumentRow.name, DocumentRow.extracted_text)
+            .where(DocumentRow.project_id == ctx.project_id, DocumentRow.extracted_text.is_not(None))
+            .order_by(DocumentRow.created_at)
+        )
+        if text
+    ]
+
+
+_LAZY_LOADERS: dict[str, Callable[[_LoadContext], Any]] = {
+    "backlog": _load_backlog,
+    "plans": _load_plans,
+    "threads": _load_threads,
+    "notifications": _load_notifications,
+    "records": _load_records,
+    "criteria_changes": _load_criteria_changes,
+    "docs": _load_docs,
+}
+
+
+class LazyStore(MemoryStore):
+    """MemoryStore 的資料庫版：不是每個請求都會用到的資料（延續事項、執行計畫、Prompt 與對話、通知、
+    驗收紀錄、驗收條件修改紀錄、文件全文）第一次被讀取時才查資料庫。
+
+    連 Supabase 時每次查詢約 72 ms：沒用到的就不查，寫回時也跳過（沒讀進來就不可能被改過）。
+    寫法照舊：store.notifications.append(...)、store.plans[code] = ... 都會先自動載入再修改。
+    """
+
+    def __init__(self) -> None:
+        object.__setattr__(self, "_ctx", None)
+        super().__init__()
+
+    def start_lazy(self, ctx: _LoadContext) -> None:
+        """之後這些欄位改成用到才讀"""
+        for name in _LAZY_LOADERS:
+            del self.__dict__[name]
+        object.__setattr__(self, "_ctx", ctx)
+
+    def is_loaded(self, name: str) -> bool:
+        return name in self.__dict__
+
+    def __getattr__(self, name: str) -> Any:
+        # 一般找得到的屬性不會進來；只有「用到才讀」且還沒載入的欄位會走到這裡
+        loader = _LAZY_LOADERS.get(name)
+        ctx = self.__dict__.get("_ctx")
+        if loader is None or ctx is None:
+            raise AttributeError(name)
+        value = loader(ctx)
+        object.__setattr__(self, name, value)
+        return value
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        # 整個換掉之前先載入一次：快照才有原本的資料，寫回時才知道哪些被刪除
+        if name in _LAZY_LOADERS and self.__dict__.get("_ctx") is not None and name not in self.__dict__:
+            getattr(self, name)
+        object.__setattr__(self, name, value)
+
+
+def _loaded(store: MemoryStore, name: str) -> bool:
+    """這份資料這次請求有沒有讀進來（沒讀進來就不用寫回）"""
+    return not isinstance(store, LazyStore) or store.is_loaded(name)
+
+
 # ---------- 載入 ----------
 
 
@@ -292,7 +499,7 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
     if project_row is None:
         raise ApiError("找不到專案", status=404, code="NOT_FOUND")
 
-    store = MemoryStore()
+    store = LazyStore()
     snap = Snapshot(project_id=project_id)
     store.project_goal = project_row.goal
     store.members = projects.list_project_members(db, project_id)
@@ -301,6 +508,7 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
 
     sprint_rows = db.scalars(select(SprintRow).where(SprintRow.project_id == project_id)).all()
     number_of = {r.id: r.number for r in sprint_rows}
+    snap.sprint_rows = {r.number: r for r in sprint_rows}
     for r in sprint_rows:
         sprint = _sprint_schema(r)
         store.sprints[r.number] = sprint
@@ -311,6 +519,7 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
 
     task_rows = db.scalars(select(TaskRow).where(TaskRow.project_id == project_id).order_by(TaskRow.code)).all()
     code_of = {r.id: r.code for r in task_rows}
+    snap.task_rows = {r.code: r for r in task_rows}
     deps: dict[uuid.UUID, list[TaskDependency]] = {}
     for d in db.scalars(select(DependencyRow).where(DependencyRow.task_id.in_(code_of))):
         if d.depends_on_task_id in code_of:
@@ -333,110 +542,17 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
         store.tasks[r.code] = task
         snap.tasks[r.code] = _dump(task)
 
-    backlog_rows = db.scalars(
-        select(BacklogRow)
-        .where(BacklogRow.project_id == project_id)
-        .order_by(BacklogRow.created_at, BacklogRow.text, BacklogRow.id)
-    ).all()
-    name_of = {r.id: r.name for r in sprint_rows}
-    for b in backlog_rows:
-        item = BacklogItem(
-            id=str(b.id),
-            text=b.text,
-            from_sprint=name_of.get(b.from_sprint_id, "") if b.from_sprint_id else "",
-            kind=b.kind,  # type: ignore[arg-type]
-            task_id=code_of.get(b.task_id) if b.task_id else None,
-            used_in_sprint_id=number_of.get(b.used_in_sprint_id) if b.used_in_sprint_id else None,
-            decision=b.decision,  # type: ignore[arg-type]
+    # 其他資料用到才讀（見 LazyStore）
+    store.start_lazy(
+        _LoadContext(
+            db=db,
+            snap=snap,
+            project_id=project_id,
+            code_of=code_of,
+            number_of=number_of,
+            name_of={r.id: r.name for r in sprint_rows},
         )
-        store.backlog.append(item)
-        snap.backlog[item.id] = _dump(item)
-
-    for p in db.scalars(select(PlanRow).where(PlanRow.task_id.in_(code_of))):
-        plan = ExecutionPlan(
-            task_id=code_of[p.task_id],
-            checklist=p.checklist,  # type: ignore[arg-type]
-            checkpoints=p.checkpoints,  # type: ignore[arg-type]
-            dep_checks=p.dep_checks,  # type: ignore[arg-type]
-            origin=p.origin,  # type: ignore[arg-type]
-            edited=p.edited,
-            confirmed_at=_iso(p.confirmed_at),
-        )
-        store.plans[plan.task_id] = plan
-        snap.plans[plan.task_id] = _dump(plan)
-
-    chat_rows = db.scalars(select(ChatRow).where(ChatRow.task_id.in_(code_of)).order_by(ChatRow.created_at)).all()
-    for t in db.scalars(select(ThreadRow).where(ThreadRow.task_id.in_(code_of))):
-        code = code_of[t.task_id]
-        versions = [PromptVersion.from_json(c) for c in t.clarifications]
-        store.threads[code] = PromptThread(clarifications=versions, cursor=t.cursor)
-        snap.threads[code] = ([v.to_json() for v in versions], t.cursor)
-    for m in chat_rows:
-        code = code_of[m.task_id]
-        thread = store.threads.setdefault(code, PromptThread())
-        thread.chat.append(
-            ChatMessage(
-                id=str(m.id),
-                role=m.role,  # type: ignore[arg-type]
-                text=m.text,
-                sources=list(m.sources) if m.sources is not None else None,
-                prompt_addition=m.prompt_addition,
-                prompt_version=m.prompt_version,
-            )
-        )
-        snap.chat.setdefault(code, set()).add(str(m.id))
-
-    for n in db.scalars(
-        select(NotificationRow).where(NotificationRow.task_id.in_(code_of)).order_by(NotificationRow.created_at.desc())
-    ):
-        note = Notification(
-            id=str(n.id),
-            to_id=str(n.recipient_member_id),
-            from_id=str(n.sender_member_id) if n.sender_member_id else "",
-            type=n.type,  # type: ignore[arg-type]
-            task_id=code_of[n.task_id] if n.task_id else "",
-            ref_id=str(n.ref_id) if n.ref_id else None,
-            text=n.text,
-            created_at=_iso(n.created_at) or "",
-            status=n.status,  # type: ignore[arg-type]
-        )
-        store.notifications.append(note)
-        snap.notifications[note.id] = _dump(note)
-
-    for rec in db.scalars(
-        select(RecordRow).where(RecordRow.task_id.in_(code_of)).order_by(RecordRow.created_at, RecordRow.id)
-    ):
-        store.records.append(
-            AcceptanceRecord(
-                id=str(rec.id),
-                task_id=code_of[rec.task_id],
-                items=[AcceptanceItem(**item) for item in rec.items],
-                decision=rec.decision,  # type: ignore[arg-type]
-                reason=rec.reason,
-                reviewer_id=str(rec.reviewer_member_id) if rec.reviewer_member_id else "",
-                at=_iso(rec.created_at) or "",
-            )
-        )
-        snap.records.add(str(rec.id))
-
-    for ch in db.scalars(
-        select(CriteriaChangeRow)
-        .where(CriteriaChangeRow.task_id.in_(code_of))
-        .order_by(CriteriaChangeRow.created_at, CriteriaChangeRow.id)
-    ):
-        change = _criteria_change(ch, code_of)
-        store.criteria_changes.append(change)
-        snap.criteria_changes[change.id] = _dump(change)
-
-    store.docs = [
-        DocSnippet(name=name, text=text)
-        for name, text in db.execute(
-            select(DocumentRow.name, DocumentRow.extracted_text)
-            .where(DocumentRow.project_id == project_id, DocumentRow.extracted_text.is_not(None))
-            .order_by(DocumentRow.created_at)
-        )
-        if text
-    ]
+    )
     return store, snap
 
 
@@ -446,18 +562,29 @@ def load(db: Session, project_id: uuid.UUID, *, lock: bool = False) -> tuple[Mem
 def save(db: Session, store: MemoryStore, snap: Snapshot) -> None:
     """把和載入時不同的資料寫回資料庫（呼叫者負責 commit）"""
     project_id = snap.project_id
-    sprint_rows = {r.number: r for r in db.scalars(select(SprintRow).where(SprintRow.project_id == project_id))}
+    sprint_rows = snap.sprint_rows
+    needed = set(store.sprints) | {t.sprint_id for t in store.tasks.values()}
+    if not needed <= sprint_rows.keys():
+        # 有載入時沒有的 Sprint（例如這次請求新增的）：重新查一次
+        sprint_rows = {r.number: r for r in db.scalars(select(SprintRow).where(SprintRow.project_id == project_id))}
     sprint_uuid = {number: r.id for number, r in sprint_rows.items()}
 
     _save_sprints(db, store, snap, sprint_rows)
     task_uuid = _save_tasks(db, store, snap, sprint_uuid)
     _save_acceptance_items(db, store, snap, task_uuid)
-    _save_backlog(db, store, snap, sprint_rows, task_uuid)
-    _save_plans(db, store, snap, task_uuid)
-    _save_threads(db, store, snap, task_uuid)
-    _save_notifications(db, store, snap, task_uuid)
-    _save_records(db, store, snap, task_uuid)
-    _save_criteria_changes(db, store, snap, task_uuid)
+    # 用到才讀的資料：這次請求沒讀進來就不可能被改過，直接跳過
+    if _loaded(store, "backlog"):
+        _save_backlog(db, store, snap, sprint_rows, task_uuid)
+    if _loaded(store, "plans"):
+        _save_plans(db, store, snap, task_uuid)
+    if _loaded(store, "threads"):
+        _save_threads(db, store, snap, task_uuid)
+    if _loaded(store, "notifications"):
+        _save_notifications(db, store, snap, task_uuid)
+    if _loaded(store, "records"):
+        _save_records(db, store, snap, task_uuid)
+    if _loaded(store, "criteria_changes"):
+        _save_criteria_changes(db, store, snap, task_uuid)
     db.flush()
 
 
@@ -495,7 +622,10 @@ def _save_tasks(
 ) -> dict[str, uuid.UUID]:
     """回傳 任務編號 → 資料列 id（含新增的），給延續事項、執行計畫、通知對應用"""
     project_id = snap.project_id
-    rows = {r.code: r for r in db.scalars(select(TaskRow).where(TaskRow.project_id == project_id))}
+    rows = snap.task_rows
+    if not store.tasks.keys() <= rows.keys():
+        # 這次請求新增了任務：重新查一次，確保不會和資料庫裡已有的編號重複
+        rows = {r.code: r for r in db.scalars(select(TaskRow).where(TaskRow.project_id == project_id))}
     task_uuid = {code: r.id for code, r in rows.items()}
 
     removed = [code for code in snap.tasks if code not in store.tasks]
