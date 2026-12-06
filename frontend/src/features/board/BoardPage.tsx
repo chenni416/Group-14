@@ -137,8 +137,11 @@ export function BoardPage() {
       <Card className="mb-6 flex flex-wrap items-center justify-between gap-6 p-5">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Sprint Goal</div>
-          <div className="mt-1 text-base font-medium text-gray-900">{active.goal || '—'}</div>
-          {ctx.project?.goal && <div className="mt-1 text-xs text-gray-500">專案目標：{ctx.project.goal}</div>}
+          {active.goal ? (
+            <div className="mt-1 text-base font-medium text-gray-900">{active.goal}</div>
+          ) : (
+            <div className="mt-1 text-sm text-gray-500">尚未設定（Leader 可以在 Sprint 總覽請 AI 產生或手動填寫）</div>
+          )}
         </div>
         <div className="w-full sm:w-72">
           <div className="mb-2 flex justify-between text-sm">

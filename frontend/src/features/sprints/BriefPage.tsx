@@ -11,6 +11,7 @@ import { isLead } from '@/lib/permissions';
 import { useOnboardingMutations } from '@/features/onboarding/hooks/useOnboarding';
 import { PullRequestDetail } from '@/features/task-studio/components/PullRequestDetail';
 import type { Member, Task } from '@/types';
+import { SprintGoalCard } from './components/SprintGoalCard';
 
 const HIDDEN = ['AI_DRAFT', 'DRAFT', 'DEFERRED'];
 
@@ -252,10 +253,7 @@ export function BriefPage() {
             <p className="text-sm leading-relaxed text-gray-800">{goal || '尚未設定'}</p>
           )}
         </Card>
-        <Card className="p-5">
-          <CardHeader title="Sprint Goal" description={`${sprint.name} 預期完成的目標`} className="mb-3" />
-          <p className="text-sm leading-relaxed text-gray-800">{sprint.goal || '尚未設定'}</p>
-        </Card>
+        <SprintGoalCard sprint={sprint} lead={lead} />
       </div>
 
       {visible.length === 0 ? (

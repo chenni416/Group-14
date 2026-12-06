@@ -126,6 +126,8 @@ export interface SprintService {
   removeBacklog(id: string): Promise<void>;
   /** AI 相依性分析：本次任務與上一個 Sprint 的相依性 */
   dependencies(id: number): Promise<Dependency[]>;
+  /** S-251：Sprint Goal 未填寫時，AI 依本輪 Story 與 Task 產生一句並寫回；已填寫時不覆蓋（409 GOAL_ALREADY_SET） */
+  generateGoal(id: number): Promise<Sprint>;
 }
 
 /**

@@ -159,3 +159,10 @@ class LlmChat(BaseModel):
     answer: str
     sources: list[str]
     revised_prompt: list[str] | None
+
+
+# ---------- Sprint Goal ----------
+
+
+class LlmSprintGoal(BaseModel):
+    goal: str
