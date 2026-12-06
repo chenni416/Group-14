@@ -1,8 +1,9 @@
-import { CalendarClock, ClipboardList, Layers, Plus, Sparkles, X } from 'lucide-react';
+import { CalendarClock, ClipboardList, History, Layers, ListChecks, Plus, Sparkles, SquareKanban, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Card, CardHeader, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
 import { useBacklog, useCurrentUser, useMemberMap, useMembers, useSprintContext, useSprints } from '@/hooks/queries';
 import type { Tone } from '@/lib/constants';
+import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
 import { isLead as isLeadRole } from '@/lib/permissions';
 import { capTotal, isUnfinished, PLANNING_STEPS } from '@/lib/planning';
@@ -137,7 +138,7 @@ export function SprintListPage() {
                         </>
                       )}
                     </div>
-                    <div className="flex flex-col items-stretch gap-2">
+                    <div className={cn('flex w-full flex-col items-stretch gap-2', s.status === 'planning' ? 'sm:w-auto' : 'sm:w-40')}>
                       {s.status === 'planning' ? (
                         lead && (
                           <Button variant="primary" onClick={() => navigate('/sprints/planning')}>
@@ -146,12 +147,23 @@ export function SprintListPage() {
                           </Button>
                         )
                       ) : (
-                        s.status === 'active' && <Button onClick={() => navigate('/board')}>開啟看板</Button>
+                        s.status === 'active' && (
+                          <Button onClick={() => navigate('/board')}>
+                            <SquareKanban className="h-4 w-4" strokeWidth={1.75} />
+                            開啟看板
+                          </Button>
+                        )
                       )}
-                      <Button size="sm" variant="ghost" onClick={() => navigate(`/sprints/${s.id}/brief`)}>
+                      {s.status === 'closed' && (
+                        <Button onClick={() => navigate(`/sprints/${s.id}/retro`)}>
+                          <History className="h-4 w-4" strokeWidth={1.75} />
+                          Sprint 回顧
+                        </Button>
+                      )}
+                      <Button onClick={() => navigate(`/sprints/${s.id}/brief`)}>
+                        <ListChecks className="h-4 w-4" strokeWidth={1.75} />
                         Task 總覽
                       </Button>
-                      {s.status === 'closed' && <Button onClick={() => navigate(`/sprints/${s.id}/retro`)}>Sprint 回顧</Button>}
                     </div>
                   </div>
                 </Card>
