@@ -1,38 +1,81 @@
-import { Check, ClipboardList, Pencil } from 'lucide-react';
+import { ClipboardList, GitPullRequest, Pencil } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { NegotiateDialog } from '@/components/domain/NegotiateDialog';
-import { Avatar, Badge, Button, Callout, Card, CardHeader, EmptyState, Input, PageHeader, PageSkeleton, ProgressBar, StatusBadge, Textarea } from '@/components/ui';
+import { Avatar, Badge, Button, Callout, Card, CardHeader, EmptyState, Input, PageHeader, PageSkeleton, StatusBadge, Textarea } from '@/components/ui';
 import { useCurrentUser, useMemberMap, useSprintContext, useSprints } from '@/hooks/queries';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
-import { useDisclosure } from '@/hooks/useDisclosure';
 import { NEGOTIATE_TARGETS } from '@/lib/constants';
 import { mention, relativeTime } from '@/lib/format';
 import { isLead } from '@/lib/permissions';
 import { useOnboardingMutations } from '@/features/onboarding/hooks/useOnboarding';
+import { PullRequestDetail } from '@/features/task-studio/components/PullRequestDetail';
 import type { Member, Task } from '@/types';
 
 const HIDDEN = ['AI_DRAFT', 'DRAFT', 'DEFERRED'];
-const CONFIRMED = ['ASSIGNED', 'TODO', 'IN_PROGRESS', 'IN_REVIEW', 'DONE'];
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+/** center：內容在同一列的高度內上下置中（交付成果的 PR 卡片與驗收條件互相對齊） */
+function Field({ label, center = false, children }: { label: string; center?: boolean; children: React.ReactNode }) {
   return (
-    <div>
+    <div className={center ? 'flex flex-col' : undefined}>
       <div className="mb-1 text-xs font-medium text-gray-500">{label}</div>
-      <div className="text-sm text-gray-800">{children}</div>
+      <div className={center ? 'flex flex-1 flex-col justify-center text-sm text-gray-800' : 'text-sm text-gray-800'}>{children}</div>
     </div>
   );
 }
 
-function BriefTask({ task, me, memberMap, onNegotiate }: { task: Task; me: Member; memberMap: Map<string, Member>; onNegotiate: (t: Task) => void }) {
+/** 審查者：依審查方式顯示指定審查者、Leader，或開放認領中的認領人 */
+function Reviewers({ task, memberMap }: { task: Task; memberMap: Map<string, Member> }) {
+  const { policy } = task;
+  const ids =
+    policy.mode === 'target'
+      ? policy.targets
+      : policy.mode === 'leader'
+        ? [task.reviewerId ?? [...memberMap.values()].find((m) => m.role === 'Leader')?.id].filter((id): id is string => !!id)
+        : task.reviewerId
+          ? [task.reviewerId]
+          : [];
+  if (!ids.length) return <span className="text-gray-500">{policy.mode === 'pool' ? '開放認領（尚未有人認領）' : '尚未指定'}</span>;
+  return (
+    <div className="space-y-1">
+      {ids.map((id) => (
+        <div key={id} className="flex items-center gap-2">
+          <Avatar member={memberMap.get(id)} size="xs" />
+          {memberMap.get(id)?.name ?? '成員'}
+          {policy.mode === 'target' && task.approvals.includes(id) && <Badge tone="sky">已核准</Badge>}
+        </div>
+      ))}
+      {policy.mode === 'target' && ids.length > 1 && <div className="text-xs text-gray-500">{policy.rule === 'all' ? '需全員核准' : '需 1 人核准'}</div>}
+    </div>
+  );
+}
+
+/** 交付成果：和詳情「已提交的交付」同樣的 PR 卡片（標題、分支、狀態、增刪行數）；沒有同步 GitHub 時顯示成員填的連結 */
+function DeliveredPr({ task }: { task: Task }) {
+  const { pr, delivery } = task;
+  if (pr) return <PullRequestDetail pr={pr} compact />;
+  if (!delivery?.prUrl) return <span className="text-gray-500">尚未提交</span>;
+  const isUrl = /^https?:\/\//.test(delivery.prUrl);
+  return (
+    <div className="flex items-start gap-2 rounded-2xl border border-gray-300 p-4 transition-colors hover:border-gray-400">
+      <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" strokeWidth={1.75} />
+      {isUrl ? (
+        <a href={delivery.prUrl} target="_blank" rel="noreferrer" className="min-w-0 break-all font-mono text-xs text-gray-700 hover:underline" onClick={(e) => e.stopPropagation()}>
+          {delivery.prUrl}
+        </a>
+      ) : (
+        <span className="min-w-0 break-all font-mono text-xs text-gray-700">{delivery.prUrl}</span>
+      )}
+    </div>
+  );
+}
+
+function BriefTask({ task, memberMap }: { task: Task; memberMap: Map<string, Member> }) {
   const drawer = useTaskDrawer();
-  const { accept } = useTaskActions();
   const assignee = memberMap.get(task.assigneeId);
-  const mine = task.assigneeId === me.id;
 
   return (
-    <Card className="space-y-4 p-5">
+    <Card className="cursor-pointer space-y-4 p-5 transition-colors hover:border-gray-300" onClick={() => drawer.open(task.id, 'spec')}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-xs text-gray-500">{task.id}</span>
         <StatusBadge state={task.state} />
@@ -43,7 +86,6 @@ function BriefTask({ task, me, memberMap, onNegotiate }: { task: Task; me: Membe
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="任務目標">{task.description}</Field>
         <Field label="範圍">{task.scope}</Field>
-        <Field label="範圍外">{task.outOfScope}</Field>
         <Field label="負責人與責任">
           <div className="mb-1 flex items-center gap-2">
             <Avatar member={assignee} size="xs" />
@@ -51,14 +93,21 @@ function BriefTask({ task, me, memberMap, onNegotiate }: { task: Task; me: Membe
           </div>
           {task.responsibility}
         </Field>
-        <Field label="交付成果">
-          <ul className="list-disc space-y-0.5 pl-5">
-            {task.deliverables.map((d) => (
-              <li key={d}>{d}</li>
-            ))}
-          </ul>
+        <Field label="審查者">
+          <Reviewers task={task} memberMap={memberMap} />
         </Field>
-        <Field label="驗收條件">
+        <Field label="交付成果" center>
+          {/* 點 PR 卡片直接開到「交付與驗收」的已提交交付，而不是規格 */}
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              drawer.open(task.id, 'delivery', 'pr');
+            }}
+          >
+            <DeliveredPr task={task} />
+          </div>
+        </Field>
+        <Field label="驗收條件" center>
           <ol className="list-decimal space-y-0.5 pl-5">
             {task.acceptanceCriteria.map((ac) => (
               <li key={ac}>{ac}</li>
@@ -69,38 +118,11 @@ function BriefTask({ task, me, memberMap, onNegotiate }: { task: Task; me: Membe
 
       {task.negotiation && (
         <div className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
-          {mention(memberMap.get(task.negotiation.byId)?.name)} 針對「{NEGOTIATE_TARGETS[task.negotiation.target ?? 'other']}」提出協商：{task.negotiation.reason}
+          {mention(memberMap.get(task.negotiation.byId)?.name)} 針對「
+          {NEGOTIATE_TARGETS[task.negotiation.target ?? 'other']}」提出協商：
+          {task.negotiation.reason}
         </div>
       )}
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4">
-        {mine && task.state === 'PENDING_MEMBER' ? (
-          <>
-            <Button variant="primary" size="sm" loading={accept.isPending} onClick={() => accept.mutate(task.id)}>
-              <Check className="h-3.5 w-3.5" strokeWidth={2} />
-              我已理解並接受
-            </Button>
-            <Button size="sm" onClick={() => onNegotiate(task)}>
-              協商（範圍、驗收條件、工時、負責人）
-            </Button>
-          </>
-        ) : task.state === 'PENDING_MEMBER' ? (
-          <Badge tone="orange" dot>
-            等待 {assignee?.name ?? '負責人'} 確認
-          </Badge>
-        ) : CONFIRMED.includes(task.state) ? (
-          <Badge tone="sky" dot>
-            已確認
-          </Badge>
-        ) : task.state === 'RETURNED' ? (
-          <Badge tone="red" dot>
-            協商中，等待 Leader 調整
-          </Badge>
-        ) : null}
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => drawer.open(task.id, 'spec')}>
-          查看詳情
-        </Button>
-      </div>
     </Card>
   );
 }
@@ -149,8 +171,6 @@ export function BriefPage() {
   const { data: sprints } = useSprints();
   const memberMap = useMemberMap();
   const { updateProject } = useOnboardingMutations();
-  const negotiate = useDisclosure();
-  const [negotiating, setNegotiating] = useState<Task | null>(null);
   const [editing, setEditing] = useState(false);
   const goal = ctx.project?.goal ?? '';
   const [draft, setDraft] = useState(goal);
@@ -163,7 +183,7 @@ export function BriefPage() {
   if (!sprint)
     return (
       <>
-        <PageHeader eyebrow="Sprint 總覽" title="找不到這個 Sprint" />
+        <PageHeader eyebrow="Task 總覽" title="找不到這個 Sprint" />
         <Card>
           <EmptyState icon={ClipboardList} title="沒有這個 Sprint" />
           <div className="flex justify-center">
@@ -175,14 +195,13 @@ export function BriefPage() {
 
   const visible = tasks.filter((t) => !HIDDEN.includes(t.state));
   const deferred = tasks.filter((t) => t.state === 'DEFERRED');
-  const confirmed = visible.filter((t) => CONFIRMED.includes(t.state)).length;
   const lead = isLead(me);
 
   return (
     <>
       <PageHeader
         eyebrow={`${sprint.name} · ${sprint.start} – ${sprint.end}`}
-        title="Sprint 總覽"
+        title="Task 總覽"
         actions={
           <>
             <Button size="sm" onClick={() => navigate('/board')}>
@@ -239,17 +258,6 @@ export function BriefPage() {
         </Card>
       </div>
 
-      <Card className="mb-6 p-5">
-        <div className="mb-2 flex items-baseline justify-between text-sm">
-          <span className="font-medium text-gray-900">成員確認進度</span>
-          <span className="tabular-nums text-gray-600">
-            {confirmed}/{visible.length} 已確認
-          </span>
-        </div>
-        <ProgressBar value={confirmed} max={Math.max(visible.length, 1)} tone="sky" size="md" label="成員確認進度" />
-        <p className="mt-2 text-xs text-gray-500">每位負責人都要理解並接受任務；對範圍、驗收條件、工時或負責人有疑問時，可以直接協商。</p>
-      </Card>
-
       {visible.length === 0 ? (
         <Card>
           <EmptyState
@@ -261,16 +269,7 @@ export function BriefPage() {
       ) : (
         <div className="space-y-4">
           {visible.map((t) => (
-            <BriefTask
-              key={t.id}
-              task={t}
-              me={me}
-              memberMap={memberMap}
-              onNegotiate={(task) => {
-                setNegotiating(task);
-                negotiate.open();
-              }}
-            />
+            <BriefTask key={t.id} task={t} memberMap={memberMap} />
           ))}
         </div>
       )}
@@ -286,8 +285,6 @@ export function BriefPage() {
           </ul>
         </section>
       )}
-
-      <NegotiateDialog task={negotiating} open={negotiate.isOpen} onClose={negotiate.close} />
     </>
   );
 }

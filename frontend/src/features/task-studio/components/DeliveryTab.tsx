@@ -1,9 +1,10 @@
 import { CheckCircle2, ExternalLink, GitPullRequest, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, Textarea } from '@/components/ui';
 import { useProject } from '@/hooks/queries';
 import { useAcceptanceCheck, useAcceptanceRecords, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
 import { useTaskActions } from '@/hooks/useTaskActions';
+import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { AC_VERDICT, TEST_STATUS, isOpenIssue } from '@/lib/collab';
 import { REVIEW_POLICIES } from '@/lib/constants';
 import { mention, relativeTime } from '@/lib/format';
@@ -122,10 +123,16 @@ function Lines({ label, items }: { label: string; items: string[] }) {
 /** 已提交的交付內容 */
 function DeliverySummary({ task }: { task: Task }) {
   const d = task.delivery;
+  const { section } = useTaskDrawer();
+  const ref = useRef<HTMLDivElement>(null);
+  // 從 Task 總覽的 PR 卡片點進來（?section=pr）時直接捲到這一區
+  useEffect(() => {
+    if (section === 'pr' && d) ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [section, d]);
   if (!d) return null;
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
   return (
-    <Card className="space-y-3 p-5">
+    <Card ref={ref} className="scroll-mt-4 space-y-3 p-5">
       <CardHeader
         title="已提交的交付"
         description={d.auto ? `GitHub 同步偵測到 PR，${relativeTime(d.submittedAt)}自動送審` : `提交於 ${relativeTime(d.submittedAt)}`}

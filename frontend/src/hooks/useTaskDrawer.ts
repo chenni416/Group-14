@@ -13,20 +13,26 @@ export function defaultTab(state: TaskState): DrawerTab {
   return 'spec';
 }
 
-/** 任務詳情以 ?task=ID（與 ?tab=）開啟，任何頁面都能疊加顯示，連結可以直接分享 */
+/** 分頁內要捲動到的區塊（?section=）：pr 是「交付與驗收」的「已提交的交付」 */
+export type DrawerSection = 'pr';
+
+/** 任務詳情以 ?task=ID（與 ?tab=、?section=）開啟，任何頁面都能疊加顯示，連結可以直接分享 */
 export function useTaskDrawer() {
   const [params, setParams] = useSearchParams();
   const taskId = params.get('task');
   const raw = params.get('tab');
   const tab = DRAWER_TABS.find((t) => t === raw) ?? null;
+  const section = params.get('section') as DrawerSection | null;
 
   const open = useCallback(
-    (id: string, nextTab?: DrawerTab) =>
+    (id: string, nextTab?: DrawerTab, nextSection?: DrawerSection) =>
       setParams((prev) => {
         const next = new URLSearchParams(prev);
         next.set('task', id);
         if (nextTab) next.set('tab', nextTab);
         else next.delete('tab');
+        if (nextSection) next.set('section', nextSection);
+        else next.delete('section');
         return next;
       }),
     [setParams],
@@ -37,6 +43,7 @@ export function useTaskDrawer() {
       setParams((prev) => {
         const next = new URLSearchParams(prev);
         next.set('tab', nextTab);
+        next.delete('section');
         return next;
       }),
     [setParams],
@@ -48,10 +55,11 @@ export function useTaskDrawer() {
         const next = new URLSearchParams(prev);
         next.delete('task');
         next.delete('tab');
+        next.delete('section');
         return next;
       }),
     [setParams],
   );
 
-  return { taskId, tab, open, setTab, close };
+  return { taskId, tab, section, open, setTab, close };
 }
