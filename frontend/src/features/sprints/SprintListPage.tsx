@@ -1,7 +1,6 @@
 import { CalendarClock, ClipboardList, Layers, Plus, Sparkles, X } from 'lucide-react';
-import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Avatar, Badge, Button, Card, CardHeader, Modal, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
+import { Avatar, Badge, Button, Card, CardHeader, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
 import { useBacklog, useCurrentUser, useMemberMap, useMembers, useSprintContext, useSprints } from '@/hooks/queries';
 import type { Tone } from '@/lib/constants';
 import { sum } from '@/lib/format';
@@ -38,7 +37,6 @@ export function SprintListPage() {
   const memberMap = useMemberMap();
   const ctx = useSprintContext();
   const { removeBacklog } = useSprintMutations();
-  const [review, setReview] = useState<Sprint | null>(null);
 
   if (!sprints || !me || ctx.isLoading) return <PageSkeleton />;
 
@@ -147,19 +145,13 @@ export function SprintListPage() {
                             開啟 Planning Studio
                           </Button>
                         )
-                      ) : s.status === 'active' ? (
-                        <Button onClick={() => navigate('/board')}>開啟看板</Button>
                       ) : (
-                        <Button onClick={() => setReview(s)}>查看結果</Button>
+                        s.status === 'active' && <Button onClick={() => navigate('/board')}>開啟看板</Button>
                       )}
                       <Button size="sm" variant="ghost" onClick={() => navigate(`/sprints/${s.id}/brief`)}>
-                        Sprint 總覽
+                        Task 總覽
                       </Button>
-                      {s.status !== 'planning' && (
-                        <Button size="sm" variant="ghost" onClick={() => navigate(`/sprints/${s.id}/retro`)}>
-                          Retrospective
-                        </Button>
-                      )}
+                      {s.status === 'closed' && <Button onClick={() => navigate(`/sprints/${s.id}/retro`)}>Sprint 回顧</Button>}
                     </div>
                   </div>
                 </Card>
@@ -231,32 +223,6 @@ export function SprintListPage() {
         </div>
       </div>
 
-      <Modal open={!!review} onClose={() => setReview(null)} title={`${review?.name ?? ''} 回顧`}>
-        {review && (
-          <div className="space-y-3 text-sm">
-            <p className="rounded-2xl bg-gray-50 px-4 py-3">
-              <span className="block text-xs text-gray-500">SPRINT GOAL</span>
-              {review.goal || '—'}
-            </p>
-            {(() => {
-              const st = stats(review, ctx.allTasks);
-              return (
-                <>
-                  <p className="flex justify-between text-gray-600">
-                    <span>
-                      {review.start} – {review.end} · {st.tasks} 項任務
-                    </span>
-                    <b className="text-gray-900">
-                      {st.done}/{st.total} SP（{st.total ? Math.round((st.done / st.total) * 100) : 0}%）
-                    </b>
-                  </p>
-                  <ProgressBar value={st.done} max={st.total} size="md" label="完成度" />
-                </>
-              );
-            })()}
-          </div>
-        )}
-      </Modal>
     </>
   );
 }
