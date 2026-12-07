@@ -20,6 +20,7 @@ SCHEMA_FIELDS: dict[str, list[type]] = {
     "defer_tasks": [s.LlmDeferral],
     "context_chat": [s.LlmChat],
     "acceptance_check": [s.LlmAcItem],
+    "sprint_goal": [s.LlmSprintGoal],
 }
 
 

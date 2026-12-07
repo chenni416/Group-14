@@ -673,6 +673,22 @@ export const sprints: SprintService = {
     }),
 
   dependencies: (id) => respond(() => analyzeDependencies(id), 120),
+
+  // 模擬 AI 產生 Sprint Goal（規則同後端 services/sprint_goal.py）：取點數最多的兩個 Story
+  generateGoal: (id) =>
+    respond(() => {
+      requireLead('產生 Sprint Goal');
+      const sprint = findSprint(id);
+      if (sprint.goal.trim()) throw new ApiError('Sprint Goal 已經填寫，不會由 AI 覆蓋', 409, 'GOAL_ALREADY_SET');
+      const work = sprintTasks(id).filter((t) => t.state !== 'DEFERRED');
+      if (work.length < 2)
+        throw new ApiError(`本輪只有 ${work.length} 張 Task，內容太少，AI 產生的 Sprint Goal 會很空泛，請直接手動填寫`, 422, 'AI_INSUFFICIENT_INPUT');
+      const points = new Map<string, number>();
+      work.forEach((t) => points.set(t.story || t.title, (points.get(t.story || t.title) ?? 0) + t.storyPoints));
+      const [first, second] = [...points.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+      sprint.goal = second ? `完成「${first}」並上線「${second}」` : `完成「${first}」`;
+      return sprint;
+    }, 800),
 };
 
 /** 規劃步驟只前進不倒退（1 上輪統整、2 設定、3 Story、4 Task、5 發送） */

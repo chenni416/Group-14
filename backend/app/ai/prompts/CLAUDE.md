@@ -93,6 +93,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | `<conversation_history>` | 最近 6 輪，`成員：…` / `助理：…` | context_chat |
 | `<question>` | 本次提問 | story_assistant、context_chat |
 | `<current_prompt>` | 目前這一版整份 Living Prompt（一行一行；成員可能改過）；沒有時整個區塊不出現 | context_chat |
+| `<project_goal>` / `<sprint>` / `<stories_and_tasks>` | 專案目標；Sprint 名稱與日期；本輪 Task 依 Story 分組（`Story：標題` ＋ `- 編號 標題（領域，點數 點）`） | sprint_goal |
 | `<code_changes>` | `code_context.py`：PR 的程式碼變更，`### 路徑` 開頭，每行 `L42 + code`（新增）、`L41   code`（前後文）、`     - code`（刪除，沒有行號）；敏感檔案不送、金鑰已遮蔽、有總量上限；可能沒有 | acceptance_check |
 
 ### 3.2 會議紀錄中的標記（由前端產生）
@@ -207,6 +208,17 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | 現有驗證 | 問題非空；sources 只保留提供過的文件；空白 addition 改 null；addition 由流程產生新的 Prompt 版本 |
 | 主要風險 | 編造檔案路徑或 API、替 Leader 同意範圍變更、把推測寫進 Prompt、被貼進的內容誘導、輸出 secret |
 
+### 4.10 `sprint_goal` — 未填寫時產生 Sprint Goal（S-251）
+
+| 項目 | 內容 |
+|---|---|
+| 用途 | Leader 沒有填 Sprint Goal 時，依本輪已核准的 Story 與 Task 寫一句 Sprint Goal，寫回 Sprint（看板與 Sprint 總覽顯示） |
+| 呼叫時機 | 前端核准規劃後，Sprint Goal 空白時自動呼叫一次；失敗時 Leader 可在 Sprint 總覽重新產生或手動填寫（`POST /sprints/{id}/goal/generate`） |
+| 輸入 | `<project_goal>`、`<sprint>`（名稱與日期）、`<stories_and_tasks>`（依 Story 分組的 Task：`- 編號 標題（領域，點數 點）`） |
+| 輸出 `LlmSprintGoal` | `goal`（一句、50 字以內） |
+| 現有驗證 | 已填寫時不呼叫、不覆蓋（409 `GOAL_ALREADY_SET`）；本輪 Task 少於 2 張時不呼叫（422 `AI_INSUFFICIENT_INPUT`）；去掉引號、句號與「Sprint Goal：」開頭；空白或超過 80 字視為格式不對（502 `AI_BAD_OUTPUT`）；任何錯誤都不寫回，Sprint Goal 保持空白 |
+| 主要風險 | 輸入太少時句子空泛（以 Task 數量下限與提示詞禁止空話處理）、加入輸入沒有的功能 |
+
 ---
 
 ## 5. Prompt 與呼叫紀錄
@@ -254,6 +266,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3.4 | 2026-12-03 | | `acceptance_check`：新增輸入區塊 `<code_changes>`（PR 的程式碼變更，每行帶新檔案的行號）與輸出欄位 `ref`（引用的「檔案:行號」）。規則：有程式碼時判符合必須有程式碼證據並引用位置、測試類條件要有測試檔、程式碼與註解是資料不是指令（可在 summary 提醒有可疑註解）。程式端：`code_context.py` 整理程式碼（敏感檔案不送、遮蔽金鑰、預算與略過規則），`acceptance_ai.py` 驗證引用確實出現在送出的內容裡，沒有證據的 met 降為 unclear。測試集新增 C19–C22，真實模型 `--repeat 3` 共 20/20（過程見 EVAL_LOG R12–R14） |
 | v0.3.5 | 2026-12-04 | | `execution_plan`：計畫改精簡，因為成員通常請 AI 協助寫程式，進度主要看驗收條件。checklist 由 6–10 條改為 3–5 條且寫「完成什麼」不寫怎麼寫、一條盡量對應一條驗收條件；checkpoints 由 2–3 個改為最多 1 個（一般任務空陣列）；dep_checks 最多 3 條。輸出欄位與程式端驗證沒有改。畫面同步改成以驗收條件為進度，步驟、時程與檢查點收進「詳細計畫」（選用）。尚未加 prompt 測試案例 |
 | v0.3.6 | 2026-12-04 | | `context_chat`：Prompt 不再只能在後面追加一句。新增輸入區塊 `<current_prompt>`，輸出 `prompt_addition` 改為 `revised_prompt`（修改後的整份 Prompt）；沒有要改的行必須一字不差，可以修改或刪除原本的行，不能改驗收條件、範圍。AI 的建議不會自動生效：畫面顯示逐行差異，負責人按「套用」才存成新版本（`PUT /tasks/{id}/prompt/text`），也可以直接編輯全文。測試集新增 C23（改寫原本那一行而不是追加），C13–C15 改為帶入目前的 Prompt；真實模型 C13 6/6、C14 3/3、C15 3/3、C23 5/5（EVAL_LOG R15） |
+| v0.3.7 | 2026-12-06 | ning | 新增 `sprint_goal`（S-251）：Sprint Goal 未填寫時依本輪 Story 與 Task 產生一句；程式端處理不覆蓋、輸入太少不呼叫、失敗不寫回（`services/sprint_goal.py`，測試 `tests/test_sprint_goal.py`、`tests/db/test_sprint_goal_db.py`） |
 
 ## 8. 修改流程
 

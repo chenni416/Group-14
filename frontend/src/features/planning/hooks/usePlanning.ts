@@ -1,5 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useApiMutation } from '@/hooks/useApiMutation';
+import { errorText } from '@/lib/errors';
+import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
 import type {
@@ -10,6 +13,7 @@ import type {
   PlanningDraft,
   ReviseTaskInput,
   SetCarryInput,
+  Sprint,
   UpdateSprintInput,
   UpdateTaskInput,
 } from '@/types';
@@ -20,6 +24,7 @@ export const ANALYZE_KEY = ['planning', 'analyze'];
 
 export function usePlanningMutations() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { loadDraft, appendTasks, setStage, reset } = usePlanningStore();
 
   /* ---- 規劃草稿（Planning Studio） ---- */
@@ -45,10 +50,19 @@ export function usePlanningMutations() {
 
   const submit = useApiMutation({
     mutationFn: (draft: PlanningDraft) => api.planning.submitPlan(draft),
-    onSuccess: ({ count }) => {
+    onSuccess: ({ count }, draft) => {
       reset();
       toast(`已確認派工並通知成員（共 ${count} 張任務），進入確認與認領`);
       navigate('/inbox');
+      // S-251：Leader 沒有填 Sprint Goal 時，請 AI 依剛核准的 Story 與 Task 產生一句（已填寫的不會呼叫）
+      const sprint = qc.getQueryData<Sprint[]>(queryKeys.sprints)?.find((s) => s.id === draft.sprintId);
+      if (sprint && !sprint.goal.trim()) {
+        api.sprints
+          .generateGoal(draft.sprintId)
+          .then((s) => toast(`AI 已產生 Sprint Goal：${s.goal}`))
+          .catch((err) => toast(`Sprint Goal 沒有產生成功：${errorText(err)}。可以到 Sprint 總覽重新產生或手動填寫`))
+          .finally(() => void qc.invalidateQueries({ queryKey: queryKeys.sprints }));
+      }
     },
   });
 

@@ -37,7 +37,7 @@ from app.schemas.sprint import (
     UpdateSprintInput,
 )
 from app.services import burndown as burndown_service
-from app.services import planning_flow, projects, sprint_flow, sprints, task_lifecycle
+from app.services import planning_flow, projects, sprint_flow, sprint_goal, sprints, task_lifecycle
 
 router = APIRouter(tags=["Sprint"])
 
@@ -91,6 +91,17 @@ def update(
     if scope is None:
         return sprint_flow.update(store, sprint_id, body)
     return sprints.update(db, scope[1], scope[0], sprint_id, body)
+
+
+@router.post(
+    "/sprints/{sprint_id}/goal/generate",
+    operation_id="sprints.generateGoal",
+    summary="AI 產生 Sprint Goal（只在未填寫時，S-251）",
+    response_model=Sprint,
+)
+def generate_goal(sprint_id: int, store: ProjectStore, me: CurrentMember, llm: Llm) -> Sprint:
+    require_leader(me)
+    return sprint_goal.generate(store, sprint_id, llm)
 
 
 @router.post(

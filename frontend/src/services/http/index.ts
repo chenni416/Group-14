@@ -67,6 +67,7 @@ export const httpServices: Services = {
     decideBacklog: (id, decision) => data(http.put(`/backlog/${id}/decision`, { decision })),
     removeBacklog: (id) => data(http.delete(`/backlog/${id}`)),
     dependencies: (id) => data(http.get(`/sprints/${id}/dependencies`)),
+    generateGoal: (id) => data(http.post(`/sprints/${id}/goal/generate`, undefined, AI_REQUEST)),
   },
   tasks: {
     list: () => data(http.get('/tasks')),
