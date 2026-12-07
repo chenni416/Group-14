@@ -14,7 +14,6 @@ import { useUiStore, type BoardFilter } from '@/stores/ui.store';
 import type { Task } from '@/types';
 import { BoardSwimlanes } from './components/BoardSwimlanes';
 import { EndSprintDialog } from './components/EndSprintDialog';
-import { GithubSyncButton } from './components/GithubSyncButton';
 import { SprintBanner } from './components/SprintBanner';
 
 const FILTERS = [
@@ -98,7 +97,6 @@ export function BoardPage() {
         actions={
           <>
             <SegmentedControl<BoardFilter> options={FILTERS} value={boardFilter} onChange={setBoardFilter} aria-label="篩選" />
-            {active.status === 'active' && <GithubSyncButton project={ctx.project} />}
             <Button size="sm" onClick={() => navigate(`/sprints/${active.id}/brief`)}>
               <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
               Sprint 總覽

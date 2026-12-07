@@ -320,7 +320,7 @@ export interface GithubService {
   /** 從授權的 repo 中選擇要連結的 */
   chooseRepository(repoFullName: string): Promise<LinkResult>;
   unlink(): Promise<void>;
-  /** 同步 branch、commit、PR，並推進任務狀態（專案成員都可以觸發） */
+  /** 同步 branch、commit、PR，並推進任務狀態。平常由 webhook 自動同步，畫面上沒有按鈕；保留作為漏掉事件時的補救 */
   sync(): Promise<SyncResult>;
   /** 任務 branch 上的 commit */
   taskCommits(taskId: string): Promise<TaskCommits>;

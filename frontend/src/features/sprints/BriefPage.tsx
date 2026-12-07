@@ -51,7 +51,7 @@ function Reviewers({ task, memberMap }: { task: Task; memberMap: Map<string, Mem
   );
 }
 
-/** 交付成果：和詳情「已提交的交付」同樣的 PR 卡片（標題、分支、狀態、增刪行數）；沒有同步 GitHub 時顯示成員填的連結 */
+/** 交付成果：和詳情「已提交的交付」同樣的 PR 卡片（標題、分支、狀態、增刪行數）；沒有 GitHub 同步的 PR 時顯示成員填的連結 */
 function DeliveredPr({ task }: { task: Task }) {
   const { pr, delivery } = task;
   if (pr) return <PullRequestDetail pr={pr} compact />;
