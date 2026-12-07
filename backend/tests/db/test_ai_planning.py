@@ -97,6 +97,20 @@ def test_decompose_saves_ai_draft_tasks_and_dependencies(db: Session) -> None:
     assert "Prompt 保留幾版？ → 全部" in story_call[2]
 
 
+def test_dependencies_tab_reads_dependencies_from_the_database(db: Session) -> None:
+    """Sprint 規劃的「依賴與平行」：GitHub 登入的專案也要回傳資料庫裡的相依（原本一律回傳空清單）"""
+    team, _ = decomposed_team()
+    assert client.get("/api/sprints/1/dependencies", headers=team.lead).json() == []  # 還沒拆解：沒有任務
+    post(team.lead, "/api/sprints/1/decompose")
+
+    res = client.get("/api/sprints/1/dependencies", headers=team.lead)
+    assert res.status_code == 200, res.json()
+    deps = res.json()
+    assert [(d["scope"], d["taskId"], d["dependsOnId"], d["risk"]) for d in deps] == [("same", "S-112", "S-111", "mid")]
+    # 不存在的 Sprint 照樣回 404
+    assert client.get("/api/sprints/99/dependencies", headers=team.lead).status_code == 404
+
+
 def test_decompose_again_keeps_tasks_edited_by_the_leader(db: Session) -> None:
     team, _ = decomposed_team()
     post(team.lead, "/api/sprints/1/decompose")
