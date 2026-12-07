@@ -2,7 +2,7 @@
 
 這份文件從一台**什麼都還沒裝的 Linux 伺服器**開始，一步步架好正式網站：前端網頁和後端 API 放在同一個網址，main 每次通過 CI 就自動更新。
 
-GitHub webhook 會在下一個分支加入，見文末的[之後：GitHub webhook](#之後github-webhook)。
+網站架好之後，照[第 9 步](#9-github-webhook)開啟 GitHub webhook，任務狀態就會隨 push、PR 自動更新。
 
 ## 目錄
 
@@ -16,9 +16,9 @@ GitHub webhook 會在下一個分支加入，見文末的[之後：GitHub webhoo
 - [6. 修改 Supabase 與 GitHub App 的網址](#6-修改-supabase-與-github-app-的網址)
 - [7. 自動部署：GitHub self-hosted runner](#7-自動部署github-self-hosted-runner)
 - [8. 確認整套流程](#8-確認整套流程)
+- [9. GitHub webhook](#9-github-webhook)
 - [日常維運](#日常維運)
 - [疑難排解](#疑難排解)
-- [之後：GitHub webhook](#之後github-webhook)
 
 ---
 
@@ -324,6 +324,45 @@ runner 用你的帳號執行，這個帳號在第 2 步已經加進 docker 群�
 
 ---
 
+## 9. GitHub webhook
+
+GitHub 在 push、開 PR、審查、CI 完成時通知後端（`POST /api/github/webhook`），後端在背景同步對應專案的任務狀態。流程見 docs/github.md 9.1。
+
+Tunnel 和 Caddy 不用改：`/api/*` 已經會轉給後端。
+
+**9.1 產生 secret**：在伺服器上產生，直接填進設定檔，不用在電腦之間傳。
+
+```bash
+openssl rand -hex 32                 # 複製輸出
+nano /srv/taskline/backend.env       # 貼在 GITHUB_WEBHOOK_SECRET= 後面
+```
+
+這組 secret 不要 commit、不要貼到聊天或 Issue。忘記了就重新產生一組，GitHub 和 `backend.env` 一起更新。
+
+**9.2 GitHub App 設定**：GitHub → Settings → Developer settings → GitHub Apps → `taskline14`
+
+- General → **Webhook**：勾選 Active；Webhook URL 填 `https://taskline.example.com/api/github/webhook`；Secret 填上一步的值；Save changes
+- Permissions & events → **Subscribe to events**：勾選 Push、Pull request、Pull request review、Check run。
+  這幾個事件需要的權限（Contents、Pull requests、Checks 唯讀）連結 repo 時已經有了。如果有調整權限，repo 擁有者要到 repo 的 Settings → GitHub Apps 接受新權限，事件才會送來
+
+**9.3 讓設定生效**：改了 `backend.env` 要重新部署（Actions → Deploy → Run workflow）。
+
+**9.4 確認**：
+
+1. GitHub App → Advanced → **Recent Deliveries**：儲存 webhook 設定時 GitHub 會送一個 `ping`，回應應該是 202 `{"status":"ignored"}`
+2. 在任務 branch（例如 `feat/S221-login`）push 一個 commit：Recent Deliveries 出現 `push`，回應 202 `{"status":"received"}`；看板重新整理後，任務從 To Do 移到 In Progress
+3. 開 PR：任務自動送審（In Review）；合併進預設 branch 後變成 Done
+
+| 症狀 | 原因與處理 |
+|---|---|
+| Recent Deliveries 顯示 401 | 兩邊的 secret 不一樣，或改了 `backend.env` 沒有重新部署 |
+| 顯示 503 `WEBHOOK_NOT_CONFIGURED` | `backend.env` 沒有填 `GITHUB_WEBHOOK_SECRET` |
+| 顯示 404 | 網址打錯（要有 `/api`），或伺服器還是舊版 |
+| 202 但任務沒有動 | 看事件的處理結果：`select event, status, error from github_webhook_events order by received_at desc limit 10;`。`ignored` 表示沒有專案連結這個 repo；`failed` 看 `error`。也要確認 branch 名稱符合規則（`feat/S221-xxx`） |
+| 伺服器重啟期間的事件沒處理 | GitHub App 的 webhook 不會自動重送：到 Recent Deliveries 找到那一筆按 **Redeliver** |
+
+---
+
 ## 日常維運
 
 以下指令在伺服器上執行。`-p taskline` 是固定的專案名稱，在哪個目錄執行都可以；`--env-file` 只有在需要重新建置時才要加。
@@ -364,15 +403,3 @@ runner 用你的帳號執行，這個帳號在第 2 步已經加進 docker 群�
 | 頁面打得開，但所有資料都讀不到、顯示 500 | 看後端日誌；常見的是 `DATABASE_URL` 密碼錯誤，或共用資料庫還沒套用最新的遷移 |
 | 合併到 main 了但 Deploy 沒有跑 | CI 失敗（不會部署）；或 runner 離線（Runners 頁面顯示 Offline，到伺服器 `sudo ./svc.sh status`）；或 runner 少了 `taskline` label |
 | 部署成功但畫面還是舊版 | 瀏覽器快取：重新整理一次。`index.html` 設定為每次都重新確認，正常情況重新整理就會更新 |
-
----
-
-## 之後：GitHub webhook
-
-下一個分支會加上 `POST /api/github/webhook`。部署好之後還要做的設定（先記在這裡）：
-
-- GitHub App → General → **Webhook**：勾選 Active，URL 填 `https://taskline.example.com/api/github/webhook`，Secret 填一組隨機字串（例如 `openssl rand -hex 32` 產生的值）
-- 同一組 secret 填進伺服器 `/srv/taskline/backend.env` 的 `GITHUB_WEBHOOK_SECRET`，然後重新部署
-- GitHub App → Permissions & events → **Subscribe to events**：Push、Pull request、Pull request review、Check run（Installation 相關事件會自動送出）
-
-Tunnel 和 Caddy 不用再改：`/api/*` 已經會轉給後端。

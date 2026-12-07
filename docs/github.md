@@ -16,7 +16,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 | 2-1 | 新使用者歡迎頁、沒有專案時的空白狀態、建立專案與加入專案頁、刪除專案、移除成員 | 完成（`feat/new-user-welcome`） |
 | 2-2 | 成員邀請（邀請碼＋Leader 同意、指定 GitHub 帳號） | 完成，設計見[第 7 節](#7-成員邀請的設計) |
 | 3 | 安裝 GitHub App、連結 repo（建立專案時填寫 repo、專案設定重新連結） | 完成（`feat/github-repo-connect`），流程見[第 8 節](#8-連結-repo-的流程) |
-| 4 | 同步 PR／審查／CI／commit、PR 合併自動完成任務、進度顯示 | 手動同步完成（`feat/S111-pr-commit-sync`），流程見[第 9 節](#9-同步-pr-與-commit)；webhook 尚未開始 |
+| 4 | 同步 PR／審查／CI／commit、PR 合併自動完成任務、進度顯示 | 完成：同步規則（`feat/S111-pr-commit-sync`）、webhook 自動同步（`feat/github-webhook`），流程見[第 9 節](#9-同步-pr-與-commit) |
 | 5 | 以實際 repo 端對端測試 | 尚未開始 |
 
 ## 目錄
@@ -54,7 +54,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 ⑥ PR 合併到預設 branch 時，對應的任務自動改為完成（DONE）
      └─ tasks 寫入完成時間與來源；github_pull_requests 記錄合併資訊
 
-⑦ GitHub 透過 webhook 通知 PR 變動（部署後才會啟用）
+⑦ GitHub 透過 webhook 通知 push、PR、審查、CI 變動，系統自動執行⑤⑥
      └─ github_webhook_events
 ```
 
@@ -90,7 +90,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 | `github_installations` | GitHub App 安裝紀錄 | 必要 | |
 | `github_pull_requests` | PR 狀態快照 | 必要 | |
 | `github_commits` | 任務 branch 上的 commit | 必要 | 判斷任務開始開發、在「交付與驗收」列出 |
-| `github_webhook_events` | webhook 原始事件 | 必要（可晚一點建） | 部署後啟用 webhook 時使用 |
+| `github_webhook_events` | webhook 原始事件 | 必要 | 避免重複處理、記錄處理結果與失敗原因 |
 | `tasks` | 任務 | 其他成員負責 | 只需要確認有 `code` 欄位，見 3.9 |
 
 關係圖：
@@ -322,7 +322,7 @@ Leader 把 GitHub App 安裝到帳號或組織時建立。一個安裝可以授�
 
 ### 3.8 `github_webhook_events`：webhook 原始事件
 
-GitHub 每次通知都先寫入這張表再處理：可以用 `delivery_id` 避免重複處理，也方便除錯與重新處理。部署後啟用 webhook 時才會使用，可以晚一點建。
+GitHub 每次通知都先寫入這張表再處理：可以用 `delivery_id` 避免重複處理，也方便除錯與重新處理。處理流程見 [9.1](#91-觸發方式)。
 
 | 欄位 | 型別 | 必填 | 預設 | 說明 |
 |---|---|---|---|---|
@@ -337,7 +337,7 @@ GitHub 每次通知都先寫入這張表再處理：可以用 `delivery_id` 避�
 | `received_at` | timestamptz | ✓ | `now()` | |
 | `processed_at` | timestamptz | | | |
 
-索引：`received_at`、`(status, received_at)`。保留 30 天，之後由排程刪除。
+索引：`received_at`、`(status, received_at)`。預計保留 30 天，之後由排程刪除（排程尚未實作）。
 
 ### 3.9 `tasks`（其他成員負責）
 
@@ -494,7 +494,7 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 |---|---|
 | Callback URL | `http://localhost:5173/github/callback`（5174、5175 也加入；部署後加上正式網址） |
 | Request user authorization (OAuth) during installation | 勾選 |
-| Webhook | 部署前先不啟用 |
+| Webhook | Active；URL `https://<正式網址>/api/github/webhook`；Secret 與後端 `GITHUB_WEBHOOK_SECRET` 相同（見 docs/deploy.md 第 9 步） |
 | Repository permissions | Contents、Metadata、Pull requests、Checks、Commit statuses 皆為 Read-only |
 | Where can this GitHub App be installed | Any account |
 
@@ -509,9 +509,35 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 
 ### 9.1 觸發方式
 
-- 目前：Active Board 的「同步 GitHub」按鈕（`POST /api/github/sync`），專案成員都可以按；專案需開啟 Git 整合並已連結 repo
-- 之後：webhook（`push`、`pull_request`、`pull_request_review`、`check_run`）收到事件後呼叫同一套邏輯，按鈕保留作為補救
-- 同步失敗（GitHub 無法連線、權限被收回）時整個請求不寫入，畫面顯示錯誤
+平常由 **webhook** 自動同步；畫面上沒有同步按鈕。
+
+程式：`backend/app/api/routes/github.py`（`POST /api/github/webhook`）、`backend/app/services/github_webhook.py`（記錄與處理）、
+`backend/app/integrations/github/webhook.py`（簽章驗證）。
+
+1. **接收**：以 `GITHUB_WEBHOOK_SECRET` 驗證 `X-Hub-Signature-256`，接著寫入 `github_webhook_events`，然後回 202
+
+   | 情況 | 回應 | 事件狀態 |
+   |---|---|---|
+   | `push`、`pull_request`、`pull_request_review`、`check_run` | 202 `{"status":"received"}` | `received`，在背景處理 |
+   | 其他事件（例如設定 webhook 時的 `ping`） | 202 `{"status":"ignored"}` | `ignored` |
+   | 同一個 `X-GitHub-Delivery` 再送一次（Redeliver） | 202 `{"status":"duplicate"}` | 不變 |
+   | 簽章錯誤或缺少 | 401 `INVALID_SIGNATURE` | 不寫入 |
+   | 後端沒有設定 secret | 503 `WEBHOOK_NOT_CONFIGURED` | 不寫入 |
+   | 內容不是 JSON 物件 | 400 `INVALID_PAYLOAD` | 不寫入 |
+
+2. **處理**（回應之後在背景進行，因為 GitHub 等超過 10 秒就會當作失敗）
+   - 以事件的 `installation.id` 與 `repository.id` 找出已連結的專案（Git 整合開啟、`github_link_status = linked`）
+   - 每個專案執行一次**完整同步**（`github_sync.sync_project`，規則見 9.2、9.3）。同步可以重複執行、結果不變，
+     所以不依事件種類分別處理；專案的鎖讓同一專案的事件依序進行
+   - 結果寫回事件：全部成功 → `processed`；沒有對應的專案 → `ignored`；同步失敗 → `failed`，原因寫在 `error`，該專案的變更不寫入
+   - 有任務的 PR 出現新 commit 時，接著重新判定驗收條件（9.5）
+
+**補救**：`POST /api/github/sync` 保留在 API（專案成員都可以呼叫，畫面上沒有入口），和 webhook 執行同一套同步。適用情況：
+- 伺服器重新部署或停機時漏掉的事件。GitHub App 的 webhook 不會自動重送，也可以到 GitHub App → Advanced → Recent Deliveries 找到那一筆按 **Redeliver**
+- webhook 啟用前就存在的 PR（之後 repo 有任何新事件時也會一起同步）
+- 本機開發：GitHub 只能送到正式網址，本機收不到 webhook
+
+查詢最近失敗的事件：`select delivery_id, event, error, received_at from github_webhook_events where status = 'failed' order by received_at desc limit 20;`
 
 ### 9.2 讀取內容
 
@@ -541,6 +567,7 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 
 - 任務的「交付與驗收」顯示 PR（狀態、CI、GitHub 審查結果、增刪行數）與 branch 上的 commit（`GET /api/tasks/{id}/commits`）
 - 自動送審的交付內容標示「自動送審」
+- 畫面目前不會自動重新讀取：webhook 更新任務後，要重新整理或切換頁面才看得到（通知鈴另外有定時更新）
 
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 
@@ -551,11 +578,11 @@ AI 驗收檢查（`POST /api/tasks/{id}/acceptance/check`）會讀這個 PR 的�
 - 變更很大、額度不夠時的**讀取順序**：測試結果與紀錄檔（`results/`、`*.jsonl`、`*.log`）直接略過；其餘依「原始碼 → 測試 → 文件與資料」的順序，同一層再依**任務的領域**（前端任務先讀前端、後端任務先讀後端）與條件關鍵字排序。條件是中文、抽不出關鍵字時，領域是更可靠的線索。有檔案因為超過上限沒讀時，會在送給 AI 的內容結尾說明「只是一部分、找不到證據請給 unclear」，畫面也會提醒
 - 讀不到（沒連結 GitHub、沒有 PR、GitHub 連不上）時不會讓檢查失敗，退回只看 PR 摘要與檔名，並在結果說明原因
 
-同步（`POST /api/github/sync`）發現某任務 PR 的 head commit 變了，會把任務編號放在回應的 `newCommitTasks`，並在**背景**重新判定：
+同步發現某任務 PR 的 head commit 變了，會在**背景**重新判定（手動同步時，任務編號也會放在回應的 `newCommitTasks`）：
 
 | 規則 | 內容 |
 |---|---|
-| 觸發 | 只在同步時（目前沒有 webhook，所以不是即時；有 webhook 後再改成推送時觸發） |
+| 觸發 | 每次同步時：webhook 收到 push、PR 等事件後的背景同步（即時），或手動呼叫 `POST /api/github/sync` |
 | 處理對象 | 進行中或審查中，而且**已經有人按過「請 AI 幫我看」**的任務；沒有人要求過的不會替它花費 |
 | 控制 | 同一任務至少間隔 2 分鐘；每次同步最多 3 個任務 |
 | 鎖 | AI 呼叫期間不持有專案的鎖與資料庫連線，結論寫回時才重新載入並上鎖 |
