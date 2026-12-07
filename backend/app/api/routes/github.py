@@ -121,6 +121,7 @@ async def _raw_body(request: Request) -> bytes:
 )
 def webhook(
     db: Db,
+    background: BackgroundTasks,
     body: Annotated[bytes, Depends(_raw_body)],
     event: Annotated[str, Header(alias="X-GitHub-Event")],
     delivery_id: Annotated[str, Header(alias="X-GitHub-Delivery")],
@@ -137,4 +138,8 @@ def webhook(
         payload = None
     if not isinstance(payload, dict):
         raise ApiError("webhook 內容不是 JSON 物件", status=400, code="INVALID_PAYLOAD")
-    return WebhookAck(status=github_webhook.record(db, delivery_id, event, payload))
+    status = github_webhook.record(db, delivery_id, event, payload)
+    if status == "received":
+        # 先回應 GitHub（它等超過 10 秒就當作失敗），同步在背景進行
+        background.add_task(github_webhook.process, delivery_id)
+    return WebhookAck(status=status)
