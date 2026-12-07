@@ -1,17 +1,17 @@
-import { ClipboardList, GitPullRequest, Pencil } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ClipboardList, GitPullRequest } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Avatar, Badge, Button, Callout, Card, CardHeader, EmptyState, Input, PageHeader, PageSkeleton, StatusBadge, Textarea } from '@/components/ui';
+import { Avatar, Badge, Button, Callout, Card, EmptyState, Input, PageHeader, PageSkeleton, StatusBadge } from '@/components/ui';
 import { useCurrentUser, useMemberMap, useSprintContext, useSprints } from '@/hooks/queries';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { NEGOTIATE_TARGETS } from '@/lib/constants';
 import { mention, relativeTime } from '@/lib/format';
 import { isLead } from '@/lib/permissions';
-import { useOnboardingMutations } from '@/features/onboarding/hooks/useOnboarding';
 import { PullRequestDetail } from '@/features/task-studio/components/PullRequestDetail';
 import type { Member, Task } from '@/types';
 import { SprintGoalCard } from './components/SprintGoalCard';
+import { SprintTimeInfo } from './components/SprintTimeInfo';
 
 const HIDDEN = ['AI_DRAFT', 'DRAFT', 'DEFERRED'];
 
@@ -162,7 +162,7 @@ function DeferredRow({ task, me, memberMap }: { task: Task; me: Member; memberMa
   );
 }
 
-/** G1：Sprint 規劃會議結束後，一頁看到 Project Goal、Sprint Goal、每項任務的目標範圍責任交付與確認狀態 */
+/** G1：Sprint 規劃會議結束後，一頁看到 Sprint Goal、剩餘天數、每項任務的目標範圍責任交付與確認狀態 */
 export function BriefPage() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -171,11 +171,6 @@ export function BriefPage() {
   const { data: me } = useCurrentUser();
   const { data: sprints } = useSprints();
   const memberMap = useMemberMap();
-  const { updateProject } = useOnboardingMutations();
-  const [editing, setEditing] = useState(false);
-  const goal = ctx.project?.goal ?? '';
-  const [draft, setDraft] = useState(goal);
-  useEffect(() => setDraft(goal), [goal]);
 
   const sprint = sprints?.find((s) => s.id === sprintId);
   const tasks = useMemo(() => ctx.allTasks.filter((t) => t.sprintId === sprintId), [ctx.allTasks, sprintId]);
@@ -215,45 +210,12 @@ export function BriefPage() {
         }
       />
 
-      <div className="mb-6 grid gap-4 lg:grid-cols-2">
-        <Card className="p-5">
-          <CardHeader
-            title="Project Goal"
-            description="專案整體目標"
-            className="mb-3"
-            action={
-              lead &&
-              !editing && (
-                <Button size="xs" onClick={() => setEditing(true)}>
-                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  編輯
-                </Button>
-              )
-            }
-          />
-          {editing ? (
-            <div className="space-y-2">
-              <Textarea rows={3} value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Project Goal" />
-              <div className="flex justify-end gap-2">
-                <Button size="sm" onClick={() => setEditing(false)}>
-                  取消
-                </Button>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={!draft.trim()}
-                  loading={updateProject.isPending}
-                  onClick={() => updateProject.mutate({ goal: draft.trim() }, { onSuccess: () => setEditing(false) })}
-                >
-                  儲存
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm leading-relaxed text-gray-800">{goal || '尚未設定'}</p>
-          )}
-        </Card>
+      {/* S-252：只顯示這個 Sprint 的目標與時間；專案目標改到「專案設定」查看與編輯 */}
+      <div className="mb-6 grid gap-4 lg:grid-cols-[2fr_1fr]">
         <SprintGoalCard sprint={sprint} lead={lead} />
+        <Card className="p-5">
+          <SprintTimeInfo sprint={sprint} />
+        </Card>
       </div>
 
       {visible.length === 0 ? (

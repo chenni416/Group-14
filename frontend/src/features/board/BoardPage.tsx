@@ -10,6 +10,7 @@ import { isOpenIssue } from '@/lib/collab';
 import { blockedBy, demoToday, isBehind } from '@/lib/execution';
 import { sum } from '@/lib/format';
 import { isLead, needsMyReview } from '@/lib/permissions';
+import { SprintTimeInfo } from '@/features/sprints/components/SprintTimeInfo';
 import { useUiStore, type BoardFilter } from '@/stores/ui.store';
 import type { Task } from '@/types';
 import { BoardSwimlanes } from './components/BoardSwimlanes';
@@ -141,6 +142,7 @@ export function BoardPage() {
             <div className="mt-1 text-sm text-gray-500">尚未設定（Leader 可以在 Sprint 總覽請 AI 產生或手動填寫）</div>
           )}
         </div>
+        <SprintTimeInfo sprint={active} />
         <div className="w-full sm:w-72">
           <div className="mb-2 flex justify-between text-sm">
             <span className="text-gray-500">完成度</span>
