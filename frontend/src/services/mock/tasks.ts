@@ -748,6 +748,8 @@ export const notifications: NotificationService = {
     respond(() => {
       db.notifications.filter((n) => n.toId === db.sessionUserId).forEach((n) => (n.status = 'done'));
     }),
+  // 模擬資料都在同一個瀏覽器裡，沒有別人會送通知，不需要推播
+  subscribe: () => () => undefined,
 };
 
 function ensureGreeting(taskId: string) {

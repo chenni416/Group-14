@@ -202,6 +202,11 @@ export interface NotificationService {
   list(): Promise<Notification[]>;
   markRead(id: string): Promise<void>;
   markAllRead(): Promise<void>;
+  /**
+   * 即時推播（S-242）：通知新增或狀態改變時呼叫 onChange，斷線會自動重連並補上錯過的通知。
+   * 回傳取消訂閱的函式。
+   */
+  subscribe(onChange: () => void): () => void;
 }
 
 export interface StudioService {

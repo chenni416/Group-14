@@ -1,6 +1,7 @@
 """路由共用的 FastAPI 依賴。路由檔一律從這裡 import，不要各自重複定義。
 
 - `Db`：每個請求一個資料庫 session（請求結束時關閉）
+- `SessionFactory`：需要自己開關 session 的長連線（通知推播）用；測試可以換成包在交易裡的 session
 - `ProjectStore`：任務、規劃、派工、審查用的專案資料（`MemoryStore`）。GitHub 登入的成員：請求開始時從資料庫載入
   目前專案的資料，請求成功結束時把有變動的部分寫回（見 `repo/db_store.py`）；示範成員（X-Demo-User）用記憶體版
 - `ProjectId`：前端目前選擇的專案（`X-Project-Id` 標頭）。
@@ -9,18 +10,26 @@
   帳號層級的端點（/me、專案清單、邀請、通知）用 `AccountMember`，不檢查這個標頭
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentMember
-from app.db.session import get_db
+from app.db.session import get_db, get_sessionmaker
 from app.repo import MemoryStore, Store, db_store
 from app.services import projects
 
 Db = Annotated[Session, Depends(get_db)]
+
+
+def get_session_factory() -> Callable[[], AbstractContextManager[Session]]:
+    return get_sessionmaker()
+
+
+SessionFactory = Annotated[Callable[[], AbstractContextManager[Session]], Depends(get_session_factory)]
 
 ProjectId = Annotated[str | None, Header(alias="X-Project-Id")]
 

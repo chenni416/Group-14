@@ -126,6 +126,7 @@
 | 方法 | HTTP | 路徑 |
 |---|---|---|
 | `notifications.list` | GET | `/api/notifications` |
+| `notifications.subscribe` | GET | `/api/notifications/stream`（SSE 即時推播，S-242） |
 
 ## studio
 

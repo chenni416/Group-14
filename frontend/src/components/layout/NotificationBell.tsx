@@ -131,14 +131,20 @@ export function NotificationBell() {
   const currentId = useProjectStore((s) => s.currentId);
 
   // GitHub 登入時讀資料庫的通知；示範模式用寫死的通知
-  // 每 30 秒更新一次（分頁在背景時暫停），切回這個分頁、打開通知鈴時也會馬上更新
+  // 新通知由後端即時推播（S-242）；推播斷線時仍每 60 秒更新一次當作備援，切回分頁、打開通知鈴時也會馬上更新
   const { data } = useQuery({
     queryKey: queryKeys.notifications,
     queryFn: api.notifications.list,
     enabled: AUTH_ENABLED,
-    refetchInterval: 30_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: true,
   });
+
+  // 即時推播：通知新增或狀態改變時重新抓通知，未讀數字不用重新整理頁面就會更新
+  useEffect(() => {
+    if (!AUTH_ENABLED) return;
+    return api.notifications.subscribe(() => void qc.invalidateQueries({ queryKey: queryKeys.notifications }));
+  }, [qc]);
   const NOTICES: Notice[] = AUTH_ENABLED ? (data ?? []).map(toNotice) : DEMO_NOTICES;
   const isRead = (n: Notice) => (AUTH_ENABLED ? Boolean(n.read) || seenIds.includes(n.id) : readIds.includes(n.id));
   const unread = NOTICES.filter((n) => !isRead(n)).length;

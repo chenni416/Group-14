@@ -1,5 +1,6 @@
 import type { Services } from '../contracts';
 import { AI_REQUEST, SYNC_REQUEST, data, http } from './client';
+import { subscribeNotifications } from './notificationStream';
 
 /**
  * 真實後端實作。端點為預留的 REST 設計，串接時依後端 OpenAPI 調整即可，
@@ -109,6 +110,7 @@ export const httpServices: Services = {
     list: () => data(http.get('/notifications')),
     markRead: (id) => data(http.post(`/notifications/${id}/read`)),
     markAllRead: () => data(http.post('/notifications/read-all')),
+    subscribe: (onChange) => subscribeNotifications(onChange),
   },
   studio: {
     getPrompt: (taskId) => data(http.get(`/tasks/${taskId}/prompt`)),
