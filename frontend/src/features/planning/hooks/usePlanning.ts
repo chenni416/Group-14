@@ -2,11 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { errorText } from '@/lib/errors';
+import { applyCarry, patchCache, updateTasks } from '@/lib/optimistic';
 import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
 import type {
   BacklogDecision,
+  BacklogItem,
   CreateTaskInput,
   GenerateDraftInput,
   GenerateTasksInput,
@@ -14,6 +16,7 @@ import type {
   ReviseTaskInput,
   SetCarryInput,
   Sprint,
+  Task,
   UpdateSprintInput,
   UpdateTaskInput,
 } from '@/types';
@@ -121,14 +124,24 @@ export function usePlanningMutations() {
   });
   const restoreTask = useApiMutation({ mutationFn: api.tasks.restore });
   /* ---- 上輪統整 ---- */
+  // 帶入／延後、納入本輪：Leader 自己的規劃決定，按下去先更新畫面（樂觀更新），失敗時還原並提示；
+  // 同類請求排隊依序送出，連續修改時後端照按的順序存
   const setCarry = useApiMutation({
     mutationFn: ({ id, input }: { id: string; input: SetCarryInput }) => api.tasks.setCarry(id, input),
     invalidate: [['tasks']],
+    mutationKey: ['tasks', 'carry'],
+    scope: 'tasks-carry',
+    waitForRefetch: false,
+    optimistic: ({ id, input }, qc) => patchCache<Task[]>(qc, queryKeys.tasks, updateTasks([id], (t) => applyCarry(t, input))),
   });
   const setCarryMany = useApiMutation({
     mutationFn: ({ ids, carry }: { ids: string[]; carry: boolean }) =>
       Promise.all(ids.map((id) => api.tasks.setCarry(id, { carry }))),
     invalidate: [['tasks']],
+    mutationKey: ['tasks', 'carry'],
+    scope: 'tasks-carry',
+    waitForRefetch: false,
+    optimistic: ({ ids, carry }, qc) => patchCache<Task[]>(qc, queryKeys.tasks, updateTasks(ids, (t) => applyCarry(t, { carry }))),
     onSuccess: (_r, { ids, carry }) => toast(`已將 ${ids.length} 項任務設為${carry ? '帶入本輪' : '延後'}`),
   });
   const resendCarry = useApiMutation({
@@ -138,6 +151,11 @@ export function usePlanningMutations() {
   const decideBacklog = useApiMutation({
     mutationFn: ({ id, decision }: { id: string; decision: BacklogDecision }) => api.sprints.decideBacklog(id, decision),
     invalidate: [['backlog'], ['sprints']],
+    mutationKey: ['backlog', 'decide'],
+    scope: 'backlog-decide',
+    waitForRefetch: false,
+    optimistic: ({ id, decision }, qc) =>
+      patchCache<BacklogItem[]>(qc, queryKeys.backlog, (list) => list.map((b) => (b.id === id ? { ...b, decision } : b))),
   });
   const deferSuggested = useApiMutation({
     mutationFn: (sprintId: number) => api.planning.deferSuggested(sprintId),

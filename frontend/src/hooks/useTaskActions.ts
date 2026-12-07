@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { patchCache, updateTasks } from '@/lib/optimistic';
 import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import type { ReviewItemsInput } from '@/services';
@@ -58,17 +59,32 @@ export function useTaskActions() {
     mutationFn: api.tasks.startDevelopment,
     onSuccess: () => toast('已進入 In Progress，記得先複製 Prompt'),
   });
+  // 交付送審：按下去先顯示為審查中與送出的交付內容（樂觀更新）；後端成功後改用回傳的任務，失敗時還原並提示
   const submitReview = useApiMutation({
     mutationFn: ({ id, delivery }: { id: string; delivery?: SubmitDeliveryInput }) => api.tasks.submitForReview(id, delivery),
     invalidate: [['tasks'], ['notifications'], ['sprints'], ['execution']],
-    onSuccess: (t) =>
+    mutationKey: ['tasks', 'submitReview'],
+    waitForRefetch: false,
+    optimistic: ({ id, delivery }, qc) =>
+      patchCache<Task[]>(
+        qc,
+        queryKeys.tasks,
+        updateTasks([id], (t) => ({
+          ...t,
+          state: 'IN_REVIEW',
+          delivery: delivery ? { ...delivery, submittedAt: new Date().toISOString() } : t.delivery,
+        })),
+      ),
+    onSuccess: (t) => {
+      qc.setQueryData<Task[]>(queryKeys.tasks, (list) => list?.map((x) => (x.id === t.id ? t : x)));
       toast(
         t.policy.mode === 'leader'
           ? '已通知 Leader 審查'
           : t.policy.mode === 'pool'
             ? '已推送到團隊 Review 公共池'
             : '已通知指定審查者',
-      ),
+      );
+    },
   });
   const approve = useApiMutation({
     mutationFn: ({ id, items }: { id: string; items?: ReviewItemsInput }) => api.tasks.approveReview(id, items),

@@ -134,7 +134,7 @@ export function CarryReviewStep({ members }: { members: Member[] }) {
                   members={members}
                   load={load}
                   cap={cap}
-                  disabled={busy}
+                  disabled={busy || (setCarry.isPending && setCarry.variables?.id === t.id)}
                   onChoose={(c) => setCarry.mutate({ id: t.id, input: { carry: c === 'carry' } })}
                   onAssign={(id) => setCarry.mutate({ id: t.id, input: { carry: true, assigneeId: id } })}
                   onPoints={(points) => setCarry.mutate({ id: t.id, input: { carry: true, points } })}
@@ -154,7 +154,11 @@ export function CarryReviewStep({ members }: { members: Member[] }) {
           {backlogItems.length ? (
             <ul className="space-y-2">
               {backlogItems.map((b) => (
-                <BacklogRow key={b.id} item={b} disabled={busy} onChoose={(d) => decideBacklog.mutate({ id: b.id, decision: d })} />
+                <BacklogRow
+                  key={b.id}
+                  item={b}
+                  disabled={busy || (decideBacklog.isPending && decideBacklog.variables?.id === b.id)}
+                  onChoose={(d) => decideBacklog.mutate({ id: b.id, decision: d })} />
               ))}
             </ul>
           ) : (
