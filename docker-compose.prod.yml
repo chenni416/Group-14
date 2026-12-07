@@ -1,0 +1,53 @@
+# 正式環境（自己的 Linux 伺服器）：deploy/deploy.sh 會用這個檔案建置並啟動
+# 本機開發不要用這個檔案，請用 docker-compose.yml 與 README 的步驟
+#
+# 設定檔放在 repo 以外的 ${TASKLINE_CONFIG_DIR}（預設 /srv/taskline），步驟見 docs/deploy.md：
+#   backend.env      後端設定與密鑰（範本：deploy/backend.env.example）
+#   frontend.env     前端打包時用的公開值（範本：deploy/frontend.env.example）
+#   github-app.pem   GitHub App 的私鑰
+# 資料庫是團隊共用的雲端 Supabase，伺服器上不跑資料庫
+
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: ${TASKLINE_CONFIG_DIR:-/srv/taskline}/backend.env
+    environment:
+      APP_ENV: production
+      GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
+    # 在 Caddy 後面：信任它送來的 X-Forwarded-*，讓重新導向等網址用正確的 https 與網域
+    command: ["uv", "run", "--no-dev", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    volumes:
+      - ${TASKLINE_CONFIG_DIR:-/srv/taskline}/github-app.pem:/run/secrets/github-app.pem:ro
+      # AI 呼叫稽核紀錄（含使用者資料），留在伺服器上，重新部署不會消失
+      - ai-logs:/app/logs
+    # 不對外開 port：只有 web 容器能連到
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: ../deploy/web.Dockerfile
+      additional_contexts:
+        deploy: ./deploy
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?請在 frontend.env 設定 VITE_SUPABASE_URL}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:?請在 frontend.env 設定 VITE_SUPABASE_PUBLISHABLE_KEY}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    # 只綁 127.0.0.1：對外一律經過 Cloudflare Tunnel，區網或外網不能直接連這個 port
+    ports:
+      - "127.0.0.1:${TASKLINE_HTTP_PORT:-8080}:80"
+
+volumes:
+  ai-logs:

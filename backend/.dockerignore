@@ -4,3 +4,6 @@ __pycache__
 .pytest_cache
 .ruff_cache
 tests
+# 本機的 AI 稽核紀錄含使用者資料，不能進映像檔；私鑰也不能
+logs
+*.pem
