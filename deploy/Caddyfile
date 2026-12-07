@@ -1,0 +1,26 @@
+# 正式環境的入口：HTTPS 由 Cloudflare Tunnel 處理，這裡只聽 HTTP :80
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	encode zstd gzip
+
+	# 後端 API（同網域，所以不需要 CORS）。AI 呼叫最長約 120 秒，Caddy 預設不會提早切斷
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+
+	# 前端：打包後的檔名含雜湊，可以長期快取；其他路徑（含 index.html）每次都要重新確認
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		# SPA：找不到檔案的路徑（例如 /sprints/3）都回 index.html，交給 React Router
+		try_files {path} /index.html
+		file_server
+	}
+}

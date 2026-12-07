@@ -1,0 +1,36 @@
+# main 通過 CI 後，在自己的伺服器（self-hosted runner）上重新建置並啟動正式環境
+# 伺服器與 runner 的設定見 docs/deploy.md
+#
+# 安全：self-hosted runner 會在伺服器上執行程式碼，所以只允許「這個 repo 的 main 被 push」觸發，
+# 任何 PR（包含 fork 送來的）都不會跑到這台機器上。其他 workflow 請維持 runs-on: ubuntu-latest
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # 手動重新部署：Actions → Deploy → Run workflow（只接受 main）
+  workflow_dispatch:
+
+# 同一時間只跑一個部署；排隊中的新部署會等前一個做完
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: [self-hosted, taskline]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 部署 CI 檢查過的那一個 commit（不是觸發當下 main 的最新 commit）
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - run: ./deploy/deploy.sh
