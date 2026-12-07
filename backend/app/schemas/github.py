@@ -88,3 +88,10 @@ class TaskCommits(ApiModel):
     commits: list[BranchCommit]
     synced_at: str | None
     """專案最後一次同步時間；從未同步時為空"""
+
+
+class WebhookAck(ApiModel):
+    """POST /github/webhook 的回應（給 GitHub 的 Recent Deliveries 看，方便除錯）"""
+
+    status: Literal["received", "ignored", "duplicate"]
+    """received 已記錄、等待處理；ignored 不需要處理的事件；duplicate 同一個通知已經收過"""

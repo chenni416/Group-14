@@ -118,7 +118,8 @@ def render(routes: list[Route]) -> str:
         "（否則 400／403）；登入（帳號）＝帳號層級的端點（`/me`、專案清單、邀請、通知），不檢查 `X-Project-Id`；"
         "Leader＝另外要求專案角色為 Leader |",
         "",
-        "GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py` 內，所以這裡顯示為「登入」。",
+        "GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py` 內，所以這裡顯示為「登入」。"
+        "`POST /api/github/webhook` 由 GitHub 呼叫，不需要登入，改以 `X-Hub-Signature-256` 簽章驗證。",
         "",
     ]
     for group in sorted({r.group for r in routes}):

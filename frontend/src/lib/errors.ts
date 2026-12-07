@@ -15,7 +15,7 @@ const HINTS: Record<string, string> = {
   FORBIDDEN: '這個操作只有負責人、審查者或 Leader 可以做；如果你覺得應該可以，請通知 Leader',
   CONFLICT: '資料剛剛被別人改過，請重新整理頁面後再試一次',
   INVALID_STATE: '任務目前的狀態不能做這個操作，請重新整理頁面確認任務現在的狀態',
-  NO_DELIVERY: '請先有 PR（到看板按「同步 GitHub」）或送審，再請 AI 檢查',
+  NO_DELIVERY: '請先開 PR（會自動同步）或送審，再請 AI 檢查',
   NO_ACCEPTANCE_CRITERIA: '請 Leader 先為這個任務補上驗收條件',
   VALIDATION_ERROR: '請檢查有沒有漏填或填得太短、太長',
 };

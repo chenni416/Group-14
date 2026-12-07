@@ -56,7 +56,7 @@ function DeliveryForm({ task, githubLinked }: { task: Task; githubLinked: boolea
           {USE_MOCK
             ? '原型中只記錄文字，不會連到 GitHub；PR 內容與測試結果由 mock 資料產生。'
             : githubLinked
-              ? '開 PR 後到看板按「同步 GitHub」，系統會自動填入 PR 並送審；也可以在這裡手動送審。'
+              ? '開 PR 後系統會自動填入 PR 並送審；也可以在這裡手動送審。'
               : '專案沒有連結 GitHub，只記錄 PR 連結。'}
         </p>
       </Field>

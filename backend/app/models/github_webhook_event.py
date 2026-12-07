@@ -1,7 +1,7 @@
 """github_webhook_events：GitHub webhook 的原始事件。
 
 規格見 docs/github.md 3.8。每次通知先寫入這張表再處理：用 delivery_id 避免重複處理，也方便除錯與重新處理。
-部署後啟用 webhook 時才會使用；保留 30 天，之後由排程刪除。
+寫入與處理見 app/services/github_webhook.py；預計保留 30 天，之後由排程刪除（排程尚未實作）。
 """
 
 from datetime import datetime

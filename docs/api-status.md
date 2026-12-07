@@ -2,14 +2,14 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 126 個端點：**126 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 127 個端點：**127 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
 | 資料來源 | 資料庫＝讀寫 Supabase／Postgres 資料表；記憶體＝`MemoryStore`（全域、不分專案、重啟即重置）；「資料庫＋記憶體」＝GitHub 登入的成員走資料庫（請求開始時載入專案資料、成功後寫回），`X-Demo-User` 示範成員走記憶體 |
 | 驗證 | 無＝不需要登入（任何人可呼叫）；登入＝需要有效的 Supabase token，且 `X-Project-Id` 若有帶，必須是我所屬的專案（否則 400／403）；登入（帳號）＝帳號層級的端點（`/me`、專案清單、邀請、通知），不檢查 `X-Project-Id`；Leader＝另外要求專案角色為 Leader |
 
-GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py` 內，所以這裡顯示為「登入」。
+GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py` 內，所以這裡顯示為「登入」。`POST /api/github/webhook` 由 GitHub 呼叫，不需要登入，改以 `X-Hub-Signature-256` 簽章驗證。
 
 ## acceptance（3／3 已實作）
 
@@ -70,7 +70,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/tasks/{task_id}/execution-plan/items/{item_id}/toggle` | `execution.toggleItem` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks/{task_id}/execution-plan/checkpoints/{checkpoint_id}/toggle` | `execution.toggleCheckpoint` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 
-## github（6／6 已實作）
+## github（7／7 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
@@ -80,6 +80,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | DELETE | `/api/github/repository` | `github.unlink` | 已實作 | 資料庫 | 登入 |
 | POST | `/api/github/sync` | `github.sync` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | GET | `/api/tasks/{id}/commits` | `github.taskCommits` | 已實作 | 資料庫 | 登入 |
+| POST | `/api/github/webhook` | `github.webhook` | 已實作 | 資料庫 | 無 |
 
 ## invitations（6／6 已實作）
 
