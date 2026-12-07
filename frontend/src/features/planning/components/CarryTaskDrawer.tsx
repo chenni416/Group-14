@@ -54,16 +54,14 @@ export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props)
 
   const input = choice === 'carry' ? { carry: true, assigneeId: owner, points: n } : { carry: false };
   const mutation = returned ? resendCarry : setCarry;
-  const save = () =>
+  // 樂觀更新：按下去畫面就已經是新的決定，直接關閉；失敗時畫面還原並顯示錯誤
+  const save = () => {
     mutation.mutate(
       { id: task.id, input },
-      {
-        onSuccess: (t) => {
-          if (planning) toast(t.carry ? `已更新 ${t.id} 的帶入設定` : `${t.id} 已改為延後，不計入本輪`);
-          onClose();
-        },
-      },
+      { onSuccess: (t) => planning && toast(t.carry ? `已更新 ${t.id} 的帶入設定` : `${t.id} 已改為延後，不計入本輪`) },
     );
+    onClose();
+  };
 
   return (
     <Drawer
@@ -87,7 +85,6 @@ export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props)
             <Button onClick={onClose}>取消</Button>
             <Button
               variant="primary"
-              loading={mutation.isPending}
               disabled={choice === 'carry' && !pointsValid}
               onClick={save}
             >

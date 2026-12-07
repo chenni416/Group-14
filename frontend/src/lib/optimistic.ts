@@ -1,5 +1,6 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
-import type { SetCarryInput, Task } from '@/types';
+import { queryKeys } from '@/lib/queryKeys';
+import type { Notification, NotificationType, SetCarryInput, Task } from '@/types';
 
 /**
  * 樂觀更新的共用小工具：先停掉正在抓的資料（避免舊資料晚一步回來蓋掉畫面），
@@ -11,6 +12,22 @@ export async function patchCache<T>(qc: QueryClient, queryKey: QueryKey, update:
   if (before !== undefined) qc.setQueryData<T>(queryKey, update(before));
   return () => qc.setQueryData(queryKey, before);
 }
+
+/** 同時改好幾份快取（例如任務＋通知），回傳一次還原全部的函式 */
+export async function patchAll(...patches: Promise<() => void>[]): Promise<() => void> {
+  const rollbacks = await Promise.all(patches);
+  return () => rollbacks.forEach((rollback) => rollback());
+}
+
+/** 把某張任務指定類型、還沒處理的通知標成已處理（和後端 store.resolve_notifications 相同） */
+export const resolveNotifications = (qc: QueryClient, taskId: string, types: NotificationType[]) =>
+  patchCache<Notification[]>(qc, queryKeys.notifications, (list) =>
+    list.map((n) => (n.taskId === taskId && types.includes(n.type) && n.status === 'pending' ? { ...n, status: 'done' } : n)),
+  );
+
+/** 用後端回傳的任務取代快取裡的同一張（成功後以後端的結果為準） */
+export const replaceTask = (qc: QueryClient, task: Task) =>
+  qc.setQueryData<Task[]>(queryKeys.tasks, (list) => list?.map((t) => (t.id === task.id ? task : t)));
 
 /** 把任務清單裡指定的任務換成 update 的結果 */
 export const updateTasks = (ids: string[], update: (t: Task) => Task) => (list: Task[]) =>

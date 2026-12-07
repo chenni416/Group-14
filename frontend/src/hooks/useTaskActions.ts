@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { patchCache, updateTasks } from '@/lib/optimistic';
+import { patchAll, patchCache, replaceTask, resolveNotifications, updateTasks } from '@/lib/optimistic';
 import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import type { ReviewItemsInput } from '@/services';
@@ -43,9 +43,34 @@ export function useTaskActions() {
       toast(`已接受 ${t.id}`);
     },
   });
+  // 協商退回：按下去馬上顯示已退回、邀請通知標成已處理（和後端 task_lifecycle.negotiate 相同）；
+  // 後端成功後改用回傳的任務，失敗時還原並提示
   const negotiate = useApiMutation({
     mutationFn: ({ id, input }: { id: string; input: NegotiateInput }) => api.tasks.negotiate(id, input),
-    onSuccess: () => toast('已退回 Leader 重新指派'),
+    mutationKey: ['tasks', 'negotiate'],
+    waitForRefetch: false,
+    optimistic: ({ id, input }, qc) =>
+      patchAll(
+        patchCache<Task[]>(
+          qc,
+          queryKeys.tasks,
+          updateTasks([id], (t) => {
+            const reason = input.reason.trim();
+            // 上輪帶入／延後的確認只改 carryStatus；一般任務變成 RETURNED
+            if (t.carryStatus === 'pending') {
+              const byId = t.carryAssigneeId ?? t.assigneeId;
+              return { ...t, carryStatus: 'returned', negotiation: { byId, reason, suggestId: input.suggestId } };
+            }
+            const negotiation = { byId: t.assigneeId, reason, suggestId: input.suggestId, target: input.target };
+            return { ...t, state: 'RETURNED', negotiation };
+          }),
+        ),
+        resolveNotifications(qc, id, ['invite']),
+      ),
+    onSuccess: (t) => {
+      replaceTask(qc, t);
+      toast('已退回 Leader 重新指派');
+    },
   });
   const confirmPlan = useApiMutation({
     mutationFn: ({ id, status, note }: { id: string; status: 'agree' | 'object'; note: string }) => api.tasks.confirmPlan(id, status, note),
@@ -76,7 +101,7 @@ export function useTaskActions() {
         })),
       ),
     onSuccess: (t) => {
-      qc.setQueryData<Task[]>(queryKeys.tasks, (list) => list?.map((x) => (x.id === t.id ? t : x)));
+      replaceTask(qc, t);
       toast(
         t.policy.mode === 'leader'
           ? '已通知 Leader 審查'
