@@ -8,6 +8,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -22,7 +23,7 @@ from app.integrations.github.webhook import sign
 from app.main import app
 from app.models import GithubWebhookEvent, Project
 from app.models import Task as TaskRow
-from app.services import github_webhook
+from app.services import auto_check, github_webhook
 from tests.auth_helpers import use_fake_supabase
 from tests.db.test_github_sync import REPO_ID, T0, FakeGitHub, _branch, _commit, _linked_project, _pr, _task
 
@@ -47,6 +48,14 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     for name in ("installation_token", "list_branches", "branch_commits", "list_pull_requests", "pull_request_detail"):
         monkeypatch.setattr(gh, name, getattr(github, name))
     return github
+
+
+@pytest.fixture(autouse=True)
+def rechecks(monkeypatch: pytest.MonkeyPatch) -> list[tuple[uuid.UUID, list[str]]]:
+    """記錄要求重新判定驗收條件的任務（判定本身的行為見 tests/db/test_github_sync.py）"""
+    calls: list[tuple[uuid.UUID, list[str]]] = []
+    monkeypatch.setattr(auto_check, "run", lambda project_id, codes: calls.append((project_id, codes)) or [])
+    return calls
 
 
 @pytest.fixture(autouse=True)
@@ -226,3 +235,36 @@ def test_event_that_is_not_received_is_not_processed_again(db: Session, fake: Fa
     fake.branches[_branch(code)] = [_commit("c1", T0)]
     assert github_webhook.process("d-once") == {}
     assert _state(db, code) == "TODO"
+
+
+# ---------- 新 commit 後重新判定驗收條件 ----------
+
+
+def test_new_commit_on_a_pull_request_rechecks_the_task(
+    db: Session, fake: FakeGitHub, rechecks: list[tuple[uuid.UUID, list[str]]]
+) -> None:
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_PROGRESS")
+    fake.branches[_branch(code)] = [_commit("c1", T0)]
+    fake.prs = [_pr(1, _branch(code))]
+    _send("pull_request", PR_PAYLOAD, delivery="d-open")
+    assert rechecks == []  # 第一次看到這個 PR，不算新 commit
+
+    fake.branches[_branch(code)] = [_commit("c1", T0), _commit("c2", T0 + timedelta(hours=1))]
+    fake.prs = [_pr(1, _branch(code), head_sha="h2", updated_at=T0 + timedelta(hours=1))]
+    _send("push", PR_PAYLOAD, delivery="d-push2")
+    assert rechecks == [(pid, [code])]
+    assert _event(db, "d-push2").status == "processed"
+
+
+def test_failed_sync_does_not_recheck(
+    db: Session, fake: FakeGitHub, rechecks: list[tuple[uuid.UUID, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _linked_project(db)
+
+    def down(*_: object) -> list[gh.Branch]:
+        raise ApiError("無法連線到 GitHub", status=502, code="GITHUB_UNAVAILABLE")
+
+    monkeypatch.setattr(gh, "list_branches", down)
+    _send("push", PR_PAYLOAD, delivery="d-down")
+    assert rechecks == []

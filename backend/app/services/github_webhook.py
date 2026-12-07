@@ -8,6 +8,7 @@
    - 每個專案執行一次完整同步（github_sync.sync_project，和「同步 GitHub」按鈕同一套規則）。
      同步可以重複執行、結果不變，所以不必依事件種類分別處理；專案的鎖讓同一專案的事件依序進行
    - 全部成功 → processed；任何一個專案失敗 → failed，原因寫在 error（該專案的變更不寫入）
+   - 同步發現 PR 有新 commit 的任務，接著重新判定驗收條件（auto_check，S112；事件狀態先寫好，不等 AI）
 """
 
 import logging
@@ -24,7 +25,7 @@ from app.db.session import get_sessionmaker
 from app.models import GithubWebhookEvent
 from app.models import Project as ProjectRow
 from app.repo import db_store
-from app.services import github_sync
+from app.services import auto_check, github_sync
 
 log = logging.getLogger(__name__)
 
@@ -119,4 +120,8 @@ def process(delivery_id: str) -> dict[uuid.UUID, github_sync.SyncResult]:
                 event.status, event.error = "processed", None
             event.processed_at = datetime.now(UTC)
             db.commit()
+
+    for project_id, result in results.items():
+        if result.new_commit_tasks:
+            auto_check.run(project_id, list(result.new_commit_tasks))
     return results
