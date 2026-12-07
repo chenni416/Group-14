@@ -2,13 +2,19 @@
 
 - repo 連結（Leader 限定；流程見 app/services/github_link.py）
 - 同步 PR 與 commit（專案成員都可以觸發；流程見 app/services/github_sync.py）
+- webhook（GitHub 呼叫，不需要登入，以 X-Hub-Signature-256 簽章驗證；流程見 app/services/github_webhook.py）
 """
 
-from fastapi import APIRouter, BackgroundTasks
+import json
+from typing import Annotated, Any
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
 
 from app.api.deps import Db, ProjectId, ProjectStore
 from app.core.auth import AccountMember, CurrentMember
+from app.core.config import get_settings
 from app.core.errors import ApiError
+from app.integrations.github.webhook import verify_signature
 from app.schemas.github import (
     ChooseRepositoryInput,
     CompleteInstallationInput,
@@ -16,8 +22,9 @@ from app.schemas.github import (
     LinkResult,
     SyncResult,
     TaskCommits,
+    WebhookAck,
 )
-from app.services import auto_check, github_link, github_sync, projects
+from app.services import auto_check, github_link, github_sync, github_webhook, projects
 
 router = APIRouter(tags=["GitHub 整合"])
 
@@ -95,3 +102,39 @@ def task_commits(id: str, me: CurrentMember, db: Db, project_id: ProjectId = Non
     if member_id is None:  # 示範資料沒有連結 GitHub
         return TaskCommits(branch="", commits=[], synced_at=None)
     return github_sync.task_commits(db, projects.require_current_project_id(db, member_id, project_id), id)
+
+
+# ---------- webhook ----------
+
+
+async def _raw_body(request: Request) -> bytes:
+    """簽章要用原始位元組驗證；路由本身是同步函式（資料庫操作），所以由 dependency 讀取 body"""
+    return await request.body()
+
+
+@router.post(
+    "/github/webhook",
+    operation_id="github.webhook",
+    summary="接收 GitHub App 的 webhook（以簽章驗證，不需要登入）",
+    response_model=WebhookAck,
+    status_code=202,
+)
+def webhook(
+    db: Db,
+    body: Annotated[bytes, Depends(_raw_body)],
+    event: Annotated[str, Header(alias="X-GitHub-Event")],
+    delivery_id: Annotated[str, Header(alias="X-GitHub-Delivery")],
+    signature: Annotated[str | None, Header(alias="X-Hub-Signature-256")] = None,
+) -> WebhookAck:
+    secret = get_settings().github_webhook_secret
+    if not secret:
+        raise ApiError("伺服器沒有設定 GITHUB_WEBHOOK_SECRET", status=503, code="WEBHOOK_NOT_CONFIGURED")
+    if not verify_signature(secret, body, signature):
+        raise ApiError("webhook 簽章驗證失敗", status=401, code="INVALID_SIGNATURE")
+    try:
+        payload: Any = json.loads(body)
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        raise ApiError("webhook 內容不是 JSON 物件", status=400, code="INVALID_PAYLOAD")
+    return WebhookAck(status=github_webhook.record(db, delivery_id, event, payload))
