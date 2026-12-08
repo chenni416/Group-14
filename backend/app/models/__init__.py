@@ -7,6 +7,7 @@ from app.models.collab import Issue, IssueResponse, Notification, Proposal, Prop
 from app.models.criteria_change import TaskCriteriaChange
 from app.models.document import Document
 from app.models.execution import ExecutionPlan, PromptThread, TaskChatMessage
+from app.models.github_branch_check import GithubBranchCheck
 from app.models.github_commit import GithubCommit
 from app.models.github_installation import GithubInstallation
 from app.models.github_pull_request import GithubPullRequest
@@ -27,6 +28,7 @@ __all__ = [
     "Retro",
     "RetroAction",
     "RetroEntry",
+    "GithubBranchCheck",
     "GithubCommit",
     "GithubInstallation",
     "GithubPullRequest",

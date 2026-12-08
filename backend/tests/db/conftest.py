@@ -9,6 +9,7 @@
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 from alembic.config import Config
@@ -88,12 +89,19 @@ def db_engine() -> Iterator[Engine]:
 
 
 @pytest.fixture
-def db(db_engine: Engine) -> Iterator[Session]:
+def db(db_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     """包在交易裡的 session；程式中的 commit 只會變成 savepoint，測試結束時全部 rollback"""
     conn = db_engine.connect()
     trans = conn.begin()
     session = Session(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
     app.dependency_overrides[get_db] = lambda: session
+
+    @contextmanager
+    def same_session() -> Iterator[Session]:
+        yield session  # 測試的資料在同一個交易裡，背景工作要用同一個連線才看得到，也絕不能連到真正的資料庫
+
+    # 同步與 webhook 之後一定會執行新 branch 的 AI 檢查（services/branch_check.run），所以預設一律換成測試的 session
+    monkeypatch.setattr("app.services.branch_check.get_sessionmaker", lambda: same_session)
     yield session
     app.dependency_overrides.pop(get_db, None)
     session.close()

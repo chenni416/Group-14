@@ -6,6 +6,7 @@ import type {
   CriteriaChangeInput,
   AddRetroActionInput,
   BacklogDecision,
+  BranchCheck,
   BacklogItem,
   BurndownPoint,
   ChatMessage,
@@ -316,6 +317,10 @@ export interface GithubService {
   sync(): Promise<SyncResult>;
   /** 任務 branch 上的 commit */
   taskCommits(taskId: string): Promise<TaskCommits>;
+  /** 新 branch 的 AI 檢查結果（新的在前）；所有成員都看得到 */
+  branchChecks(): Promise<BranchCheck[]>;
+  /** 重新請 AI 檢查這個 branch（所有成員都可以按） */
+  recheckBranchCheck(id: string): Promise<BranchCheck>;
 }
 
 export interface ActivityService {

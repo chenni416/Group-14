@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.errors import ApiError
 from app.integrations.github.webhook import verify_signature
 from app.schemas.github import (
+    BranchCheck,
     ChooseRepositoryInput,
     CompleteInstallationInput,
     InstallUrl,
@@ -24,7 +25,7 @@ from app.schemas.github import (
     TaskCommits,
     WebhookAck,
 )
-from app.services import auto_check, github_link, github_sync, github_webhook, projects
+from app.services import auto_check, branch_check, github_link, github_sync, github_webhook, projects
 
 router = APIRouter(tags=["GitHub 整合"])
 
@@ -88,6 +89,8 @@ def sync(
     if result.new_commit_tasks:
         # 有新 commit 的任務，已經請 AI 檢查過的，在背景重新判定驗收條件（同步本身不用等）
         background.add_task(auto_check.run, current, list(result.new_commit_tasks))
+    # 新發現、沒有對應任務的 branch（以及之前還沒檢查完的），在背景請 AI 檢查；沒有等待中的 branch 時很快就結束
+    background.add_task(branch_check.run, current)
     return result
 
 
@@ -102,6 +105,39 @@ def task_commits(id: str, me: CurrentMember, db: Db, project_id: ProjectId = Non
     if member_id is None:  # 示範資料沒有連結 GitHub
         return TaskCommits(branch="", commits=[], synced_at=None)
     return github_sync.task_commits(db, projects.require_current_project_id(db, member_id, project_id), id)
+
+
+# ---------- 新 branch 的 AI 檢查 ----------
+
+
+@router.get(
+    "/github/branch-checks",
+    operation_id="github.branchChecks",
+    summary="沒有對應任務的 branch，與 AI 檢查的結果（專案成員都可以看）",
+    response_model=list[BranchCheck],
+)
+def branch_checks(me: CurrentMember, db: Db, project_id: ProjectId = None) -> list[BranchCheck]:
+    member_id = projects.parse_uuid(me.id)
+    if member_id is None:  # 示範資料沒有連結 GitHub
+        return []
+    return branch_check.list_checks(db, projects.require_current_project_id(db, member_id, project_id))
+
+
+@router.post(
+    "/github/branch-checks/{check_id}/recheck",
+    operation_id="github.recheckBranchCheck",
+    summary="請 AI 重新檢查這個 branch（專案成員都可以；規則與第一次相同，只會修改作者自己的任務）",
+    response_model=BranchCheck,
+)
+def recheck_branch_check(check_id: str, me: CurrentMember, db: Db, project_id: ProjectId = None) -> BranchCheck:
+    current = projects.require_current_project_id(db, _member_id(me), project_id)
+    cid = projects.parse_uuid(check_id)
+    if cid is None:
+        raise ApiError("找不到這個 branch 的檢查紀錄", status=404, code="NOT_FOUND")
+    branch_check.get_check(db, current, cid)  # 不是這個專案的 → 404
+    branch_check.recheck(current, cid)
+    db.expire_all()  # 檢查在另一個連線寫入結果，這個連線要重新讀取
+    return branch_check.get_check(db, current, cid)
 
 
 # ---------- webhook ----------

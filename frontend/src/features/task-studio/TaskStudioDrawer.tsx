@@ -2,6 +2,8 @@ import { Sparkles, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, IconButton, SegmentedControl, StatusBadge } from '@/components/ui';
+import { AiAddedMark } from '@/components/domain/AiAddedMark';
+import { TaskBranchLink } from '@/components/domain/TaskBranchLink';
 import { useCurrentUser, useMemberMap, useProject, useSprints, useTasks } from '@/hooks/queries';
 import { useIssues } from '@/hooks/useCollab';
 import { defaultTab, useTaskDrawer, type DrawerTab } from '@/hooks/useTaskDrawer';
@@ -79,6 +81,7 @@ export function TaskStudioDrawer() {
                     被阻礙
                   </Badge>
                 )}
+                <AiAddedMark count={task.aiAddedCriteria?.length} />
                 {task.origin === 'ai' && (
                   <Badge tone="violet">
                     <Sparkles className="h-3 w-3" strokeWidth={2} />
@@ -87,6 +90,9 @@ export function TaskStudioDrawer() {
                 )}
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-gray-900">{task.title}</h2>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <TaskBranchLink repoUrl={project?.githubRepoUrl} branch={task.branch} />
+              </div>
             </div>
             <IconButton aria-label="關閉" onClick={close}>
               <X className="h-4 w-4" strokeWidth={1.75} />

@@ -48,6 +48,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `github_installations` | GitHub App 安裝紀錄 | — |
 | `github_pull_requests` | PR 狀態快照 | `PullRequest` |
 | `github_commits` | 任務 branch 上的 commit | — |
+| `github_branch_checks` | 沒有對應任務的 branch 與 AI 檢查結果 | `BranchCheck` |
 | `github_webhook_events` | GitHub webhook 的原始事件 | — |
 
 共 28 張。另外 `alembic_version` 是 Alembic 記錄遷移進度的表。
@@ -81,7 +82,8 @@ members ─┬─< project_members >── projects ──○ github_installatio
                                       │            └─○ backlog_items
                                       ├─< documents（知識庫，sprint_id 為空）
                                       ├─< github_pull_requests
-                                      └─< github_commits
+                                      ├─< github_commits
+                                      └─< github_branch_checks
 github_webhook_events（獨立紀錄，以 installation_id、repo_id 對應）
 
 ─<  一對多      ──  一對一（主鍵就是外鍵）      ○  可為空的關聯
@@ -545,6 +547,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `ai_reason` | text | ✓ | `''` | AI 給的一句理由 |
 | `ai_checked_at` | timestamptz | | | AI 檢查（同步）時間，畫面顯示用 |
 | `ai_commit_sha` | text | | | AI 檢查時 PR 的 head commit，用來判斷結果是否過期 |
+| `ai_added` | boolean | ✓ | `false` | 這條條件是新 branch 的 AI 檢查加的（畫面標示「AI 新增」，`Task.aiAddedCriteria`）；這種條件還沒有 AI 驗收判斷時 `ai_verdict` 為 NULL；有人改寫這一條後歸零 |
 | `updated_at` | timestamptz | ✓ | `now()` | |
 
 目前用位置對應驗收條件；之後 Leader 可以修改驗收條件時，會再加上穩定的條件 id 與版本紀錄。
@@ -622,7 +625,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 
 ### GitHub 相關資料表
 
-`github_installations`、`github_pull_requests`、`github_commits`、`github_webhook_events` 的欄位與用途，依 [docs/github.md](github.md) 第 3 節的規格建立，這裡不重複列出。`github_pull_requests.task_id` 指向 `tasks.id`（SET NULL），由後端依 `task_code` 對應。
+`github_installations`、`github_pull_requests`、`github_commits`、`github_webhook_events`、`github_branch_checks` 的欄位與用途，依 [docs/github.md](github.md) 第 3 節的規格建立，這裡不重複列出。`github_pull_requests.task_id` 指向 `tasks.id`（SET NULL），由後端依 `task_code` 對應。
 
 ---
 

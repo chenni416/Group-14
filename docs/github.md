@@ -91,6 +91,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 | `github_installations` | GitHub App 安裝紀錄 | 必要 | |
 | `github_pull_requests` | PR 狀態快照 | 必要 | |
 | `github_commits` | 任務 branch 上的 commit | 必要 | 判斷任務開始開發、在「交付與驗收」列出 |
+| `github_branch_checks` | 沒有對應任務的 branch 與 AI 檢查結果 | 選用 | 見 3.10、9.6；成員自己開的 branch 也追蹤得到 |
 | `github_webhook_events` | webhook 原始事件 | 必要 | 避免重複處理、記錄處理結果與失敗原因 |
 | `tasks` | 任務 | 其他成員負責 | 只需要確認有 `code` 欄位，見 3.9 |
 
@@ -100,7 +101,8 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 members ─┬─< project_members >── projects ──○ github_installations
          ├─< project_invitations >─┘  │
          └─ (installed_by)            ├─< github_pull_requests >──○ tasks
-                                      └─< github_commits
+                                      ├─< github_commits
+                                      └─< github_branch_checks >──○ tasks（matched_task_id）
 github_webhook_events（獨立紀錄，以 installation_id、repo_id 對應）
 
 ─<  一對多      ○  可為空的關聯
@@ -340,6 +342,32 @@ GitHub 每次通知都先寫入這張表再處理：可以用 `delivery_id` 避�
 
 索引：`received_at`、`(status, received_at)`。預計保留 30 天，之後由排程刪除（排程尚未實作）。
 
+### 3.10 `github_branch_checks`：沒有對應任務的 branch 與 AI 檢查結果
+
+規格與流程見 9.6。每個 branch 一筆（`UNIQUE (repo_id, branch)`），同步第一次看到時建立。
+
+| 欄位 | 型別 | 必填 | 預設 | 說明 |
+|---|---|---|---|---|
+| `id` | uuid | ✓ | `gen_random_uuid()` | 主鍵 |
+| `project_id` | uuid | ✓ | | → `projects.id`（CASCADE） |
+| `repo_id` | bigint | ✓ | | GitHub repo id |
+| `branch` | text | ✓ | | branch 名稱，例如 `feat/login-page` |
+| `head_sha` | text | ✓ | | 發現（或最近一次檢查）時 branch 最新的 commit |
+| `author_login` | text | | | branch 作者的 GitHub 帳號：PR 作者，沒有 PR 時取 commit 最多的作者 |
+| `author_member_id` | uuid | | | 對應到的專案成員；找不到時為空；→ `members.id`（SET NULL） |
+| `pr_number`、`pr_title` | integer、text | | | 這個 branch 的 PR（沒有就空） |
+| `status` | text | ✓ | `pending` | `pending`、`linked`、`criteria_added`、`conflict`、`needs_attention`、`unassigned`、`failed`、`unclear`（CHECK） |
+| `matched_task_id` | uuid | | | `linked` 對應的任務、`criteria_added` 加了條件的任務；→ `tasks.id`（SET NULL） |
+| `added_criteria` | jsonb | ✓ | `[]` | 這次加進任務的驗收條件 |
+| `conflict_task_ids` | jsonb | ✓ | `[]` | 衝突或重複的任務編號（例如 `S-221`） |
+| `ai_verdict` | text | | | AI 原本的判斷；`status` 是程式依規則處理後的結果，兩者可以不同（例如 AI 說 `same_as_task`，但那是別人的任務 → `needs_attention`） |
+| `reason` | text | ✓ | `''` | 給成員看的說明 |
+| `attempts` | integer | ✓ | `0` | AI 呼叫失敗的次數（自動重試上限 3） |
+| `checked_at` | timestamptz | | | 最近一次處理的時間 |
+| `created_at` | timestamptz | ✓ | `now()` | |
+
+索引：`(project_id, created_at DESC)`。
+
 ### 3.9 `tasks`（其他成員負責）
 
 GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任務：
@@ -567,6 +595,47 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 - 修改後審查者再核准（或新的審查沒有要求修改），下次同步會回到 `IN_REVIEW`；PR 被關閉會回到 `IN_PROGRESS`
 - 有 PR 時，交付內容（`tasks.delivery`）依 PR 自動填入並跟著更新（PR 連結、CI 結果），AI 驗收檢查與畫面都用它
 - 不再依 Review 策略（Leader／公共池／指定成員）通知看板審查者；`reviewer_member_id`、`approvals`、`claimed_at` 等欄位保留在資料表，但不再使用
+
+### 9.6 新 branch 的 AI 檢查
+
+branch 與任務的對應原本只看名稱（`feat/S221-xxx` → `S-221`），成員自己開的 branch（例如 `feat/login-page`）會被忽略。現在**不必先開任務、也不必改 branch 名稱**：
+
+**對應**：`tasks.branch` 先查（任務明確記錄的 branch），查不到再用名稱格式。所以任務記錄了 `feat/login-page` 之後，這個 branch 的 commit、PR 與狀態推導（9.3）都照常運作；GitHub 上的 branch 名稱從不被修改。
+
+**發現**：同步（手動按鈕與 webhook 共用 `github_sync.sync_project`）看到沒有對應任務的 branch（不含預設 branch 與 `dependabot/`、`renovate/` 開頭的機器人 branch），每個記一筆 `pending`（`github_branch_checks`，回應的 `newBranches` 列出這次新發現的）。同步結束後在**背景**請 AI 檢查（`services/branch_check.py`）。
+
+**AI 判斷**（`prompts/branch_match.md`）：輸入 branch 名稱、PR 標題與說明、commit 訊息、變更的檔案路徑（同一次 compare 讀取），加上作者自己在進行中 Sprint 的任務，以及其他成員任務的精簡清單。輸出四選一：
+
+| 判斷 | 意思 |
+|---|---|
+| `same_as_task` | 這個 branch 做的就是某個既有任務的工作 |
+| `new_scope` | 不在任何任務內容裡，是新增的範圍（附 1–3 條建議的驗收條件與最相關的任務） |
+| `conflict` | 和別人的任務重複或衝突 |
+| `unclear` | 無法判斷 |
+
+**AI 的輸出不被信任，實際做什麼由程式的規則決定**（`branch_check.apply_verdict`）。作者＝GitHub 帳號（不分大小寫）對得上的專案成員；**只會修改作者自己的任務，絕不修改別人的任務**：
+
+| 判斷 | 條件 | 結果（`status`） |
+|---|---|---|
+| `same_as_task` | 作者自己的任務，而且 GitHub 上還沒有任何 branch／PR 在追蹤它 | 把任務的 `branch` 設成這個 branch（`linked`） |
+| `same_as_task` | 別人的任務，或任務已經有別的 branch／PR | 不修改，通知負責人與作者（`needs_attention`） |
+| `same_as_task`、`new_scope` | 找不到作者對應的成員，或（new_scope）作者在進行中 Sprint 沒有任務 | 不修改（`unassigned`） |
+| `new_scope` | 作者有自己的任務 | 新條件加到最相關的**作者自己的**任務（`criteria_added`），經由驗收條件修改紀錄留下來源（原因以「[AI 分支檢查]」開頭），並標示「AI 新增」（`Task.aiAddedCriteria`、`task_acceptance_items.ai_added`）；每個 branch 最多 3 條，去掉已有或重複的，總數不超過 12 條 |
+| `conflict` | 指到的任務存在 | 不修改，通知那些任務的負責人與作者（`conflict`） |
+| 任何判斷 | 任務編號不在進行中的 Sprint、AI 輸出不合規定 | 不採用（`unclear`） |
+
+**費用控制**：每個 branch **只自動檢查一次**；每次同步最多檢查 3 個 branch（其餘下次）；沒有 commit 的新 branch 先不檢查（記下檢查時間，輪到別的 branch）；最後一個 commit 超過 30 天的舊 branch 直接記為 `unclear`、不呼叫 AI。AI 呼叫期間不持有專案的鎖與資料庫連線（和 9.5 相同）。AI 失敗記為 `failed`（`attempts` 加 1），之後的同步最多自動重試 3 次，不影響同步本身。成員隨時可以按「重新檢查」。
+
+**API**（專案成員都可以用）：
+
+| 端點 | 說明 |
+|---|---|
+| `GET /api/github/branch-checks` | 目前專案的 branch 檢查，新的在前（示範資料與沒有連結 GitHub 時回傳 `[]`） |
+| `POST /api/github/branch-checks/{id}/recheck` | 請 AI 重新檢查這個 branch，規則與第一次相同，回傳更新後的紀錄；不是這個專案的 id 回 404 |
+
+`BranchCheck`：`{id, branch, branchUrl, authorLogin, authorMemberId, prNumber, prTitle, status, matchedTaskId, addedCriteria, conflictTaskIds, reason, checkedAt, createdAt}`。
+
+**限制**：`linked` 之後，這個 branch 的 commit 與 PR 要等**下一次同步**才會讀進來；AI 的判斷來自 commit 訊息、PR 說明與檔案路徑，不讀程式碼內容；第一次部署時，repo 裡原本就有的舊 branch 也會被記錄，但最後 commit 超過 30 天的不會花費 AI。
 
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 

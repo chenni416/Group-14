@@ -155,6 +155,16 @@ class LlmAcceptance(BaseModel):
     summary: str
 
 
+class LlmBranchMatch(BaseModel):
+    """新 branch 的檢查結果（prompts/branch_match.md）"""
+
+    verdict: Literal["same_as_task", "new_scope", "conflict", "unclear"]
+    task_id: str | None
+    new_criteria: list[str]
+    conflict_task_ids: list[str]
+    reason: str
+
+
 class LlmChat(BaseModel):
     answer: str
     sources: list[str]

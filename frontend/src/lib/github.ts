@@ -34,3 +34,12 @@ export function taskGithubLinks(repoUrl: string | null | undefined, taskId: stri
     newDiscussion: `${base}/discussions/new?category=general&title=${title}`,
   };
 }
+
+/** branch 在 GitHub 上的網址（https://github.com/owner/name/tree/branch）；repo 網址不是 GitHub 時回傳 null */
+export function branchGithubUrl(repoUrl: string | null | undefined, branch: string | null | undefined): string | null {
+  const name = branch?.trim();
+  const match = repoUrl?.trim().match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+  if (!name || !match) return null;
+  // branch 名稱裡的 / 是路徑分隔，保留；其餘字元編碼
+  return `https://github.com/${match[1]}/${match[2]}/tree/${name.split('/').map(encodeURIComponent).join('/')}`;
+}

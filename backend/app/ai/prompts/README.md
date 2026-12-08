@@ -42,6 +42,7 @@
 | `task_dependencies.md` | 本輪與上一輪 Task 的相依分析 | `POST /sprints/{id}/decompose` 內部 | `LlmTaskDependencies` | `mocks/handlers/sprint.ts` |
 | `execution_plan.md` | 成員的執行計畫 | `POST /tasks/{id}/execution-plan/suggest` | `LlmExecutionPlan` | `mocks/handlers/execution.ts` |
 | `acceptance_check.md` | 依驗收條件檢查交付內容 | `POST /tasks/{id}/acceptance/check` | `LlmAcceptance` | `mocks/handlers/acceptance.ts` |
+| `branch_match.md` | 新 branch 與任務的關係（就是某任務／新增範圍／衝突／無法判斷） | 同步（`POST /github/sync`、webhook）後的背景檢查、`POST /github/branch-checks/{id}/recheck` | `LlmBranchMatch` | — |
 | `context_chat.md` | 專案脈絡助理 | `POST /tasks/{id}/chat` | `LlmChat` | `mocks/handlers/chat.ts` |
 
 > Living Prompt（任務的 Prompt 版本）**不是**由 AI 生成的提示詞：它由程式把任務規格加上對話中累積的釐清結論組合而成（`services/task_flow.py` 的 `build_prompt`），所以沒有對應的 `.md`。

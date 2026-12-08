@@ -4,7 +4,8 @@
 所有寫入都以 GitHub 的資料為準、可以重複執行：同一份資料同步兩次，結果不變。
 
 流程：
-1. 列出 repo 的 branch，依命名規則（feat/S221-xxx → S-221）對應到任務
+1. 列出 repo 的 branch，對應到任務：先看任務明確記錄的 branch（tasks.branch），再看命名規則（feat/S221-xxx → S-221）；
+   都對不上的記錄在 github_branch_checks，同步之後由 services/branch_check.py 在背景請 AI 檢查
 2. 每個任務 branch 用 compare 讀取相對於預設 branch 多出的 commit，寫入 github_commits
 3. 列出 PR，寫入 github_pull_requests；對應到任務的 PR 另外讀取變更檔案、審查結果、CI
 4. 任務狀態完全由 GitHub 決定（derive_state，每次同步重新計算，可以往前也可以往回）：
@@ -26,11 +27,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
 from app.integrations.github import client
 from app.integrations.github.branch import parse_task_code
+from app.models import GithubBranchCheck as BranchCheckRow
 from app.models import GithubCommit as CommitRow
 from app.models import GithubPullRequest as PullRequestRow
 from app.models import Project as ProjectRow
@@ -43,6 +46,9 @@ from app.schemas.task import Task
 BOARD_STATES = ("TODO", "IN_PROGRESS", "IN_REVIEW")
 """會依 GitHub 同步調整的狀態；DEFERRED 與規劃中的狀態不動。
 DONE 只有「完成之後又開出新的 PR」時才會退回（見 reopening_pr）"""
+
+IGNORED_BRANCH_PREFIXES = ("dependabot/", "renovate/")
+"""機器人的 branch 不做 AI 檢查（沒有對應任務是正常的）"""
 
 _CHECKS_TEXT = {"passed": "CI 通過", "failed": "CI 失敗", "pending": "CI 執行中"}
 
@@ -61,6 +67,12 @@ class _Context:
     default_branch: str
     task_ids: dict[str, uuid.UUID]
     """任務編號 → tasks.id"""
+    branch_links: dict[str, str] = field(default_factory=dict)
+    """任務明確記錄的 branch 名稱 → 任務編號（tasks.branch）"""
+    unmapped: list[str] = field(default_factory=list)
+    """這次同步看到、沒有對應任務的 branch"""
+    branch_heads: dict[str, str] = field(default_factory=dict)
+    """沒有對應任務的 branch → 最新的 commit"""
     result: SyncResult = field(default_factory=SyncResult)
 
 
@@ -91,9 +103,15 @@ def sync_project(db: Session, store: MemoryStore, project_id: uuid.UUID) -> Sync
         default_branch=project.github_default_branch or "main",
         task_ids=dict(db.execute(select(TaskRow.code, TaskRow.id).where(TaskRow.project_id == project_id)).all()),  # type: ignore[arg-type]
     )
+    ctx.branch_links = dict(
+        db.execute(
+            select(TaskRow.branch, TaskRow.code).where(TaskRow.project_id == project_id, TaskRow.branch != "")
+        ).all()
+    )  # type: ignore[arg-type]
     _sync_commits(ctx)
     prs = _sync_pull_requests(ctx)
     db.flush()
+    _register_unmapped_branches(ctx)
     _advance_tasks(ctx, prs)
     project.github_last_synced_at = _now()
     project.github_sync_error = None
@@ -101,13 +119,30 @@ def sync_project(db: Session, store: MemoryStore, project_id: uuid.UUID) -> Sync
     return ctx.result
 
 
+# ---------- branch 與任務的對應 ----------
+
+
+def task_code_of_branch(name: str, links: dict[str, str], task_ids: dict[str, uuid.UUID]) -> str | None:
+    """branch 名稱 → 任務編號。先看任務明確記錄的 branch（tasks.branch：新 branch 的 AI 檢查會把任務的 branch
+    設成成員自己開的 branch，不必改 GitHub 上的名稱），再看名稱格式（feat/S221-xxx → S-221）"""
+    code = links.get(name)
+    if code in task_ids:
+        return code
+    code = parse_task_code(name)
+    return code if code in task_ids else None
+
+
 # ---------- commit ----------
 
 
 def _sync_commits(ctx: _Context) -> None:
     for branch in client.list_branches(ctx.token, ctx.repo):
-        code = parse_task_code(branch.name)
-        if branch.name == ctx.default_branch or code not in ctx.task_ids:
+        if branch.name == ctx.default_branch:
+            continue
+        code = task_code_of_branch(branch.name, ctx.branch_links, ctx.task_ids)
+        if code is None:
+            ctx.unmapped.append(branch.name)
+            ctx.branch_heads[branch.name] = branch.sha
             continue
         ctx.result.branches += 1
         # branch 最新的 commit 已經記錄過：這個 branch 沒有變動，不用再呼叫 compare
@@ -164,7 +199,7 @@ def _sync_pull_requests(ctx: _Context) -> list[PullRequestRow]:
     }
     mapped: list[PullRequestRow] = []
     for pr in client.list_pull_requests(ctx.token, ctx.repo):
-        code = parse_task_code(pr.head_branch)
+        code = task_code_of_branch(pr.head_branch, ctx.branch_links, ctx.task_ids)
         task_id = ctx.task_ids.get(code) if code else None
         row = existing.get(pr.github_id)
         new_head = row is not None and row.head_sha != pr.head_sha
@@ -219,6 +254,51 @@ def _fill_detail(row: PullRequestRow, detail: client.PullRequestDetail) -> None:
     row.checks_state = detail.checks_state
     row.merged_by_login = detail.merged_by_login
     row.merged_by_github_id = detail.merged_by_github_id
+
+
+# ---------- 沒有對應任務的 branch ----------
+
+
+def _register_unmapped_branches(ctx: _Context) -> None:
+    """第一次看到的 branch 記一筆待檢查（services/branch_check.py 在背景請 AI 檢查，每個 branch 只自動檢查一次）"""
+    names = [n for n in ctx.unmapped if not n.startswith(IGNORED_BRANCH_PREFIXES)]
+    if not names:
+        return
+    known = set(
+        ctx.db.scalars(
+            select(BranchCheckRow.branch).where(
+                BranchCheckRow.repo_id == ctx.project.github_repo_id, BranchCheckRow.branch.in_(names)
+            )
+        )
+    )
+    prs = {
+        r.head_branch: r
+        for r in ctx.db.scalars(
+            select(PullRequestRow)
+            .where(PullRequestRow.repo_id == ctx.project.github_repo_id, PullRequestRow.head_branch.in_(names))
+            .order_by(PullRequestRow.opened_at)
+        )
+    }
+    for name in names:
+        if name in known:
+            continue
+        pr = prs.get(name)
+        inserted = ctx.db.execute(
+            insert(BranchCheckRow)
+            .values(
+                project_id=ctx.project.id,
+                repo_id=ctx.project.github_repo_id,
+                branch=name,
+                head_sha=ctx.branch_heads.get(name, ""),
+                author_login=pr.author_login if pr else None,
+                pr_number=pr.number if pr else None,
+                pr_title=pr.title if pr else None,
+            )
+            .on_conflict_do_nothing(index_elements=["repo_id", "branch"])
+            .returning(BranchCheckRow.id)
+        ).scalar()
+        if inserted:
+            ctx.result.new_branches.append(name)
 
 
 # ---------- 任務狀態 ----------

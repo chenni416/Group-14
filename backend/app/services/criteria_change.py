@@ -28,6 +28,9 @@ EDITABLE_STATES = ("ASSIGNED", "TODO", "IN_PROGRESS", "IN_REVIEW")
 MAX_CRITERIA = 12
 MIN_TEXT = 2
 MAX_TEXT = 200
+BRANCH_AI_PREFIX = "[AI 分支檢查] "
+"""新 branch 的 AI 檢查（services/branch_check.py）新增條件時，修改紀錄的原因以這個開頭；
+條件本身是否「AI 新增」記在 task_acceptance_items.ai_added"""
 
 
 def _now() -> str:
@@ -126,6 +129,44 @@ def propose(store: MemoryStore, me: Member, task_id: str, body: CriteriaChangeIn
     _apply(store, task, change)
     change.decided_by, change.decided_at = me.id, change.created_at
     _notify_applied(store, task, change, me, requester=me.id)
+    store.criteria_changes.append(change)
+    return change
+
+
+def add_by_branch_ai(
+    store: MemoryStore, task: Task, author: Member, branch: str, text: str, reason: str
+) -> CriteriaChange:
+    """新 branch 的 AI 檢查新增一條驗收條件（加在 branch 作者自己的任務上）。
+
+    和成員直接新增走同一套檢查與紀錄；紀錄的修改人是 branch 作者（那是他的 branch），原因以 BRANCH_AI_PREFIX 開頭。
+    通知任務負責人與 Leader（作者自己不用通知）"""
+    position, clean = _validate(task, CriteriaChangeInput(op="add", text=text))
+    reason = f"{BRANCH_AI_PREFIX}branch「{branch}」{reason}".strip()
+    change = CriteriaChange(
+        id=str(uuid.uuid4()),
+        task_id=task.id,
+        kind="edit",
+        op="add",
+        position=position,
+        old_text="",
+        new_text=clean,
+        reason=reason,
+        status="pending",
+        requested_by=author.id,
+        created_at=_now(),
+    )
+    _apply(store, task, change)
+    task.acceptance_items[-1].ai_added = True
+    change.decided_by, change.decided_at = author.id, change.created_at
+    for member_id in _interested(store, task):
+        if member_id != author.id:
+            store.notify(
+                member_id,
+                "info",
+                task.id,
+                author.id,
+                f"AI 依 branch「{branch}」為 {task.id} 新增了驗收條件：{_short(clean, 40)}",
+            )
     store.criteria_changes.append(change)
     return change
 
