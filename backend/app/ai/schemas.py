@@ -200,6 +200,15 @@ class LlmBranchTask(BaseModel):
     suggested_prerequisites: list[LlmPrerequisite]
 
 
+class LlmScopeCheck(BaseModel):
+    """任務的 branch 有新 commit 之後，有沒有做了現有驗收條件沒涵蓋的事（prompts/scope_check.md）"""
+
+    new_criteria: list[str] = []
+    """新增的驗收條件；絕大多數情況沒有超出現有條件，給空陣列"""
+    reason: str = ""
+    """有新增條件時，1 句話說明依據（哪些 commit 做了什麼、為什麼現有條件沒涵蓋）；沒有新增時可以留空"""
+
+
 class LlmChat(BaseModel):
     answer: str
     sources: list[str]

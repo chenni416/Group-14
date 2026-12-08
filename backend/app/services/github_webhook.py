@@ -26,7 +26,7 @@ from app.db.session import get_sessionmaker
 from app.models import GithubWebhookEvent
 from app.models import Project as ProjectRow
 from app.repo import db_store
-from app.services import auto_check, branch_check, github_sync
+from app.services import auto_check, branch_check, github_sync, scope_check
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +106,8 @@ def sync_now(project_id: uuid.UUID) -> None:
     except Exception:  # noqa: BLE001 - 背景工作：任何錯誤都只記錄
         log.exception("新增任務後同步專案 %s 失敗", project_id)
         return
+    if result.scope_check_tasks:
+        scope_check.run(project_id, list(result.scope_check_tasks))  # 先檢查有沒有新範圍，再重新判定驗收條件
     if result.new_commit_tasks:
         auto_check.run(project_id, list(result.new_commit_tasks))
     branch_check.run(project_id)
@@ -149,6 +151,8 @@ def process(delivery_id: str) -> dict[uuid.UUID, github_sync.SyncResult]:
             db.commit()
 
     for project_id, result in results.items():
+        if result.scope_check_tasks:
+            scope_check.run(project_id, list(result.scope_check_tasks))
         if result.new_commit_tasks:
             auto_check.run(project_id, list(result.new_commit_tasks))
         branch_check.run(project_id)  # 新發現、沒有對應任務的 branch：請 AI 檢查（沒有等待中的就直接結束）

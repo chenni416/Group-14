@@ -103,6 +103,7 @@ def db(db_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> Iterator[Session]:
     # 同步與 webhook 之後一定會執行新 branch 的 AI 檢查（services/branch_check.run），所以預設一律換成測試的 session
     monkeypatch.setattr("app.services.branch_check.get_sessionmaker", lambda: same_session)
     monkeypatch.setattr("app.services.github_webhook.get_sessionmaker", lambda: same_session)
+    monkeypatch.setattr("app.services.scope_check.get_sessionmaker", lambda: same_session)
     yield session
     app.dependency_overrides.pop(get_db, None)
     session.close()
