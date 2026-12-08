@@ -128,7 +128,7 @@ function InfoTip({ label, className, children }: { label: string; className?: st
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
         className="flex h-7 w-7 items-center justify-center rounded-full text-violet-600 transition-colors duration-150 hover:bg-violet-50 hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
       >
-        <CircleAlert className="h-15 w-15" strokeWidth={1.75} />
+        <CircleAlert className="h-6 w-6" strokeWidth={1.75} />
       </button>
       {open && (
         <div
