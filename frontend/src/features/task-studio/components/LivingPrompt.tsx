@@ -31,7 +31,7 @@ const REPLACE_WARNING = '這一版的 Prompt 是你修改過的，重新產生�
  * Living Prompt：給 Coding Agent 的整份 Prompt，可以直接編輯全文。
  * 預設由任務規格 + 這次要完成的驗收條件 + 對話中確認的決定組出；每次修改（自己編輯，或套用 AI 在對話中建議的修改）
  * 都存成新版本，原本的版本保留，可以還原。第一版包含全部驗收條件；
- * 可以只選其中幾條重新產生，也可以依目前的驗收進度重新產生（已確認完成的條件標示「不用再做」）。
+ * 可以只選其中幾條重新產生，也可以依目前的驗收進度重新產生（AI 判斷已符合的條件標示「不用再做」）。
  */
 export function LivingPrompt({ task }: { task: Task }) {
   const taskId = task.id;
@@ -53,7 +53,7 @@ export function LivingPrompt({ task }: { task: Task }) {
   const meta = data.meta?.[current] ?? { scope: null, done: [], edited: false };
 
   const total = task.acceptanceCriteria.length;
-  const confirmed = task.acceptanceCriteria.map((_, i) => i).filter((i) => task.acceptanceItems?.[i]?.checked);
+  const confirmed = task.acceptanceCriteria.map((_, i) => i).filter((i) => task.acceptanceItems?.[i]?.ai === 'met');
   const unfinished = task.acceptanceCriteria.map((_, i) => i).filter((i) => !confirmed.includes(i));
   // 這份 Prompt 是依當時的進度產生的；驗收進度之後變了，提醒（不自動改）要不要重新產生
   const progressChanged = !sameSet(confirmed, meta.done.filter((i) => i < total));
@@ -143,13 +143,13 @@ export function LivingPrompt({ task }: { task: Task }) {
       {progressChanged && !picking && !editing && (
         <Callout tone="warning" className="mb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>驗收進度已經變了（目前已確認 {confirmed.length} / {total} 條），這份 Prompt 是依當時的進度產生的。</span>
+            <span>驗收進度已經變了（目前 AI 判斷符合 {confirmed.length} / {total} 條），這份 Prompt 是依當時的進度產生的。</span>
             <Button
               size="xs"
               disabled={!unfinished.length}
               loading={generate.isPending}
               onClick={() => regenerate(unfinished)}
-              title={unfinished.length ? '只針對還沒完成的條件重新產生' : '所有條件都已經確認完成'}
+              title={unfinished.length ? '只針對還沒完成的條件重新產生' : '所有條件 AI 都判斷符合'}
             >
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
               依目前進度重新產生
@@ -169,7 +169,7 @@ export function LivingPrompt({ task }: { task: Task }) {
                   <span>
                     <span className="mr-1.5 text-xs tabular-nums text-gray-400">{i + 1}.</span>
                     {ac}
-                    {confirmed.includes(i) && <Badge tone="sky" className="ml-2">已確認</Badge>}
+                    {confirmed.includes(i) && <Badge tone="sky" className="ml-2">AI 判斷符合</Badge>}
                   </span>
                 </label>
               </li>

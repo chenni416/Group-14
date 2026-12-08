@@ -1,16 +1,13 @@
 import { CheckCircle2, ExternalLink, GitPullRequest, XCircle } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Badge, Button, Callout, Card, CardHeader, EmptyState, Field, Input, Modal, Textarea } from '@/components/ui';
+import { useEffect, useRef } from 'react';
+import { Badge, Callout, Card, CardHeader, EmptyState } from '@/components/ui';
 import { useProject } from '@/hooks/queries';
-import { useAcceptanceCheck, useAcceptanceRecords, useIssues, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
-import { useTaskActions } from '@/hooks/useTaskActions';
+import { useAcceptanceCheck, useAcceptanceRecords, useRunAcceptanceCheck } from '@/hooks/useCollab';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
-import { AC_VERDICT, TEST_STATUS, isOpenIssue } from '@/lib/collab';
-import { REVIEW_POLICIES } from '@/lib/constants';
+import { AC_VERDICT, TEST_STATUS } from '@/lib/collab';
 import { mention, relativeTime } from '@/lib/format';
-import { canReview } from '@/lib/permissions';
 import { USE_MOCK } from '@/services';
-import { BOARD_STATES, EMPTY_ITEM, type AcceptanceCheck, type AcVerdict, type Member, type SubmitDeliveryInput, type Task } from '@/types';
+import { BOARD_STATES, EMPTY_ITEM, type AcceptanceCheck, type AcceptanceItemState, type AcVerdict, type Member, type Task } from '@/types';
 import { AcceptanceCriteria, type CriteriaReview } from './AcceptanceCriteria';
 import { CriteriaChangeDialog, CriteriaHistory } from './CriteriaEditor';
 import { useCriteriaEditing } from '../hooks/useCriteriaEditing';
@@ -21,89 +18,6 @@ interface Props {
   task: Task;
   me: Member;
   memberMap: Map<string, Member>;
-}
-
-/**
- * G5（成員端）：送審時提交交付內容。
- * 連結 GitHub 時，同步偵測到 PR 會自動填入並送審；這裡仍可手動送審（例如沒有連結 repo、或想先補充說明）。
- */
-function DeliveryForm({ task, githubLinked }: { task: Task; githubLinked: boolean }) {
-  const { submitReview } = useTaskActions();
-  const { data: issues = [] } = useIssues();
-  const prev = task.delivery;
-  const [form, setForm] = useState<SubmitDeliveryInput>({
-    prUrl: prev?.prUrl || task.pr?.url || '',
-    deliverables: task.deliverables.map((text) => ({ text, provided: prev?.deliverables.find((d) => d.text === text)?.provided ?? false })),
-    testNote: prev?.testNote ?? '',
-    unfinished: prev?.unfinished ?? '',
-    questions: prev?.questions ?? '',
-  });
-
-  const openIssues = issues.filter((i) => i.taskId === task.id && isOpenIssue(i)).length;
-  const warnings = [
-    !form.prUrl.trim() && '還沒有填 PR 連結（必填）',
-    form.deliverables.some((d) => !d.provided) && '有交付物尚未提供',
-    openIssues > 0 && `還有 ${openIssues} 個問題尚未結案`,
-    !form.testNote.trim() && '沒有填寫測試結果說明',
-  ].filter((w): w is string => !!w);
-
-  return (
-    <Card className="space-y-4 p-5">
-      <CardHeader title="提交交付並送審" description={`送出後將套用審查策略：${REVIEW_POLICIES[task.policy.mode].label}`} className="mb-0" />
-      <Field label="PR 連結" htmlFor="dl-pr">
-        <Input id="dl-pr" value={form.prUrl} onChange={(e) => setForm({ ...form, prUrl: e.target.value })} placeholder="https://github.com/owner/repo/pull/123" />
-        <p className="mt-1 text-xs text-gray-500">
-          {USE_MOCK
-            ? '原型中只記錄文字，不會連到 GitHub；PR 內容與測試結果由 mock 資料產生。'
-            : githubLinked
-              ? '開 PR 後系統會自動填入 PR 並送審；也可以在這裡手動送審。'
-              : '專案沒有連結 GitHub，只記錄 PR 連結。'}
-        </p>
-      </Field>
-      <div>
-        <div className="mb-1.5 text-xs font-medium text-gray-500">交付物（逐項對應任務的 Deliverables）</div>
-        <ul className="space-y-1.5">
-          {form.deliverables.map((d, i) => (
-            <li key={d.text}>
-              <label className="flex items-center gap-2 text-sm text-gray-800">
-                <input
-                  type="checkbox"
-                  checked={d.provided}
-                  onChange={(e) => setForm({ ...form, deliverables: form.deliverables.map((x, k) => (k === i ? { ...x, provided: e.target.checked } : x)) })}
-                  className="h-4 w-4 rounded border-gray-300 accent-neutral-900"
-                />
-                {d.text}
-              </label>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <Field label="測試結果說明" htmlFor="dl-test">
-        <Textarea id="dl-test" rows={2} value={form.testNote} onChange={(e) => setForm({ ...form, testNote: e.target.value })} placeholder="跑了哪些測試？結果如何？" />
-      </Field>
-      <Field label="未完成項目（一行一項）" htmlFor="dl-unfinished">
-        <Textarea id="dl-unfinished" rows={2} value={form.unfinished} onChange={(e) => setForm({ ...form, unfinished: e.target.value })} />
-      </Field>
-      <Field label="需要審查者確認的問題（一行一項）" htmlFor="dl-questions">
-        <Textarea id="dl-questions" rows={2} value={form.questions} onChange={(e) => setForm({ ...form, questions: e.target.value })} />
-      </Field>
-      {warnings.length > 0 && (
-        <Callout tone="warning" title="送出前提醒（仍可送出，審查者會看到這些項目）">
-          <ul className="list-disc space-y-0.5 pl-5">
-            {warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </Callout>
-      )}
-      <div className="flex justify-end">
-        <Button variant="primary" loading={submitReview.isPending} disabled={!form.prUrl.trim()} onClick={() => submitReview.mutate({ id: task.id, delivery: form })}>
-          <GitPullRequest className="h-4 w-4" strokeWidth={1.75} />
-          提交交付並送審
-        </Button>
-      </div>
-    </Card>
-  );
 }
 
 function Lines({ label, items }: { label: string; items: string[] }) {
@@ -135,11 +49,11 @@ function DeliverySummary({ task }: { task: Task }) {
     <Card ref={ref} className="scroll-mt-4 space-y-3 p-5">
       <CardHeader
         title="已提交的交付"
-        description={d.auto ? `GitHub 同步偵測到 PR，${relativeTime(d.submittedAt)}自動送審` : `提交於 ${relativeTime(d.submittedAt)}`}
-        action={d.auto ? <Badge tone="sky">自動送審</Badge> : undefined}
+        description={d.auto ? `GitHub 同步偵測到 PR，${relativeTime(d.submittedAt)}自動帶入` : `提交於 ${relativeTime(d.submittedAt)}`}
+        action={d.auto ? <Badge tone="sky">GitHub 同步</Badge> : undefined}
         className="mb-0"
       />
-      {/* 有同步到 PR 時顯示完整 PR；沒有連結 GitHub（手動送審）時只有成員填的連結 */}
+      {/* 有同步到 PR 時顯示完整 PR；沒有連結 GitHub時只有成員填的連結 */}
       {task.pr ? (
         <PullRequestDetail pr={task.pr} />
       ) : (
@@ -222,7 +136,7 @@ function CheckDetails({ check }: { check: AcceptanceCheck }) {
   );
 }
 
-/** 驗收紀錄：每次核准或要求修改都保留逐條判斷與證據 */
+/** 驗收紀錄（歷史）：以前在平台上核准或要求修改時保留的逐條判斷與證據；現在審查在 GitHub 進行，不會再新增 */
 function RecordsCard({ task, memberMap }: { task: Task; memberMap: Map<string, Member> }) {
   const { data: records = [] } = useAcceptanceRecords(task.id);
   if (!records.length) return null;
@@ -256,13 +170,14 @@ function RecordsCard({ task, memberMap }: { task: Task; memberMap: Map<string, M
   );
 }
 
-/** 一行說明目前驗收到哪裡、CI 有沒有過：審查者看「要決定幾條」，負責人看「還差幾條」 */
-function StatusStrip({ task, editable, check }: { task: Task; editable: boolean; check?: AcceptanceCheck }) {
+/** 一行說明 CI 有沒有過、AI 目前判斷幾條符合 */
+function StatusStrip({ task, items }: { task: Task; items: AcceptanceItemState[] }) {
   const total = task.acceptanceCriteria.length;
-  const done = task.acceptanceCriteria.filter((_, i) => task.acceptanceItems?.[i]?.checked).length;
-  const left = total - done;
-  const aiMismatch = check?.items.filter((i) => i.ai === 'mismatch').length ?? 0;
+  const met = items.filter((i) => i.ai === 'met').length;
+  const mismatch = items.filter((i) => i.ai === 'mismatch').length;
+  const checked = items.some((i) => i.ai);
   const ci = task.pr?.tests;
+  if (!ci && !checked) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 text-sm text-gray-700" role="status">
       {ci === 'failed' && (
@@ -277,138 +192,62 @@ function StatusStrip({ task, editable, check }: { task: Task; editable: boolean;
           CI 通過
         </Badge>
       )}
-      <span>
-        {left === 0
-          ? '所有驗收條件都已確認'
-          : editable
-            ? `${done} 條已確認，${left} 條需要你決定`
-            : `${done} / ${total} 條已確認，還差 ${left} 條`}
-      </span>
-      {aiMismatch > 0 && <span className="text-red-700">AI 認為其中 {aiMismatch} 條可能不符</span>}
+      {checked && <span>AI 判斷 {met} / {total} 條符合</span>}
+      {mismatch > 0 && <span className="text-red-700">其中 {mismatch} 條可能不符</span>}
     </div>
   );
 }
 
-/** PR 合併就自動完成的任務沒有經過審查：提醒所有人，Leader 可以事後補上審查紀錄 */
-function UnreviewedNotice({ task, me, ticks }: { task: Task; me: Member; ticks: { checked: boolean }[] }) {
-  const { retroactiveReview } = useTaskActions();
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState('');
-  const canFix = me.role === 'Leader' && task.assigneeId !== me.id;
-  return (
-    <>
-      <Callout tone="warning" title="這個任務沒有經過審查">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span>PR 合併後系統自動標為完成，但沒有人對照驗收條件審查過。</span>
-          {canFix && (
-            <Button size="sm" onClick={() => setOpen(true)}>
-              補審查
-            </Button>
-          )}
-        </div>
-      </Callout>
-      <Modal open={open} onClose={() => setOpen(false)} title="補審查" className="max-w-md">
-        <p className="text-sm leading-relaxed text-gray-600">
-          對照下面的驗收條件看過之後，簡單寫下結果。系統會把目前的勾選結果與你的說明存成驗收紀錄，任務維持完成。
-        </p>
-        <ul className="mt-3 space-y-1 text-sm">
-          {task.acceptanceCriteria.map((ac, i) => (
-            <li key={i} className="flex gap-2">
-              <span className="text-gray-500">{ticks[i]?.checked ? '☑' : '☐'}</span>
-              <span className="text-gray-700">{ac}</span>
-            </li>
-          ))}
-        </ul>
-        <Field label="審查說明" htmlFor="retro-note" className="mt-4">
-          <Textarea id="retro-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="例如：對照 PR 看過，三條都符合" />
-        </Field>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button onClick={() => setOpen(false)}>取消</Button>
-          <Button
-            variant="primary"
-            loading={retroactiveReview.isPending}
-            disabled={!note.trim()}
-            onClick={() =>
-              retroactiveReview.mutate(
-                { id: task.id, note, items: task.acceptanceCriteria.map((_, i) => ({ reviewer: ticks[i]?.checked ? 'met' : null, note: '' })) },
-                { onSuccess: () => setOpen(false) },
-              )
-            }
-          >
-            補上審查紀錄
-          </Button>
-        </div>
-      </Modal>
-    </>
-  );
-}
-
-/** G5：交付與驗收分頁（成員提交、AI 檢查、Reviewer 驗收與紀錄） */
+/** G5：交付與驗收分頁（驗收條件與 AI 檢查在最上面；任務狀態由 GitHub 的 commit 與 PR 決定） */
 export function DeliveryTab({ task, me, memberMap }: Props) {
-  const owner = task.assigneeId === me.id;
-  const reviewing = task.state === 'IN_REVIEW' || task.state === 'DONE';
   const { data: check } = useAcceptanceCheck(task.id);
   const runCheck = useRunAcceptanceCheck(task.id);
-  const setTick = useSetAcTick(task.id, me.id);
   const { edit, changes: criteriaChanges, isLeader, target: editTarget, closeDialog } = useCriteriaEditing(task, me);
-  const editable = canReview(task, me.id);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
   const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
 
-  // 開始開發之後就可以勾選與請 AI 幫忙看（不必等到送審）；負責人與審查者都可以。有 PR 或交付內容 AI 才有東西可以看
-  const working = task.state === 'IN_PROGRESS' || task.state === 'IN_REVIEW';
-  const involved = (owner || editable) && working;
+  // 團隊每位成員都可以請 AI 幫忙看（任何看板狀態）；有 PR 或交付內容 AI 才有東西可以看
+  const board = (BOARD_STATES as readonly string[]).includes(task.state);
   const items = task.acceptanceCriteria.map((_, i) => task.acceptanceItems?.[i] ?? EMPTY_ITEM);
   // AI 檢查時記下了 PR 的 commit；PR 現在的 commit 不一樣，代表之後又有新的提交
   const stale = !!task.pr?.headSha && items.some((it) => it.ai && it.aiCommit && it.aiCommit !== task.pr?.headSha);
-  const review: CriteriaReview | undefined =
-    working || task.state === 'DONE'
-      ? {
-          items,
-          canTick: involved,
-          onTick: (index, checked) => setTick.mutate({ index, checked }),
-          canAsk: involved && (!!task.delivery || !!task.pr),
-          asking: runCheck.isPending,
-          onAsk: () => runCheck.mutate(),
-          askError: runCheck.error,
-          check,
-          stale,
-          memberMap,
-          readOnlyNote: task.state === 'DONE' ? '任務已完成，驗收條件唯讀。' : undefined,
-        }
-      : undefined;
-
+  const hasMaterial = !!task.delivery || !!task.pr;
+  const review: CriteriaReview | undefined = board
+    ? {
+        items,
+        canAsk: hasMaterial,
+        askHint: hasMaterial ? undefined : '還沒有 PR：開 PR 之後，任何成員都可以請 AI 檢查驗收條件。',
+        asking: runCheck.isPending,
+        onAsk: () => runCheck.mutate(),
+        askError: runCheck.error,
+        check,
+        stale,
+      }
+    : undefined;
 
   return (
     <div className="space-y-6">
-      {task.state === 'DONE' && task.completionSource === 'github_merge' && <UnreviewedNotice task={task} me={me} ticks={items} />}
-      {working && <StatusStrip task={task} editable={editable} check={check} />}
-      {/* 上方左右兩欄：左邊是 branch 的 commit 與 PR，右邊是驗收條件，兩欄同高、內容多時在卡片內捲動；
-          沒有連結 GitHub 時驗收條件占滿。視窗窄時上下排列，高度依內容 */}
-      {showGithub ? (
-        <div className="grid gap-6 lg:h-[22rem] lg:grid-cols-2">
-          <GithubActivityCard task={task} memberMap={memberMap} className="lg:h-full" />
-          <AcceptanceCriteria task={task} showDescription={false} className="lg:h-full" review={review} edit={edit} />
-        </div>
-      ) : (
-        <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
-      )}
+      {/* 最上方：驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
+      <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
+      {board && <StatusStrip task={task} items={items} />}
       <CriteriaHistory taskId={task.id} changes={criteriaChanges} isLeader={isLeader} memberMap={memberMap} />
       <CriteriaChangeDialog task={task} target={editTarget} direct={isLeader} onClose={closeDialog} />
-      {task.state === 'IN_PROGRESS' && owner && <DeliveryForm task={task} githubLinked={githubLinked} />}
-      {task.state === 'IN_PROGRESS' && !owner && (
+      {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="lg:max-h-[22rem]" />}
+      {!task.delivery && !task.pr && (
         <Card>
-          <EmptyState icon={GitPullRequest} title="開發中" description="負責人提交交付並送審後，這裡會顯示交付內容與 AI 驗收檢查。" />
+          <EmptyState
+            icon={GitPullRequest}
+            title="還沒有 PR"
+            description={
+              githubLinked
+                ? '在任務的 branch 開 PR 後，這裡會自動顯示 PR 與交付內容。'
+                : '專案沒有連結 GitHub，沒有 PR 可以顯示。'
+            }
+          />
         </Card>
       )}
-      {!reviewing && task.state !== 'IN_PROGRESS' && (
-        <Card>
-          <EmptyState icon={GitPullRequest} title="還沒有交付內容" description="開始開發並送審後，這裡會顯示交付與驗收。" />
-        </Card>
-      )}
-      {task.state === 'IN_PROGRESS' && task.delivery && !owner && <DeliverySummary task={task} />}
-      {reviewing && <DeliverySummary task={task} />}
+      {task.delivery && <DeliverySummary task={task} />}
       {check && <CheckDetails check={check} />}
       <RecordsCard task={task} memberMap={memberMap} />
     </div>

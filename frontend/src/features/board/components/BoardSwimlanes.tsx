@@ -52,19 +52,10 @@ interface Props {
   isLeader: boolean;
   /** 「全部」時每位成員都顯示；其他篩選只顯示有符合任務的成員 */
   showEmptyRows: boolean;
-  memberMap: Map<string, Member>;
   issueCount: Map<string, number>;
   waitingOf: (task: Task) => Task[];
   behindOf: (task: Task) => boolean;
   onOpen: (taskId: string) => void;
-}
-
-/** 審查中任務的狀態摘要 */
-function reviewLabel(task: Task, memberMap: Map<string, Member>): string {
-  const { policy } = task;
-  if (policy.mode === 'leader') return '等待 Leader 專審';
-  if (policy.mode === 'target') return `指定審查 ${task.approvals.length}/${policy.targets.length}`;
-  return task.reviewerId ? `${memberMap.get(task.reviewerId)?.name ?? '成員'} 審查中` : '開放認領';
 }
 
 function LaneCard({
@@ -72,14 +63,12 @@ function LaneCard({
   openIssues,
   waitingOn,
   behind,
-  memberMap,
   onOpen,
 }: {
   task: Task;
   openIssues: number;
   waitingOn: Task[];
   behind: boolean;
-  memberMap: Map<string, Member>;
   onOpen: () => void;
 }) {
   const state = task.state as BoardState;
@@ -119,7 +108,7 @@ function LaneCard({
           {behind && <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>進度落後</span>}
           {unreviewed && <span className={cn(tag, 'border-orange-200 bg-white text-orange-700')}>未審查</span>}
           {state === 'IN_REVIEW' && (
-            <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>{reviewLabel(task, memberMap)}</span>
+            <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>GitHub PR 審查中</span>
           )}
           {showAcceptance && <AcceptanceProgress task={task} />}
         </span>
@@ -139,7 +128,6 @@ export function BoardSwimlanes({
   meId,
   isLeader,
   showEmptyRows,
-  memberMap,
   issueCount,
   waitingOf,
   behindOf,
@@ -150,21 +138,6 @@ export function BoardSwimlanes({
   return (
     <div className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0 lg:overflow-visible">
       <div className="min-w-[1000px] space-y-3">
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500" aria-label="卡片上驗收進度的圖例">
-          <span>卡片上的驗收進度：</span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-full bg-neutral-800" aria-hidden />
-            已確認
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-full border-2 border-dashed border-violet-500 bg-white" aria-hidden />
-            AI 預估符合（還沒有人確認），數字後面的 +N 就是這種的數量
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-full bg-gray-200" aria-hidden />
-            還沒完成
-          </span>
-        </p>
         {/* 固定的狀態表頭 */}
         <div
           className={cn(GRID, 'z-10 items-center rounded-2xl border border-gray-100 bg-white p-2 shadow-[0_0_0_12px_#fff] lg:sticky lg:-top-8')}
@@ -243,7 +216,6 @@ export function BoardSwimlanes({
                         openIssues={issueCount.get(t.id) ?? 0}
                         waitingOn={waitingOf(t)}
                         behind={behindOf(t)}
-                        memberMap={memberMap}
                         onOpen={() => onOpen(t.id)}
                       />
                     ))}

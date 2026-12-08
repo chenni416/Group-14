@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { Card, CardHeader, DomainIcon, EmptyState, IconButton, SegmentedControl } from '@/components/ui';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
-import { needsMyReview } from '@/lib/permissions';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { useUiStore, type MyTasksTab } from '@/stores/ui.store';
 import { formatDay, nextChecklistItem, nextCheckpoint } from '@/lib/execution';
@@ -29,7 +28,7 @@ export function MyTasksCard({ tasks, userId, canPlan, plans }: { tasks: Task[]; 
   const list =
     myTasksTab === 'doing'
       ? tasks.filter((t) => t.assigneeId === userId && ['TODO', 'IN_PROGRESS', 'IN_REVIEW'].includes(t.state))
-      : tasks.filter((t) => (t.assigneeId === userId && t.state === 'PENDING_MEMBER') || needsMyReview(t, userId));
+      : tasks.filter((t) => t.assigneeId === userId && t.state === 'PENDING_MEMBER');
 
   return (
     <Card className="flex h-full flex-col">

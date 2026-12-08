@@ -24,7 +24,6 @@ function apply(taskId: string, change: CriteriaChange) {
   }
   task.acceptanceCriteria = criteria;
   task.acceptanceItems = items;
-  if (task.state === 'IN_REVIEW') task.approvals = [];
   change.status = 'applied';
   change.revision = Math.max(0, ...changes.filter((c) => c.taskId === taskId && c.status === 'applied').map((c) => c.revision ?? 0)) + 1;
 }

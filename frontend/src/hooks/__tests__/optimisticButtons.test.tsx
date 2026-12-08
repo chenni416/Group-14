@@ -23,7 +23,7 @@ import { ApiError, type BacklogItem, type Notification, type PlanningDraft, type
 vi.mock('@/services', () => ({
   USE_MOCK: true,
   api: {
-    tasks: { setCarry: vi.fn(), submitForReview: vi.fn(), negotiate: vi.fn(), revise: vi.fn(), resendCarry: vi.fn() },
+    tasks: { setCarry: vi.fn(), negotiate: vi.fn(), revise: vi.fn(), resendCarry: vi.fn() },
     sprints: { decideBacklog: vi.fn() },
     planning: { submitPlan: vi.fn() },
   },
@@ -57,7 +57,6 @@ const BACKLOG: BacklogItem = {
   decision: null,
 };
 
-const DELIVERY = { prUrl: 'https://github.com/x/y/pull/1', deliverables: [], testNote: '', unfinished: '', questions: '' };
 
 const note = (type: Notification['type']) =>
   ({ id: `n-${type}`, toId: 'm1', fromId: 'm0', type, taskId: 'S-101', text: '', createdAt: '', status: 'pending' }) as Notification;
@@ -129,39 +128,6 @@ describe('納入本輪：延續事項', () => {
     await act(async () => req.reject(new ApiError('連線失敗', 500)));
     await waitFor(() => expect(decision()).toBeNull());
     expect(useToastStore.getState().message).toBeTruthy();
-  });
-});
-
-describe('交付送審', () => {
-  it('按下去立即顯示為審查中，成功後以後端回傳為準', async () => {
-    const { qc, wrapper } = setup();
-    const req = deferred<Task>();
-    vi.mocked(api.tasks.submitForReview).mockReturnValue(req.promise);
-    const { result } = renderHook(() => useTaskActions(), { wrapper });
-
-    act(() => result.current.submitReview.mutate({ id: 'S-101', delivery: DELIVERY }));
-    await waitFor(() => expect(task(qc).state).toBe('IN_REVIEW'));
-    expect(task(qc).delivery?.prUrl).toBe(DELIVERY.prUrl);
-
-    const server = { ...TASK, state: 'IN_REVIEW', reviewerId: null, delivery: { ...DELIVERY, submittedAt: '2026-12-07T10:00:00Z' } };
-    await act(async () => req.resolve(server as unknown as Task));
-    await waitFor(() => expect(task(qc).delivery?.submittedAt).toBe('2026-12-07T10:00:00Z'));
-    expect(useToastStore.getState().message).toBe('已推送到團隊 Review 公共池');
-  });
-
-  it('失敗時還原成開發中並顯示錯誤', async () => {
-    const { qc, wrapper } = setup();
-    const req = deferred<Task>();
-    vi.mocked(api.tasks.submitForReview).mockReturnValue(req.promise);
-    const { result } = renderHook(() => useTaskActions(), { wrapper });
-
-    act(() => result.current.submitReview.mutate({ id: 'S-101', delivery: DELIVERY }));
-    await waitFor(() => expect(task(qc).state).toBe('IN_REVIEW'));
-
-    await act(async () => req.reject(new ApiError('請填寫 PR 連結', 422)));
-    await waitFor(() => expect(task(qc).state).toBe('IN_PROGRESS'));
-    expect(task(qc).delivery).toBeNull();
-    expect(useToastStore.getState().message).toContain('請填寫 PR 連結');
   });
 });
 
