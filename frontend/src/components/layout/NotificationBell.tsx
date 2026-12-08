@@ -9,6 +9,8 @@ import { queryKeys } from '@/lib/queryKeys';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { AUTH_ENABLED } from '@/lib/supabase';
 import { api } from '@/services';
+import { isActionable } from '@/hooks/useNotificationRead';
+import { useNotificationSeenStore } from '@/stores/notificationSeen.store';
 import { useProjectStore } from '@/stores/project.store';
 import type { Notification } from '@/types';
 
@@ -38,35 +40,7 @@ const DEMO_NOTICES: Notice[] = [
   { id: 'n4', type: 'meeting', title: 'Sprint 會議提醒', detail: 'Sprint 3 規劃會議將於明天 14:00 開始', time: '昨天' },
 ];
 
-/**
- * 後端的通知只有一個狀態欄位：pending（待處理）／done（已處理）。
- * 標記已讀會把通知改成 done，「確認與認領」頁就會把它當成已處理、隱藏接受與認領按鈕，
- * 但任務本身沒有被接受。所以只有純資訊（info）的通知可以點擊就標記已讀；
- * 其他通知在成員實際接受、認領、回應後，由後端改成 done。
- */
-const isActionable = (n: Notification) => n.type !== 'info';
-
-/**
- * 待處理的通知在通知鈴裡「看過了」的紀錄（只存在這台瀏覽器）。
- * 只影響通知鈴的未讀標示，不會改變通知在「確認與認領」頁的待處理狀態。
- */
-const SEEN_KEY = 'taskline.seenNotifications';
-const SEEN_LIMIT = 200;
-function loadSeen(): string[] {
-  try {
-    const v: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-function saveSeen(ids: string[]) {
-  try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify(ids.slice(-SEEN_LIMIT)));
-  } catch {
-    // 無法寫入（例如無痕模式）時只在這次瀏覽有效
-  }
-}
+// isActionable 與「看過了」的紀錄：見 hooks/useNotificationRead.ts、stores/notificationSeen.store.ts（與「確認與認領」頁共用）
 
 /** 任務相關通知的標題（都在「確認與認領」頁處理） */
 const TASK_TITLES: Partial<Record<Notification['type'], string>> = {
@@ -117,13 +91,8 @@ export function NotificationBell() {
   /** 示範通知的已讀 id（只存在畫面上） */
   const [readIds, setReadIds] = useState<string[]>([]);
   /** 待處理的通知已在通知鈴看過（不會改變它的待處理狀態） */
-  const [seenIds, setSeenIds] = useState<string[]>(loadSeen);
-  const markSeen = (ids: string[]) =>
-    setSeenIds((prev) => {
-      const next = [...prev.filter((id) => !ids.includes(id)), ...ids];
-      saveSeen(next);
-      return next;
-    });
+  const seenIds = useNotificationSeenStore((s) => s.seenIds);
+  const markSeen = useNotificationSeenStore((s) => s.markSeen);
   const ref = useRef<HTMLDivElement>(null);
   const drawer = useTaskDrawer();
   const navigate = useNavigate();

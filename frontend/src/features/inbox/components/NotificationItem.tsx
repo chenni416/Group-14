@@ -28,9 +28,13 @@ interface Props {
   task: Task | undefined;
   members: Map<string, Member>;
   onNegotiate: (task: Task) => void;
+  /** 還沒讀過：卡片用淡橘色底與橘點標示（跟通知鈴的未讀一樣） */
+  unread?: boolean;
+  /** 點卡片任何地方（包含按鈕）就標成已讀 */
+  onRead?: () => void;
 }
 
-export function NotificationItem({ notification: n, task, members, onNegotiate }: Props) {
+export function NotificationItem({ notification: n, task, members, onNegotiate, unread = false, onRead }: Props) {
   const navigate = useNavigate();
   const drawer = useTaskDrawer();
   const { accept, confirmPlan } = useTaskActions();
@@ -180,14 +184,25 @@ export function NotificationItem({ notification: n, task, members, onNegotiate }
 
   const { icon: Icon, className } = ICONS[n.type];
   return (
-    <article className={cn('flex gap-4 rounded-2xl border border-gray-100 bg-white p-4', !pending && 'bg-gray-50/60')}>
+    <article
+      aria-label={unread ? '未讀通知' : undefined}
+      onClickCapture={unread ? onRead : undefined}
+      className={cn(
+        'flex gap-4 rounded-2xl border p-4 transition-colors duration-150',
+        unread ? 'border-orange-200 bg-orange-50/50' : 'border-gray-100 bg-white',
+        !pending && 'bg-gray-50/60',
+      )}
+    >
       <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-full', className)}>
         <Icon className="h-4 w-4" strokeWidth={1.75} />
       </span>
       <div className="min-w-0 flex-1 text-sm text-gray-600">
         <div>{head}</div>
-        <div className="mt-1 text-xs text-gray-500">
-          {n.text} · {relativeTime(n.createdAt)}
+        <div className="mt-1 flex items-center gap-1.5 text-xs text-gray-500">
+          {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-accent-orange" aria-hidden />}
+          <span className={cn(unread && 'font-medium text-gray-700')}>
+            {n.text} · {relativeTime(n.createdAt)}
+          </span>
         </div>
         {actions ? (
           <div className="mt-3 flex flex-wrap gap-2">{actions}</div>
