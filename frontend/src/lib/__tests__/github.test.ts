@@ -5,12 +5,10 @@ describe('taskGithubLinks', () => {
   it('以 repo 網址與任務編號組出 Issue 與 Discussion 的查看、新增連結', () => {
     expect(taskGithubLinks('https://github.com/chenni416/Group-14', 'S-221')).toEqual({
       issues: 'https://github.com/chenni416/Group-14/issues?q=S-221',
-      issuesByBranch: null,
       newIssue: 'https://github.com/chenni416/Group-14/issues/new?title=S-221%20&body=%E4%BB%BB%E5%8B%99%EF%BC%9AS-221%0A%0A',
       newBlocker:
         'https://github.com/chenni416/Group-14/issues/new?title=%5BBlocked%5D%20S-221%20&body=%E4%BB%BB%E5%8B%99%EF%BC%9AS-221%0A%0A&labels=blocked',
       discussions: 'https://github.com/chenni416/Group-14/discussions?discussions_q=S-221',
-      discussionsByBranch: null,
       newDiscussion:
         'https://github.com/chenni416/Group-14/discussions/new?category=general&title=S-221%20&body=%E4%BB%BB%E5%8B%99%EF%BC%9AS-221%0A%0A',
     });
@@ -18,16 +16,17 @@ describe('taskGithubLinks', () => {
 
   it('任務有 branch 時，也提供用 branch 名稱搜尋的連結，新增時內文預填任務編號與 branch', () => {
     const links = taskGithubLinks('https://github.com/o/r', 'S-307', 'feat/login-page');
-    expect(links?.issuesByBranch).toBe('https://github.com/o/r/issues?q=%22feat%2Flogin-page%22');
-    expect(links?.discussionsByBranch).toBe('https://github.com/o/r/discussions?discussions_q=%22feat%2Flogin-page%22');
+    // 一個搜尋同時找任務編號與 branch 名稱（OR）
+    expect(new URL(links!.issues).searchParams.get('q')).toBe('S-307 OR "feat/login-page"');
+    expect(new URL(links!.discussions).searchParams.get('discussions_q')).toBe('S-307 OR "feat/login-page"');
     const body = new URL(links!.newIssue).searchParams.get('body');
     expect(body).toBe('任務：S-307\nbranch：feat/login-page\n\n');
     expect(new URL(links!.newBlocker).searchParams.get('labels')).toBe('blocked');
     expect(new URL(links!.newDiscussion).searchParams.get('body')).toBe(body);
   });
 
-  it('branch 是空白字串時視為沒有 branch', () => {
-    expect(taskGithubLinks('https://github.com/o/r', 'S-1', '  ')?.issuesByBranch).toBeNull();
+  it('branch 是空白字串時視為沒有 branch，只搜尋任務編號', () => {
+    expect(new URL(taskGithubLinks('https://github.com/o/r', 'S-1', '  ')!.issues).searchParams.get('q')).toBe('S-1');
   });
 
   it('容許結尾的 .git 與斜線', () => {

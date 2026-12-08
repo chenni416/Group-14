@@ -42,26 +42,24 @@ describe('GithubIssuesPanel（任務詳情的 Issue、Discussion 兩個分頁）
     expect(created.searchParams.get('title')).toBe('S-221 ');
   });
 
-  it('任務有 branch 時，Issue 與 Discussion 都多一個「用 branch 搜尋」，連到以 branch 名稱搜尋的頁面', () => {
+  it('任務有 branch 時，「查看」是同一個連結：搜尋任務編號 OR branch 名稱；新增時內文預填編號與 branch', () => {
     const withBranch = { ...TASK, branch: 'feat/login-page' } as unknown as Task;
     const { unmount } = render(<GithubIssuesPanel kind="issue" task={withBranch} repoUrl={REPO} />);
-    const byBranch = screen.getByRole('link', { name: /用 branch feat\/login-page 搜尋 Issue/ });
-    expect(byBranch).toHaveAttribute('href', `${REPO}/issues?q=%22feat%2Flogin-page%22`);
-    expect(byBranch).toHaveAttribute('target', '_blank');
+    expect(screen.queryByText('用 branch 搜尋')).toBeNull();
+    const view = screen.getByRole('link', { name: /在 GitHub 查看 S-221 或 branch feat\/login-page 的 Issue/ });
+    expect(new URL(view.getAttribute('href')!).searchParams.get('q')).toBe('S-221 OR "feat/login-page"');
     expect(new URL(screen.getByRole('link', { name: '在 GitHub 新增 Issue' }).getAttribute('href')!).searchParams.get('body')).toBe(
       '任務：S-221\nbranch：feat/login-page\n\n',
     );
     unmount();
     render(<GithubIssuesPanel kind="discussion" task={withBranch} repoUrl={REPO} />);
-    expect(screen.getByRole('link', { name: /用 branch feat\/login-page 搜尋 Discussion/ })).toHaveAttribute(
-      'href',
-      `${REPO}/discussions?discussions_q=%22feat%2Flogin-page%22`,
-    );
+    const dview = screen.getByRole('link', { name: /在 GitHub 查看 S-221 或 branch feat\/login-page 的 Discussion/ });
+    expect(new URL(dview.getAttribute('href')!).searchParams.get('discussions_q')).toBe('S-221 OR "feat/login-page"');
   });
 
-  it('任務沒有 branch 時不顯示「用 branch 搜尋」', () => {
+  it('任務沒有 branch 時只搜尋任務編號', () => {
     render(<GithubIssuesPanel kind="issue" task={TASK} repoUrl={REPO} />);
-    expect(screen.queryByText('用 branch 搜尋')).toBeNull();
+    expect(new URL(screen.getByRole('link', { name: '在 GitHub 查看 S-221 的 Issue' }).getAttribute('href')!).searchParams.get('q')).toBe('S-221');
   });
 
   it('目前不假裝知道數量：沒有資料時顯示說明，不顯示任何項目', () => {

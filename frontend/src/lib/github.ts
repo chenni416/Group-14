@@ -3,18 +3,14 @@ export const BLOCKED_LABEL = 'blocked';
 
 /** 任務在 GitHub 上對應的 Issue 與 Discussion 連結（問題與討論都在 GitHub 上進行） */
 export interface TaskGithubLinks {
-  /** Issue：以任務編號搜尋 */
+  /** Issue：搜尋任務編號 OR branch 名稱（任務沒有 branch 時只搜尋任務編號） */
   issues: string;
-  /** Issue：以任務的 branch 名稱搜尋（任務沒有 branch 時為 null） */
-  issuesByBranch: string | null;
   /** Issue：開啟新增頁，標題預填任務編號 */
   newIssue: string;
   /** 回報阻礙：開啟新增 Issue 頁，標題預填 [Blocked] 與任務編號，並加上 blocked 標籤（repo 要有這個標籤；沒有寫入權限的人 GitHub 不會套用標籤） */
   newBlocker: string;
-  /** Discussion：以任務編號搜尋 */
+  /** Discussion：搜尋任務編號 OR branch 名稱（任務沒有 branch 時只搜尋任務編號） */
   discussions: string;
-  /** Discussion：以任務的 branch 名稱搜尋（任務沒有 branch 時為 null） */
-  discussionsByBranch: string | null;
   /** Discussion：開啟新增頁，標題預填任務編號 */
   newDiscussion: string;
 }
@@ -41,18 +37,16 @@ export function taskGithubLinks(
   if (!match) return null;
   const base = `https://github.com/${match[1]}/${match[2]}`;
   const name = branch?.trim() || undefined;
-  const q = encodeURIComponent(taskId);
-  // branch 名稱含 / 與 -，用雙引號當成一個詞搜尋
-  const qb = name ? encodeURIComponent(`"${name}"`) : null;
+  // 任務編號 OR branch 名稱：branch 含 / 與 -，用雙引號當成一個詞；沒有 branch 時只搜尋任務編號
+  const terms = name ? `${taskId} OR "${name}"` : taskId;
+  const q = encodeURIComponent(terms);
   const title = encodeURIComponent(`${taskId} `);
   const body = encodeURIComponent(prefillBody(taskId, name));
   return {
     issues: `${base}/issues?q=${q}`,
-    issuesByBranch: qb ? `${base}/issues?q=${qb}` : null,
     newIssue: `${base}/issues/new?title=${title}&body=${body}`,
     newBlocker: `${base}/issues/new?title=${encodeURIComponent(`[Blocked] ${taskId} `)}&body=${body}&labels=${BLOCKED_LABEL}`,
     discussions: `${base}/discussions?discussions_q=${q}`,
-    discussionsByBranch: qb ? `${base}/discussions?discussions_q=${qb}` : null,
     // Discussion 一定要選分類；General 是 GitHub 啟用 Discussions 時預設就有的分類
     newDiscussion: `${base}/discussions/new?category=general&title=${title}&body=${body}`,
   };
