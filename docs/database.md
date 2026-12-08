@@ -374,6 +374,7 @@ CHECK：連結一定要有 `url`，檔案一定要有 `storage_path`。
 | `carry_tag` | text | | | 由延續事項帶入：`deferred`、`multi` |
 | `multi_sprint` | boolean | ✓ | `false` | 需要延續一個 Sprint 以上 |
 | `carry` | boolean | | | 上輪未完成任務的決定：`true` 帶入、`false` 延後、空值尚未決定 |
+| `carry_remove` | boolean | ✓ | `false` | 上輪未完成任務決定移除（此時 `carry = false`）：啟動 Sprint 時刪除任務 |
 | `carry_assignee_member_id` | uuid | | | 帶入時改派的負責人；空值表示維持原負責人 |
 | `carry_points` | integer | | | Leader 重新評估的剩餘點數（`>= 0`）；空值表示沿用原點數 |
 | `carry_status` | text | | | 成員的確認：`pending`、`accepted`、`returned` |
@@ -388,7 +389,7 @@ AI 指派時會計算「上一輪帶入的工作量」：上一輪 `carry = true
 | `completed_at` | timestamptz | | | 任務變成完成的那一刻由 `db_store` 寫入；燃盡圖用它算每天完成的點數。這個欄位上線前就完成的任務是空的，燃盡圖改用 `updated_at` |
 | `completion_source` | text | | | `review`（系統內審查通過）、`github_merge`（PR 合併自動完成） |
 | `completed_by_pull_request_id` | uuid | | | 觸發自動完成的 PR → `github_pull_requests.id`（SET NULL） |
-| `created_at`、`updated_at` | timestamptz | ✓ | `now()` | |
+| `created_at`、`updated_at` | timestamptz | ✓ | `now()` | `created_at`：燃盡圖用它的當地日期判斷任務哪一天加入 Sprint（中途新增不改寫過去）；新增任務的「15 秒內重複送出」保護也用它（`services/task_guard.py`） |
 
 前端的 `Task.pr` 由這個任務最新的一筆 `github_pull_requests` 組成，不另外存。
 
@@ -646,7 +647,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | 回顧 | `retros`、`retro_entries`、`retro_actions` | ✅ 已接上：第一次寫入時才建立，結束後唯讀 |
 | 問題回報（Blocker） | `issues`、`issue_responses` | ✅ 已接上：回報時推薦處理人並通知 |
 | 提案、留言 | `proposals`、`proposal_comments`、`task_comments` | ✅ 已接上：提案決策可寫入延續事項，留言 @ 會通知 |
-| 燃盡圖 | `tasks.completed_at` | ✅ 已接上：以當地工作日計算 |
+| 燃盡圖 | `tasks.completed_at`、`tasks.created_at` | ✅ 已接上：以當地工作日計算；Sprint 進行中新增的任務（`created_at` 在第一天之後）從新增那天起才算進範圍，不會改寫過去的日子 |
 | repo 綁定 | `projects.github_*`、`github_installations` | ✅ 已接上 |
 | PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ✅ 手動同步已接上（`POST /github/sync`）；⏳ webhook 尚未實作；`Task.pr` 只讀 |
 
@@ -665,6 +666,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 |---|---|
 | Story 審核階段的草稿 | 目前只存在前端，重新整理會消失；如果需要保存，再新增資料表 |
 | Supabase Storage | 文件的 bucket（`documents`）尚未建立，實作上傳時設定；刪除文件、Sprint 或專案時也要另外清檔案 |
+| 燃盡圖的範圍 | 系統沒有記錄「Sprint 實際啟動的時間」，在 Sprint 第一天之後、啟動之前（還在規劃）建立的任務也會被當成中途新增 |
 | 燃盡圖的歷史 | 任務延續到下一個 Sprint 時 `sprint_id` 會改成新的 Sprint，之後再看舊 Sprint 的燃盡圖，總點數會少了延續出去的任務；要保持當時的樣子需要另外保存每日快照 |
 | GitHub 合併 PR 自動完成任務 | 尚未實作；實作時要一併寫入 `completed_at` 與 `completion_source = github_merge` |
 | 專案沒有 Leader | Leader 的帳號被刪除時，專案會沒有 Leader；需要決定如何處理（例如自動指派最早加入的成員） |

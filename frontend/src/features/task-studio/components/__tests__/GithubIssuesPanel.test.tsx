@@ -15,15 +15,17 @@ describe('GithubIssuesPanel（任務詳情的 Issue、Discussion 兩個分頁）
     expect(view).toHaveAttribute('href', `${REPO}/issues?q=S-221`);
     expect(view).toHaveAttribute('target', '_blank');
     expect(view).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
-    expect(issue.getByRole('link', { name: '在 GitHub 新增 Issue' })).toHaveAttribute('href', `${REPO}/issues/new?title=S-221%20`);
+    const created = new URL(issue.getByRole('link', { name: '在 GitHub 新增 Issue' }).getAttribute('href')!);
+    expect(created.pathname).toBe('/chenni416/Group-14/issues/new');
+    expect(created.searchParams.get('title')).toBe('S-221 ');
+    expect(created.searchParams.get('body')).toBe('任務：S-221\n\n');
   });
 
   it('Issue 分頁的「回報阻礙」預填 [Blocked] 標題並加上 blocked 標籤；Discussion 沒有這個按鈕', () => {
     const { unmount } = render(<GithubIssuesPanel kind="issue" task={TASK} repoUrl={REPO} />);
-    expect(screen.getByRole('link', { name: /回報 S-221 的阻礙/ })).toHaveAttribute(
-      'href',
-      `${REPO}/issues/new?title=%5BBlocked%5D%20S-221%20&labels=blocked`,
-    );
+    const blocker = new URL(screen.getByRole('link', { name: /回報 S-221 的阻礙/ }).getAttribute('href')!);
+    expect(blocker.searchParams.get('title')).toBe('[Blocked] S-221 ');
+    expect(blocker.searchParams.get('labels')).toBe('blocked');
     unmount();
     render(<GithubIssuesPanel kind="discussion" task={TASK} repoUrl={REPO} />);
     expect(screen.queryByRole('link', { name: /阻礙/ })).toBeNull();
@@ -34,10 +36,32 @@ describe('GithubIssuesPanel（任務詳情的 Issue、Discussion 兩個分頁）
     expect(screen.queryByLabelText('Issue')).toBeNull();
     const discussion = within(screen.getByLabelText('Discussion'));
     expect(discussion.getByRole('link', { name: '在 GitHub 查看 S-221 的 Discussion' })).toHaveAttribute('href', `${REPO}/discussions?discussions_q=S-221`);
-    expect(discussion.getByRole('link', { name: '在 GitHub 新增 Discussion' })).toHaveAttribute(
-      'href',
-      `${REPO}/discussions/new?category=general&title=S-221%20`,
+    const created = new URL(discussion.getByRole('link', { name: '在 GitHub 新增 Discussion' }).getAttribute('href')!);
+    expect(created.pathname).toBe('/chenni416/Group-14/discussions/new');
+    expect(created.searchParams.get('category')).toBe('general');
+    expect(created.searchParams.get('title')).toBe('S-221 ');
+  });
+
+  it('任務有 branch 時，Issue 與 Discussion 都多一個「用 branch 搜尋」，連到以 branch 名稱搜尋的頁面', () => {
+    const withBranch = { ...TASK, branch: 'feat/login-page' } as unknown as Task;
+    const { unmount } = render(<GithubIssuesPanel kind="issue" task={withBranch} repoUrl={REPO} />);
+    const byBranch = screen.getByRole('link', { name: /用 branch feat\/login-page 搜尋 Issue/ });
+    expect(byBranch).toHaveAttribute('href', `${REPO}/issues?q=%22feat%2Flogin-page%22`);
+    expect(byBranch).toHaveAttribute('target', '_blank');
+    expect(new URL(screen.getByRole('link', { name: '在 GitHub 新增 Issue' }).getAttribute('href')!).searchParams.get('body')).toBe(
+      '任務：S-221\nbranch：feat/login-page\n\n',
     );
+    unmount();
+    render(<GithubIssuesPanel kind="discussion" task={withBranch} repoUrl={REPO} />);
+    expect(screen.getByRole('link', { name: /用 branch feat\/login-page 搜尋 Discussion/ })).toHaveAttribute(
+      'href',
+      `${REPO}/discussions?discussions_q=%22feat%2Flogin-page%22`,
+    );
+  });
+
+  it('任務沒有 branch 時不顯示「用 branch 搜尋」', () => {
+    render(<GithubIssuesPanel kind="issue" task={TASK} repoUrl={REPO} />);
+    expect(screen.queryByText('用 branch 搜尋')).toBeNull();
   });
 
   it('目前不假裝知道數量：沒有資料時顯示說明，不顯示任何項目', () => {

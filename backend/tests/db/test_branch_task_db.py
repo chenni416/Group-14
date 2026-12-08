@@ -38,8 +38,9 @@ class FakeDraftLlm:
             description="讓使用者可以登入。",
             criteria=["可以登入", "登入失敗有提示"],
             overlaps=[],
+            suggested_prerequisites=[],
         )
-        self.overlap = LlmOverlap(summary="沒有看到重複", findings=[])
+        self.overlap = LlmOverlap(summary="沒有看到重複", findings=[], suggested_prerequisites=[])
         self.error: Exception | None = None
 
     def generate_json(self, *, system: str, user: str, schema: type):
@@ -91,7 +92,7 @@ def test_create_task_from_an_unclear_branch(
     res = _create(check_id, lh)
     assert res.status_code == 200, res.json()
     body = res.json()
-    assert set(body) == {"task", "check", "overlaps", "usedFallback"}
+    assert set(body) == {"task", "check", "overlaps", "usedFallback", "suggestedPrerequisites"}
     task = body["task"]
     assert (task["title"], task["state"], task["assigneeId"], task["epic"], task["story"]) == (
         "登入頁面",
@@ -285,9 +286,10 @@ def test_add_task_branch_validation_over_the_api(db: Session, fake: FakeGitHub, 
     assert _add(mh, sprint, branch="main").status_code == 422  # 專案的預設 branch
     assert _add(mh, sprint, branch=_get(lh, code)["branch"]).status_code == 409  # 已經有任務使用
     assert _count(db, TaskRow) == before
-    assert _add(mh, sprint, branch="  ").status_code == 200  # 空白視為沒填，自動產生
-    assert _add(mh, sprint, branch="feat/ok").status_code == 200
-    assert _add(mh, sprint, branch="feat/ok").status_code == 409  # 第二次同一個名稱
+    assert _add(mh, sprint, branch="  ", title="任務一").status_code == 200  # 空白視為沒填，自動產生
+    assert _add(mh, sprint, branch="feat/ok", title="任務二").status_code == 200
+    again = _add(mh, sprint, branch="feat/ok", title="任務三")
+    assert (again.status_code, again.json()["code"]) == (409, "CONFLICT")  # 第二次同一個名稱
 
 
 # ---------- C：新增前的重複檢查 ----------
@@ -302,6 +304,7 @@ def test_check_new_task_over_the_api(db: Session, fake: FakeGitHub, llm: FakeBra
             LlmOverlapFinding(task_id=other, relation="duplicate", reason="標題一樣"),
             LlmOverlapFinding(task_id="S-999", relation="overlap", reason="不存在"),
         ],
+        suggested_prerequisites=[],
     )
     before = _count(db, TaskRow)
     notes = _count(db, Notification)
@@ -312,7 +315,7 @@ def test_check_new_task_over_the_api(db: Session, fake: FakeGitHub, llm: FakeBra
     )
     assert res.status_code == 200, res.json()
     body = res.json()
-    assert set(body) == {"checked", "summary", "findings"}
+    assert set(body) == {"checked", "summary", "findings", "suggestedPrerequisites"}
     assert body["checked"] is True and body["summary"] == f"可能和 {other} 重複"
     assert [(f["taskId"], f["relation"], f["assigneeId"]) for f in body["findings"]] == [(other, "duplicate", member)]
     assert set(body["findings"][0]) == {"taskId", "title", "assigneeId", "relation", "reason"}

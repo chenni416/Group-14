@@ -3,7 +3,7 @@
 from typing import Literal
 
 from app.schemas.base import ApiModel
-from app.schemas.task import Task, TaskOverlapFinding
+from app.schemas.task import SuggestedPrerequisite, Task, TaskOverlapFinding
 
 
 class InstallUrl(ApiModel):
@@ -147,4 +147,6 @@ class CreateTaskFromBranchResult(ApiModel):
     overlaps: list[TaskOverlapFinding] = []
     """AI 認為和這個 branch 重複、重疊或衝突的任務（已通知負責人，沒有修改它們）"""
     used_fallback: bool = False
-    """AI 無法使用或失敗，標題與驗收條件是由 PR 標題或 commit 訊息與預設條件產生的"""
+    """AI 無法使用、失敗或這位成員一分鐘內用太多次，標題與驗收條件是由 PR 標題或 commit 訊息與預設條件產生的"""
+    suggested_prerequisites: list[SuggestedPrerequisite] = []
+    """AI 建議的前置任務：已經存進新任務的前置任務（理由是「AI 建議」），因為只動到這張全新的任務"""

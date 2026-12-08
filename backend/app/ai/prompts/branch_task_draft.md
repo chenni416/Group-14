@@ -2,15 +2,20 @@
 
 ## 輸入
 - `<branch>`：branch 名稱、作者的 GitHub 帳號、PR 標題與說明（可能沒有 PR）、commit 訊息（新的在前）與變更的檔案路徑。
-- `<sprint_tasks>`：目前 Sprint 已經有的任務，每行一個任務：編號、負責人、標題與前幾條驗收條件。
+- `<sprint_tasks>`：目前 Sprint 已經有的任務，每行一個任務：編號、負責人、狀態、標題、前幾條驗收條件，以及它的前置任務與前置任務目前的狀態（「前置：」之後）。
 
 ## 輸出
 - title：任務標題，繁體中文、40 個字以內，說明「這個 branch 在做什麼事」，不要放 branch 名稱、任務編號或 `feat:` 之類的前綴。
 - description：1 句白話，說明這個任務要完成什麼。
 - criteria：1–5 條驗收條件。每一條一句白話、可以驗收（看得出做到沒有）、2–200 個字，彼此不重複，要依 commit 與 PR 實際做的事寫，不要寫泛泛的「功能正常」。
 - overlaps：這個 branch 和 `<sprint_tasks>` 裡哪些任務重複、重疊或衝突，每一項有 task_id、relation 與 reason。沒有就給空陣列。
+- suggested_prerequisites：這個 branch 的工作可能要等哪些任務先完成，每一項有 task_id 與 reason。沒有就給空陣列。
 
 relation 擇一：duplicate（幾乎一樣）、overlap（部分重疊，例如改同一塊功能）、conflict（做法或目標互相衝突）。
+
+## 前置任務（suggested_prerequisites）
+- 只列「這個 branch 做的事，明顯需要先有那個任務的成果」的任務，而且那個任務還沒完成（狀態不是 DONE 或 DEFERRED）。只是主題相關或改同一塊功能，不代表要等，那是重複或重疊，請放在 overlaps。最多 5 項，傾向保守，證據不夠就給空陣列。
+- reason：1 句白話，說明依據。
 
 ## 原則
 - task_id 只能填 `<sprint_tasks>` 裡真的出現過的編號，不要編造。傾向保守，證據不夠就不要列，最多列 5 項。

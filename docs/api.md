@@ -80,6 +80,11 @@
 | `sprints.decideBacklog` | PUT | `/api/backlog/{id}/decision` |
 | `sprints.removeBacklog` | DELETE | `/api/backlog/{id}` |
 | `sprints.dependencies` | GET | `/api/sprints/{sprint_id}/dependencies` |
+| `sprints.addTask` | POST | `/api/sprints/{sprint_id}/tasks` |
+| `sprints.checkNewTask` | POST | `/api/sprints/{sprint_id}/tasks/check` |
+
+新增任務（`sprints.addTask`）與新增前檢查（`sprints.checkNewTask`）的規則見 [github.md](github.md) 9.7：`branch`（自訂 branch）、`dependsOn`（前置任務，最多 5 個）、
+15 秒內重複送出回 409 `DUPLICATE_TASK`、AI 檢查每位成員每分鐘最多 10 次（超過時 `checkNewTask` 回 `checked: false`，不是錯誤）。
 
 ## tasks
 

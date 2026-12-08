@@ -597,7 +597,7 @@ export const sprints: SprintService = {
   checkNewTask: (id, input) =>
     respond(() => {
       const others = sprintTasks(findSprint(id).id).filter((t) => t.state !== 'DEFERRED');
-      if (!others.length) return { checked: false, summary: '', findings: [] };
+      if (!others.length) return { checked: false, summary: '', findings: [], suggestedPrerequisites: [] };
       const findings = others
         .filter((t) => sharedKeyword(input.title, t.title) !== null)
         .slice(0, 3)
@@ -611,10 +611,24 @@ export const sprints: SprintService = {
             reason: `標題都提到「${sharedKeyword(input.title, t.title)}」，${same ? '兩個任務的標題一模一樣' : '範圍可能重疊'}；系統不會修改別人的任務，請先和負責人確認分工。`,
           };
         });
+      // 示範用：驗收條件裡提到、而且還沒完成的其他任務，建議先完成（不是重複的那幾個）
+      const wanted = input.acceptanceCriteria.join('\n');
+      const flagged = new Set(findings.map((f) => f.taskId));
+      const suggestedPrerequisites = others
+        .filter((t) => t.state !== 'DONE' && !flagged.has(t.id) && wanted && sharedKeyword(wanted, t.title) !== null)
+        .slice(0, 2)
+        .map((t) => ({
+          taskId: t.id,
+          title: t.title,
+          assigneeId: t.assigneeId,
+          state: t.state,
+          reason: `驗收條件提到「${sharedKeyword(wanted, t.title)}」，可能要等「${t.title}」先完成；這只是建議，系統不會修改別人的任務。`,
+        }));
       return {
         checked: true,
         summary: findings.length ? `和 ${findings.length} 個任務可能重疊` : '沒有發現重複或衝突的任務',
         findings,
+        suggestedPrerequisites,
       };
     }, 700),
 
@@ -631,6 +645,12 @@ export const sprints: SprintService = {
       const assigneeId = input.assigneeId || user.id;
       if (user.role !== 'Leader' && assigneeId !== user.id) throw new ApiError('成員只能新增指派給自己的任務', 403, 'FORBIDDEN');
       findMember(assigneeId);
+      // 同一個人、同一個 Sprint、15 秒內又新增同樣標題：視為重複送出（規則同後端）
+      const dupKey = `${sprint.id}|${user.id}|${title}`;
+      const lastAdded = recentAdds.get(dupKey);
+      if (lastAdded !== undefined && Date.now() - lastAdded < DUPLICATE_WINDOW_MS)
+        throw new ApiError('剛剛已經新增過同名的任務', 409, 'DUPLICATE_TASK');
+      const dependsOn = validatePrerequisites(input.dependsOn);
       const state = sprint.status === 'active' ? 'TODO' : 'ASSIGNED';
       const record = createTaskRecord(db.project, {
         id: looseTaskId(sprint.id),
@@ -655,14 +675,37 @@ export const sprints: SprintService = {
         if (['main', 'master'].includes(branch)) throw new ApiError(`${branch} 是預設 branch，不能指定給任務`, 422, 'VALIDATION_ERROR');
         const used = db.tasks.find((t) => t.branch === branch);
         if (used) throw new ApiError(`branch「${branch}」已經是 ${used.id} 的 branch`, 409, 'CONFLICT');
+        // 名稱看起來像另一個任務的編號（例如 feat/S215-login）：容易混淆，後端會拒絕
+        const looksLike = branch.match(/^[\w.-]+\/[sS](\d+)(?:-|$)/)?.[1];
+        const other = looksLike ? db.tasks.find((t) => t.id === `S-${looksLike}`) : undefined;
+        if (other) throw new ApiError(`branch 名稱開頭的編號 S${looksLike} 是 ${other.id} 的編號，請換一個名稱避免混淆`, 422, 'VALIDATION_ERROR');
         record.branch = branch;
       }
+      record.dependsOn = dependsOn.map((id) => ({ id, reason: '新增任務時指定' }));
+      recentAdds.set(dupKey, Date.now());
       db.tasks.push(record);
       if (assigneeId !== user.id)
         notify(assigneeId, 'info', record.id, user.id, `新增了任務 ${record.id}「${title}」給你，${state === 'TODO' ? '已放進看板的 To Do' : '已列入這一輪'}`);
       return toTask(record);
     }),
 };
+
+/** 重複送出的判斷：同一個人在同一個 Sprint 15 秒內新增同樣的標題 */
+const DUPLICATE_WINDOW_MS = 15_000;
+const recentAdds = new Map<string, number>();
+const MAX_PREREQUISITES = 5;
+
+/** 新增任務時指定的前置任務：最多 5 個、要存在、不能已完成或已延後（規則同後端） */
+function validatePrerequisites(ids: string[] | undefined): string[] {
+  const unique = [...new Set((ids ?? []).map((i) => i.trim()).filter(Boolean))];
+  if (unique.length > MAX_PREREQUISITES) throw new ApiError(`前置任務最多 ${MAX_PREREQUISITES} 個`, 422, 'VALIDATION_ERROR');
+  unique.forEach((id) => {
+    const t = db.tasks.find((x) => x.id === id);
+    if (!t) throw new ApiError(`找不到前置任務 ${id}`, 422, 'VALIDATION_ERROR');
+    if (t.state === 'DONE' || t.state === 'DEFERRED') throw new ApiError(`${id} 已經${t.state === 'DONE' ? '完成' : '延後'}，不需要列為前置任務`, 422, 'VALIDATION_ERROR');
+  });
+  return unique;
+}
 
 /** 兩個標題共有的 3 個字以上的片段（示範用的重複判斷）；沒有則回傳 null */
 export function sharedKeyword(a: string, b: string): string | null {

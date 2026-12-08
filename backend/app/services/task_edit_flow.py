@@ -5,8 +5,10 @@ AI 產生草稿的部分在 planning_flow.py，這裡處理 Leader 之後的人�
 """
 
 import re
+from collections.abc import Sequence
 
 from app.core.errors import ApiError
+from app.integrations.github.branch import parse_task_code
 from app.repo.memory import MemoryStore
 from app.repo.seed import make_task
 from app.schemas.member import Member
@@ -14,6 +16,7 @@ from app.schemas.planning import PlanningDraft, StoryDraft, TaskDraft
 from app.schemas.project import ReviewPolicy
 from app.schemas.sprint import BacklogItem, Sprint
 from app.schemas.task import AddSprintTaskInput, CreateTaskInput, SetCarryInput, Task, TaskDependency, UpdateTaskInput
+from app.services import task_guard
 
 DRAFT_STATES = ("AI_DRAFT", "DRAFT")
 EDITABLE_PLAN_STATES = ("AI_DRAFT", "DRAFT", "RETURNED")
@@ -176,7 +179,57 @@ def validate_branch_name(store: MemoryStore, branch: str, *, default_branch: str
     owner = next((t.id for t in store.tasks.values() if t.branch == name), None)
     if owner:
         raise ApiError(f"{owner} 已經使用 branch「{name}」，請換一個名稱", status=409, code="CONFLICT")
+    # 名稱看起來是另一個既有任務的 branch（feat/S215-xxx → S-215）：GitHub 同步會用編號對應，
+    # 畫面上會像是那個任務的 branch，容易混淆。新任務自己的預設編號還不存在，所以不受影響
+    looks_like = parse_task_code(name)
+    if looks_like and looks_like in store.tasks:
+        raise bad(f"這個名稱看起來是 {looks_like} 的 branch，請換一個名稱")
     return name
+
+
+MAX_DEPENDS_ON = 5
+MANUAL_DEPENDENCY_REASON = "新增任務時指定"
+AI_DEPENDENCY_REASON = "AI 建議"
+UNFINISHED_ONLY = ("DONE", "DEFERRED")
+"""不能當前置任務的狀態：已完成（不用再等）、已延後（不會在這一輪做）"""
+
+
+def would_create_cycle(store: MemoryStore, task_id: str, depends_on_ids: Sequence[str]) -> bool:
+    """task_id 依賴 depends_on_ids 之後，會不會出現循環（任何一個前置任務，往上追下去又回到 task_id）。
+    新增的任務沒有人依賴它，所以不可能循環；這個檢查是防禦用的，之後如果有「修改前置任務」就會用到"""
+    stack = list(depends_on_ids)
+    seen: set[str] = set()
+    while stack:
+        current = stack.pop()
+        if current == task_id:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        task = store.tasks.get(current)
+        if task is not None:
+            stack.extend(d.id for d in task.depends_on)
+    return False
+
+
+def validate_depends_on(store: MemoryStore, sprint: Sprint, ids: Sequence[str]) -> list[str]:
+    """新增任務時指定的前置任務：最多 MAX_DEPENDS_ON 個、不能重複、必須存在、不是已完成或已延後的任務，
+    也不能是之後 Sprint 的任務（依賴只會指向同一個或更早的 Sprint）。回傳去掉前後空白的編號"""
+    cleaned = [i.strip() for i in ids if i.strip()]
+    if len(cleaned) > MAX_DEPENDS_ON:
+        raise ApiError(f"前置任務最多 {MAX_DEPENDS_ON} 個", status=422, code="VALIDATION_ERROR")
+    if len(set(cleaned)) != len(cleaned):
+        raise ApiError("前置任務不能重複", status=422, code="VALIDATION_ERROR")
+    for task_id in cleaned:
+        target = store.tasks.get(task_id)
+        if target is None:
+            raise ApiError(f"找不到前置任務 {task_id}", status=404, code="NOT_FOUND")
+        if target.state in UNFINISHED_ONLY:
+            why = "已經完成，不用再等" if target.state == "DONE" else "已延後到之後的 Sprint"
+            raise ApiError(f"{task_id} {why}，不能當前置任務", status=422, code="VALIDATION_ERROR")
+        if target.sprint_id > sprint.id:
+            raise ApiError(f"{task_id} 是之後 Sprint 的任務，不能當前置任務", status=422, code="VALIDATION_ERROR")
+    return cleaned
 
 
 def build_manual_task(
@@ -194,10 +247,14 @@ def build_manual_task(
     story: str,
     story_points_reason: str,
     state: str,
+    depends_on: Sequence[TaskDependency] = (),
 ) -> Task:
     """手動新增任務（add_sprint_task）與依 branch 建立任務（branch_task）共用：組出任務並放進 store"""
+    task_id = _loose_task_id(store, sprint.id)
+    if depends_on and would_create_cycle(store, task_id, [d.id for d in depends_on]):
+        raise ApiError("這樣設定前置任務會形成循環", status=422, code="VALIDATION_ERROR")
     task = make_task(
-        _loose_task_id(store, sprint.id),
+        task_id,
         sprint.id,
         title,
         domain,
@@ -217,6 +274,7 @@ def build_manual_task(
         deliverables=[f"{title} 的實作（PR）", "對應的測試或驗證紀錄"],
     )
     task.branch = branch or f"{'test' if domain == 'QA' else 'feat'}/S{task.id.removeprefix('S-')}-task"
+    task.depends_on = list(depends_on)
     store.tasks[task.id] = task
     return task
 
@@ -226,12 +284,19 @@ def default_criteria(domain: str) -> list[str]:
 
 
 def add_sprint_task(
-    store: MemoryStore, me: Member, sprint_id: int, body: AddSprintTaskInput, *, default_branch: str | None = None
+    store: MemoryStore,
+    me: Member,
+    sprint_id: int,
+    body: AddSprintTaskInput,
+    *,
+    default_branch: str | None = None,
+    recent: Sequence[task_guard.RecentAdd] = (),
 ) -> Task:
     """派工後或 Sprint 進行中手動新增任務：所有成員都可以新增，成員只能指派給自己，Leader 可以指派給任何人。
     不經過成員確認：進行中的 Sprint 直接進 To Do；規劃中的 Sprint 直接算已接受（ASSIGNED），啟動時一起變成 To Do。
     已經有 branch 的話可以直接填實際的名稱（`body.branch`），之後的 commit 與 PR 就用它追蹤；
-    不填則產生 feat/S301-task"""
+    不填則產生 feat/S301-task。`depends_on` 可以指定前置任務（最多 5 個）。
+    `recent` 是最近新增的任務（路由從資料庫或記憶體取得）：同一位負責人、同一個標題在短時間內重複送出會回 409"""
     sprint = store.find_sprint(sprint_id)
     if sprint.status == "closed":
         raise ApiError("這個 Sprint 已結束，不能再新增任務")
@@ -249,6 +314,8 @@ def add_sprint_task(
         if body.branch and body.branch.strip()
         else None
     )
+    depends = validate_depends_on(store, sprint, body.depends_on)
+    task_guard.ensure_not_duplicate(sprint_id, assignee_id, title, recent)
     criteria = [c.strip() for c in body.acceptance_criteria if c.strip()] or default_criteria(body.domain)
     state = "TODO" if sprint.status == "active" else "ASSIGNED"
     task = build_manual_task(
@@ -265,6 +332,7 @@ def add_sprint_task(
         story=f"{me.name} 新增",
         story_points_reason="手動新增時估計",
         state=state,
+        depends_on=[TaskDependency(id=i, reason=MANUAL_DEPENDENCY_REASON) for i in depends],
     )
     if assignee_id != me.id:  # Leader 加給別人：通知負責人（不用接受，所以是資訊通知）
         where = "已放進看板的 To Do" if state == "TODO" else "已列入這一輪"
@@ -288,8 +356,34 @@ def update_task(store: MemoryStore, task_id: str, patch: UpdateTaskInput) -> Tas
     return task
 
 
-def remove_task(store: MemoryStore, task_id: str) -> None:
-    store.tasks.pop(task_id, None)
+REMOVABLE_STATES = (*EDITABLE_PLAN_STATES, "PENDING_MEMBER", "ASSIGNED", "DEFERRED")
+"""Sprint 啟動前可以刪除的狀態；啟動後（待辦、進行中…）只能延後"""
+
+
+def delete_task(store: MemoryStore, task_id: str) -> Task:
+    """把任務從專案中刪掉，並清掉指向它的相依、它的通知與延續事項"""
+    task = store.find_task(task_id)
+    del store.tasks[task_id]
+    for other in store.tasks.values():
+        if any(d.id == task_id for d in other.depends_on):
+            other.depends_on = [d for d in other.depends_on if d.id != task_id]
+    store.notifications = [n for n in store.notifications if n.task_id != task_id]
+    store.backlog = [b for b in store.backlog if b.task_id != task_id]
+    store.plans.pop(task_id, None)
+    return task
+
+
+def remove_task(store: MemoryStore, me: Member, task_id: str) -> None:
+    """Leader 刪除規劃中 Sprint 的任務（含已發送派工通知、成員已接受的）；Sprint 啟動後只能延後"""
+    task = store.find_task(task_id)
+    if task.sprint_id != store.planning_sprint_id or task.state not in REMOVABLE_STATES:
+        raise ApiError(
+            "只有規劃中、尚未啟動的 Sprint 任務可以刪除；已開始的任務請改為延後", status=409, code="INVALID_STATE"
+        )
+    notified = task.state in ("PENDING_MEMBER", "RETURNED", "ASSIGNED")
+    delete_task(store, task_id)
+    if notified and task.assignee_id and task.assignee_id != me.id:  # 任務已發送給成員：告訴他不用再處理
+        store.notify(task.assignee_id, "info", "", me.id, f"Leader 刪除了任務 {task.id} {task.title}，你不需要再處理")
 
 
 # ---------- 延後與恢復 ----------
@@ -354,13 +448,26 @@ def set_carry(store: MemoryStore, task_id: str, body: SetCarryInput) -> Task:
     return task
 
 
+def carry_invite_text(task: Task) -> str:
+    """請成員確認帶入／延後／移除決定的通知文字"""
+    if task.carry:
+        points = task.carry_points or task.story_points
+        return f"上輪未完成，Leader 評估本輪需要 {points} 點完成，將帶入下個 Sprint，請確認"
+    if task.carry_remove:
+        return "上輪未完成，Leader 決定不再進行，啟動下個 Sprint 時刪除這個任務，請確認"
+    return "上輪未完成，Leader 決定延後到之後的 Sprint，請確認"
+
+
 def apply_carry(store: MemoryStore, task: Task, body: SetCarryInput) -> None:
     """把帶入或延後的決定寫進任務（不檢查任務狀態；呼叫端負責）"""
     if body.assignee_id:
         store.find_member(body.assignee_id)
     if body.points is not None and not 1 <= body.points <= CARRY_POINTS_MAX:
         raise ApiError(f"本輪預估點數需為 1 到 {CARRY_POINTS_MAX} 的整數")
+    if body.remove and body.carry is not False:
+        raise ApiError("移除時 carry 需為 false")
     task.carry = body.carry
+    task.carry_remove = body.remove
     if body.carry is not True:
         task.carry_assignee_id = None
         task.carry_points = None
@@ -485,12 +592,7 @@ def submit_plan(store: MemoryStore, me: Member, draft: PlanningDraft) -> int:
     for c in carried:
         confirmer = c.assignee_id if c.carry is False else (c.carry_assignee_id or c.assignee_id)
         c.carry_status = "pending"
-        text = (
-            f"上輪未完成，Leader 評估本輪需要 {c.carry_points or c.story_points} 點完成，將帶入下個 Sprint，請確認"
-            if c.carry
-            else "上輪未完成，Leader 決定延後到之後的 Sprint，請確認"
-        )
-        store.notify(confirmer, "invite", c.id, me.id, text)
+        store.notify(confirmer, "invite", c.id, me.id, carry_invite_text(c))
     if draft.sprint_id in store.sprints:
         store.sprints[draft.sprint_id].step = 5
     return len(tasks)

@@ -257,17 +257,33 @@ def _fill_detail(row: PullRequestRow, detail: client.PullRequestDetail) -> None:
 
 
 def _register_unmapped_branches(ctx: _Context) -> None:
-    """第一次看到的 branch 記一筆待檢查（services/branch_check.py 在背景請 AI 檢查，每個 branch 只自動檢查一次）"""
+    """第一次看到的 branch 記一筆待檢查（services/branch_check.py 在背景請 AI 檢查，每個 branch 只自動檢查一次）
+
+    例外：原本對應到任務（已連結、已依它建立任務），但那個任務後來被刪除（`matched_task_id` 因為 ON DELETE SET NULL
+    變成空）的 branch，現在又沒有任何任務對得上了：把那筆紀錄重設為待檢查，
+    不然它會永遠停在「已建立任務」，這個 branch 的工作又看不到"""
     names = [n for n in ctx.unmapped if not n.startswith(IGNORED_BRANCH_PREFIXES)]
     if not names:
         return
-    known = set(
-        ctx.db.scalars(
-            select(BranchCheckRow.branch).where(
+    existing = {
+        r.branch: r
+        for r in ctx.db.scalars(
+            select(BranchCheckRow).where(
                 BranchCheckRow.repo_id == ctx.project.github_repo_id, BranchCheckRow.branch.in_(names)
             )
         )
-    )
+    }
+    known = set(existing)
+    for name, row in existing.items():
+        if row.status in ("task_created", "linked") and row.matched_task_id is None:
+            row.status = "pending"
+            row.attempts = 0
+            row.ai_verdict = None
+            row.added_criteria = []
+            row.conflict_task_ids = []
+            row.head_sha = ctx.branch_heads.get(name, row.head_sha)
+            row.reason = "原本對應的任務已經被刪除，這個 branch 重新檢查。"
+            ctx.result.new_branches.append(name)
     prs = {
         r.head_branch: r
         for r in ctx.db.scalars(

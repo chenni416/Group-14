@@ -113,6 +113,8 @@ class Task(ApiModel):
     clarified: bool
     carry: bool | None
     """上輪未完成任務：true 帶入、false 延後、null 尚未決定"""
+    carry_remove: bool = False
+    """上輪未完成任務決定移除（carry 為 false）：啟動 Sprint 時刪除"""
     carry_assignee_id: str | None
     carry_points: int | None
     carry_status: CarryStatus | None
@@ -174,7 +176,10 @@ class AddSprintTaskInput(ApiModel):
     """空白的會略過；全部空白時依領域補預設驗收條件"""
     description: str = ""
     branch: str | None = None
-    """已經有 branch 的話直接填實際的名稱（不填則產生 feat/S301-task）；不能和其他任務的 branch 相同"""
+    """已經有 branch 的話直接填實際的名稱（不填則產生 feat/S301-task）；不能和其他任務的 branch 相同，
+    名稱也不能看起來是另一個既有任務的 branch（例如 feat/S215-xxx，而 S-215 已經存在）"""
+    depends_on: list[str] = []
+    """前置任務的編號（最多 5 個）：這個任務要等它們先完成。任務必須存在、不是已完成或已延後、不是之後 Sprint 的任務"""
 
 
 OverlapRelation = Literal["duplicate", "overlap", "conflict"]
@@ -191,13 +196,25 @@ class TaskOverlapFinding(ApiModel):
     reason: str
 
 
+class SuggestedPrerequisite(ApiModel):
+    """AI 認為新任務可能要等它先完成的任務（只是建議：新增任務時由使用者決定要不要加入為前置任務）"""
+
+    task_id: str
+    title: str
+    assignee_id: str
+    state: str
+    reason: str
+
+
 class TaskOverlapCheck(ApiModel):
     """POST /sprints/{id}/tasks/check：新增前的重複檢查（不會新增任何東西）"""
 
     checked: bool
-    """false：沒有檢查（Sprint 沒有其他任務、AI 無法使用或失敗）；仍然可以新增"""
+    """false：沒有檢查（Sprint 沒有其他任務、AI 無法使用或失敗、這位成員一分鐘內檢查太多次）；仍然可以新增"""
     summary: str
     findings: list[TaskOverlapFinding]
+    suggested_prerequisites: list[SuggestedPrerequisite] = []
+    """AI 建議的前置任務（最多 5 個，不含已完成、已延後的任務）；沒有時是空陣列"""
 
 
 class NegotiateInput(ApiModel):
@@ -217,9 +234,11 @@ class ReviseTaskInput(ApiModel):
 
 
 class SetCarryInput(ApiModel):
-    """上輪未完成任務：帶入或延後（省略的欄位表示不變）"""
+    """上輪未完成任務：帶入、延後或移除（assignee_id、points 省略表示不變）"""
 
     carry: bool | None
+    remove: bool = False
+    """true：移除，啟動 Sprint 時刪除（carry 需為 false）"""
     assignee_id: str | None = None
     points: int | None = None
 

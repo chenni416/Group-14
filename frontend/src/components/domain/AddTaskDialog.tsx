@@ -9,7 +9,13 @@ import { friendlyError } from '@/lib/errors';
 import { isLead } from '@/lib/permissions';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
-import type { AddSprintTaskInput, Domain, Member, Sprint, TaskOverlapFinding } from '@/types';
+import { TASK_STATES } from '@/lib/constants';
+import { ApiError, type AddSprintTaskInput, type Domain, type Member, type PrerequisiteSuggestion, type Sprint, type TaskOverlapFinding } from '@/types';
+
+/** 後端對「自訂 branch」的拒絕（格式不對、已被使用、長得像別的任務編號）：顯示在 branch 欄位下面，不用大紅框 */
+function branchProblem(err: unknown): string | null {
+  return err instanceof ApiError && (err.code === 'VALIDATION_ERROR' || err.code === 'CONFLICT') && /branch/i.test(err.message) ? err.message : null;
+}
 
 interface Props {
   open: boolean;
@@ -42,6 +48,9 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   const [findings, setFindings] = useState<TaskOverlapFinding[]>([]);
   const [summary, setSummary] = useState('');
   const [checkNote, setCheckNote] = useState('');
+  // AI 建議先完成的任務；picked 是使用者勾選要加入為前置任務的（預設都不勾）
+  const [prerequisites, setPrerequisites] = useState<PrerequisiteSuggestion[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
 
   // 每次打開都從空白開始，負責人預設是自己
   useEffect(() => {
@@ -56,6 +65,8 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
     setFindings([]);
     setSummary('');
     setCheckNote('');
+    setPrerequisites([]);
+    setPicked([]);
   }, [open, me.id, me.domain]);
 
   const input = (): AddSprintTaskInput => ({
@@ -69,7 +80,7 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   });
 
   const add = useApiMutation({
-    mutationFn: () => api.sprints.addTask(sprint.id, input()),
+    mutationFn: () => api.sprints.addTask(sprint.id, { ...input(), ...(picked.length ? { dependsOn: picked } : {}) }),
     waitForRefetch: false,
     onSuccess: (t) => {
       toast(`已新增 ${t.id}「${t.title}」`);
@@ -81,14 +92,18 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   const check = useMutation({ mutationFn: () => api.sprints.checkNewTask(sprint.id, input()) });
 
   async function submit() {
-    if (!title.trim() || add.isPending || phase === 'checking') return;
+    // 檢查中、新增中、或正在看 AI 的提醒時，Enter 不會再送一次（避免重複新增）
+    if (!title.trim() || add.isPending || phase !== 'form') return;
     add.reset();
     setCheckNote('');
     setPhase('checking');
     try {
       const result = await check.mutateAsync();
-      if (result.checked && result.findings.length > 0) {
+      const suggestions = result.checked ? (result.suggestedPrerequisites ?? []) : [];
+      if (result.checked && (result.findings.length > 0 || suggestions.length > 0)) {
         setFindings(result.findings);
+        setPrerequisites(suggestions);
+        setPicked([]);
         setSummary(result.summary);
         setPhase('review');
         return;
@@ -101,6 +116,8 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   }
 
   const busy = phase === 'checking' || add.isPending;
+  const branchError = add.isError ? branchProblem(add.error) : null;
+  const duplicated = add.error instanceof ApiError && add.error.code === 'DUPLICATE_TASK';
   const active = sprint.status === 'active';
   const forOther = assigneeId !== me.id;
 
@@ -170,7 +187,13 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
             placeholder="例如：feat/login-error-message"
             className="font-mono"
             disabled={phase === 'review'}
+            aria-invalid={branchError ? true : undefined}
           />
+          {branchError && (
+            <p className="mt-1 text-xs text-red-700" role="alert">
+              {branchError}
+            </p>
+          )}
           <p className="mt-1 text-xs text-gray-500">
             已經開好自己的 branch 嗎？填實際的名稱，系統馬上用它追蹤這個任務的 commit 與 PR；沒有的話留空，會使用系統建議的名稱。不會更改 GitHub 上的任何 branch。
           </p>
@@ -189,7 +212,7 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
             {checkNote}
           </p>
         )}
-        {phase === 'review' && (
+        {phase === 'review' && findings.length > 0 && (
           <Callout tone="ai" title="AI 發現可能重複或重疊的任務">
             <p className="mb-2">{summary || '新任務和下面的任務可能有關，建議先和負責人確認分工。'}</p>
             <ul className="space-y-2">
@@ -225,7 +248,54 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
             <p className="mt-2 text-xs text-gray-500">AI 只會提醒，不會修改任何人的任務；要不要新增由你決定。</p>
           </Callout>
         )}
-        {add.isError && phase !== 'checking' && (
+        {phase === 'review' && prerequisites.length > 0 && (
+          <Callout tone="ai" title="AI 建議先完成的任務">
+            <p className="mb-2">新任務可能要等下面的任務先完成。勾選的會列為這個任務的前置任務（顯示在「依賴與平行」）；不勾也可以直接新增。</p>
+            <ul className="space-y-2">
+              {prerequisites.map((p) => {
+                const owner = members.find((m) => m.id === p.assigneeId)?.name;
+                const stateLabel = TASK_STATES[p.state as keyof typeof TASK_STATES]?.label ?? p.state;
+                const checked = picked.includes(p.taskId);
+                return (
+                  <li key={p.taskId} className="rounded-xl bg-white/70 p-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => setPicked(checked ? picked.filter((x) => x !== p.taskId) : [...picked, p.taskId])}
+                          aria-label={`列 ${p.taskId} 為前置任務`}
+                          className="h-4 w-4 rounded border-gray-300 accent-neutral-900"
+                        />
+                        <span className="text-gray-800">{p.title}</span>
+                      </label>
+                      <a
+                        href={`${window.location.pathname}?task=${encodeURIComponent(p.taskId)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`在新分頁開啟 ${p.taskId}`}
+                        className="inline-flex items-center gap-1 font-mono text-xs text-violet-700 underline-offset-2 hover:underline"
+                      >
+                        {p.taskId}
+                        <ExternalLink className="h-3 w-3" strokeWidth={1.75} aria-hidden />
+                      </a>
+                      <Badge>{stateLabel}</Badge>
+                      {owner && <span className="text-xs text-gray-500">負責人：{owner}</span>}
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-gray-600">{p.reason}</p>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-gray-500">AI 只會建議，不會修改任何人的任務；前置任務只記在你新增的這個任務上。</p>
+          </Callout>
+        )}
+        {duplicated && (
+          <Callout tone="warning" title="已經新增過了">
+            剛剛已經新增過同名的任務。請到看板確認；如果真的要再加一個，請把標題改得不一樣，或過幾秒再新增。
+          </Callout>
+        )}
+        {add.isError && phase !== 'checking' && !duplicated && !branchError && (
           <Callout tone="danger" title="新增沒有成功">
             {friendlyError(add.error).message}
             {friendlyError(add.error).hint && <span className="block text-xs">{friendlyError(add.error).hint}</span>}
@@ -240,8 +310,8 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
               <Button type="button" onClick={() => setPhase('form')}>
                 回去修改
               </Button>
-              <Button type="button" variant="primary" loading={add.isPending} onClick={() => add.mutate()}>
-                仍要新增
+              <Button type="button" variant="primary" loading={add.isPending} disabled={add.isPending} onClick={() => add.mutate()}>
+                {findings.length > 0 ? '仍要新增' : '新增（含所選前置任務）'}
               </Button>
             </>
           ) : (

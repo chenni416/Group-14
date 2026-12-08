@@ -659,6 +659,24 @@ AI 同時指出這個 branch 和 Sprint 裡哪些任務重複、重疊或衝突�
 
 **限制**：AI 的判斷來自標題、說明、驗收條件與 commit 訊息、PR 說明、檔案路徑，不讀程式碼內容；從 branch 建立的任務預設 2 點，需要時到任務修改。
 
+#### 9.7.1 新增任務的保護（重複送出、頻率限制、branch 名稱）
+
+| 保護 | 規則 |
+|---|---|
+| 重複送出 | 同一個 Sprint、同一位負責人、標題相同（去掉前後空白、連續空白當成一個、不分大小寫）的任務，**15 秒內**已經新增過，再新增回 **409 `DUPLICATE_TASK`**（訊息會說是哪個任務）。資料庫的專案用 `tasks.created_at` 判斷（路由已鎖住專案，同時送出的兩個請求依序處理，第二個一定看得到第一個），示範資料用行程記憶體。標題不同、負責人不同（Leader 把同一件事分給兩個人）、超過 15 秒都不受影響。依 branch 建立任務也經過同一個檢查 |
+| AI 頻率限制 | 每位成員**每分鐘最多 10 次**（`services/ai_limits.py`，滑動視窗、放在行程記憶體；多個行程時各自計算）。適用於 `sprints.checkNewTask`、`github.createTaskFromBranch`、`github.recheckBranchCheck`；同步與 webhook 自動觸發的 AI 檢查有各自的上限，不算在內。超過時**不會讓使用者做不了事**：`checkNewTask` 回 `checked: false` 與說明文字（仍然可以新增）；`createTaskFromBranch` 不呼叫 AI，直接用 PR 標題或 commit 與預設條件建立（`usedFallback: true`，`check.reason` 說明額度用完）；`recheck` 回 **429 `AI_RATE_LIMITED`**（已經建立任務的 branch 不會再呼叫 AI，不算次數） |
+| branch 名稱撞到別的任務 | 自訂 branch 的名稱如果對得到另一個既有任務的編號（例如 `feat/S215-xxx`，而 S-215 已經存在）回 422：同步會用編號對應，畫面上會像是那個任務的 branch，容易混淆。名稱對不到編號、或對到沒有任務使用的編號（包含新任務自己的預設編號）都可以 |
+
+#### 9.7.2 前置任務（依賴與平行）
+
+- **新增時指定**：`AddSprintTaskInput.dependsOn`（任務編號，最多 5 個）：任務必須存在、不能重複、**不能是已完成（DONE）或已延後（DEFERRED）**（等已經完成的任務沒有意義）、不能是之後 Sprint 的任務（依賴只會指向同一個或更早的 Sprint）；違反回 404／422，什麼都不會新增。存成這個新任務的前置任務（理由「新增任務時指定」）。新任務沒有人依賴它，所以不可能形成循環（仍保留防禦用的循環檢查 `task_edit_flow.would_create_cycle`）
+- **AI 建議**：新增前檢查（`TaskOverlapCheck.suggestedPrerequisites`）與依 branch 建立任務（`CreateTaskFromBranchResult.suggestedPrerequisites`）的 AI 會看到每個任務的前置任務與狀態（每行「前置：S-215（TODO）」），並建議「這個新工作可能要等哪些任務先完成」。同樣不被信任：編號必須在給 AI 的任務裡、不能是已完成或已延後、不能是使用者已經選了的、最多 5 個、理由 300 字內。新增前檢查**只是建議**（使用者選了才會送 `dependsOn`）；依 branch 建立任務時，驗證後的建議**存進新任務自己的前置任務**（理由「AI 建議」，寫回時再檢查一次），因為只動到這張全新的任務、不會改到別人的任務
+- 每項建議的格式：`{taskId, title, assigneeId, state, reason}`
+
+#### 9.7.3 任務被刪除之後
+
+依 branch 建立的任務被刪除（Sprint 規劃中刪除、上輪未完成選擇移除，見 `task_edit_flow.delete_task`）時：它的前置任務、commit 一起刪除（外鍵 CASCADE）；`github_branch_checks.matched_task_id` 因為 `ON DELETE SET NULL` 變成空。這時那個 branch 又沒有任何任務對得上了，**下一次同步會把原本狀態是 `task_created`、`linked` 而 `matched_task_id` 已經是空的檢查紀錄重設為 `pending`**（`attempts` 歸零），背景請 AI 重新檢查，之後可以再依它建立任務；不然它會永遠停在「已建立任務」，工作又看不到。
+
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 
 AI 驗收檢查（`POST /api/tasks/{id}/acceptance/check`）會讀這個 PR 的程式碼變更（`pulls/{n}/files`，檢查當下才向 GitHub 取，不存資料庫）：

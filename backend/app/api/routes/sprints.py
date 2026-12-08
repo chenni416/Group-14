@@ -38,17 +38,19 @@ from app.schemas.sprint import (
     UpdateSprintInput,
 )
 from app.schemas.task import AddSprintTaskInput, Task, TaskOverlapCheck
-from app.services import burndown as burndown_service
 from app.services import (
+    ai_limits,
     planning_flow,
     projects,
     sprint_flow,
     sprint_goal,
     sprints,
     task_edit_flow,
+    task_guard,
     task_lifecycle,
     task_overlap,
 )
+from app.services import burndown as burndown_service
 
 router = APIRouter(tags=["Sprint"])
 
@@ -244,7 +246,12 @@ def add_task(
     # 所有成員都可以新增；成員只能指派給自己（在 service 檢查）。已經有 branch 的話可以填實際的名稱（不能是預設 branch）
     scope = _scope(me, db, project_id)
     default_branch = _default_branch(db, scope[1]) if scope else None
-    return task_edit_flow.add_sprint_task(store, me, sprint_id, body, default_branch=default_branch)
+    # 短時間內重複送出同樣的任務（連點、重試）只會新增一次：資料庫的專案看 created_at，示範資料看記憶體裡的記錄
+    recent = task_guard.recent_from_db(db, scope[1], store) if scope else task_guard.demo_recent.recent()
+    task = task_edit_flow.add_sprint_task(store, me, sprint_id, body, default_branch=default_branch, recent=recent)
+    if scope is None:
+        task_guard.demo_recent.record(sprint_id, task.assignee_id, task.title, task.id)
+    return task
 
 
 @router.post(
@@ -263,7 +270,12 @@ def check_new_task(
     store, _ = db_store.load(db, scope[1])
     prepared = task_overlap.prepare(store, sprint_id, body, default_branch=_default_branch(db, scope[1]))
     db.close()
-    return prepared if isinstance(prepared, TaskOverlapCheck) else task_overlap.ask(prepared)
+    if isinstance(prepared, TaskOverlapCheck):
+        return prepared
+    # 頻率限制：用完額度時不呼叫 AI，也不是錯誤，仍然可以新增
+    if not ai_limits.allow_ai(me.id):
+        return task_overlap.unchecked(f"{ai_limits.LIMIT_TEXT}這次沒有檢查重複，仍然可以新增。")
+    return task_overlap.ask(prepared)
 
 
 @router.delete("/backlog/{id}", operation_id="sprints.removeBacklog", summary="移除延續事項", status_code=204)

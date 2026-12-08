@@ -184,6 +184,8 @@ export interface AddSprintTaskInput {
    * 不會更改 GitHub 上的任何 branch；名稱不合法或已被別的任務使用時，後端會回傳說明
    */
   branch?: string | null;
+  /** 選填：這個任務要先等哪些任務完成（任務編號，最多 5 個；已完成、已延後或不存在的會被後端拒絕） */
+  dependsOn?: string[];
 }
 
 export interface NegotiateInput {

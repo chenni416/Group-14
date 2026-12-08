@@ -54,7 +54,7 @@ from app.repo.memory import MemoryStore
 from app.schemas.github import BranchCheck
 from app.schemas.member import Member
 from app.schemas.task import Task
-from app.services import criteria_change, github_sync
+from app.services import criteria_change, github_sync, task_overlap
 from app.services._render import block, task_text
 
 log = logging.getLogger(__name__)
@@ -247,7 +247,10 @@ class Facts:
 
 def _task_line(store: MemoryStore, t: Task) -> str:
     criteria = "；".join(t.acceptance_criteria[:3])
-    return f"{t.id} | {_name(store, t.assignee_id)} | {t.title} | 條件：{criteria or '（無）'}"
+    return (
+        f"{t.id} | {_name(store, t.assignee_id)} | {t.title} | 條件：{criteria or '（無）'}"
+        f" | 前置：{task_overlap.prerequisites_text(store, t)}"
+    )
 
 
 def branch_text(facts: Facts) -> str:

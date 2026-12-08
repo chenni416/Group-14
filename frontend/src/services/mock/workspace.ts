@@ -283,6 +283,11 @@ export const github: GithubService = {
         checkedAt: new Date().toISOString(),
       });
       const related = db.tasks.find((t) => t.id !== record.id && t.assigneeId !== author.id && t.sprintId === sprint.id);
+      // 示範：AI 建議的前置任務已經存成這個任務的 dependsOn（理由「AI 建議」）
+      const prerequisite = db.tasks.find(
+        (t) => t.id !== record.id && t.sprintId === sprint.id && t.state !== 'DONE' && t.state !== 'DEFERRED' && t.assigneeId !== author.id,
+      );
+      if (prerequisite) record.dependsOn = [{ id: prerequisite.id, reason: 'AI 建議' }];
       return {
         task: toTask(record),
         check: { ...found },
@@ -290,6 +295,9 @@ export const github: GithubService = {
           ? [{ taskId: related.id, title: related.title, assigneeId: related.assigneeId, relation: 'overlap' as const, reason: '示範資料：範圍可能和這個任務有關，請先和負責人確認分工；系統不會修改別人的任務。' }]
           : [],
         usedFallback: !found.prTitle,
+        suggestedPrerequisites: prerequisite
+          ? [{ taskId: prerequisite.id, title: prerequisite.title, assigneeId: prerequisite.assigneeId, state: prerequisite.state, reason: 'AI 建議' }]
+          : [],
       };
     }, 900),
 };

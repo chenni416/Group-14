@@ -173,11 +173,19 @@ class LlmOverlapFinding(BaseModel):
     reason: str
 
 
+class LlmPrerequisite(BaseModel):
+    """新任務可能要等它先完成的任務（prompts/task_overlap_check.md、prompts/branch_task_draft.md 共用）"""
+
+    task_id: str
+    reason: str
+
+
 class LlmOverlap(BaseModel):
     """新增任務前的重複檢查（prompts/task_overlap_check.md）"""
 
     summary: str
     findings: list[LlmOverlapFinding]
+    suggested_prerequisites: list[LlmPrerequisite]
 
 
 class LlmBranchTask(BaseModel):
@@ -187,6 +195,7 @@ class LlmBranchTask(BaseModel):
     description: str
     criteria: list[str]
     overlaps: list[LlmOverlapFinding]
+    suggested_prerequisites: list[LlmPrerequisite]
 
 
 class LlmChat(BaseModel):

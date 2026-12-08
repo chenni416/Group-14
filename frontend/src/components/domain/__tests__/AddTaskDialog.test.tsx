@@ -115,8 +115,9 @@ describe('AddTaskDialog', () => {
       await user.type(screen.getByLabelText('標題'), '補錯誤訊息');
       await user.type(screen.getByLabelText(/branch 名稱/), 'feat/x');
       await user.click(screen.getByRole('button', { name: '新增' }));
-      expect(await screen.findByText('新增沒有成功')).toBeInTheDocument();
-      expect(screen.getByText(/已經是 S-210 的 branch/)).toBeInTheDocument();
+      // 原因顯示在 branch 欄位下面（不是大紅框）
+      expect(await screen.findByRole('alert')).toHaveTextContent(/已經是 S-210 的 branch/);
+      expect(screen.queryByText('新增沒有成功')).toBeNull();
       expect(onClose).not.toHaveBeenCalled();
     });
   });

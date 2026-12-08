@@ -53,11 +53,23 @@ export interface TaskOverlapFinding {
   reason: string;
 }
 
+/** AI 建議「新任務可能要先等哪個任務完成」：只是建議，不會自動修改任何任務 */
+export interface PrerequisiteSuggestion {
+  taskId: string;
+  title: string;
+  assigneeId: string;
+  /** 建議的前置任務目前的狀態（TaskState） */
+  state: string;
+  reason: string;
+}
+
 /** 新增任務前的檢查（POST /sprints/{id}/tasks/check）：不會建立任何東西；checked=false 表示 AI 沒有執行（沒有其他任務、或暫時無法使用） */
 export interface TaskOverlapCheck {
   checked: boolean;
   summary: string;
   findings: TaskOverlapFinding[];
+  /** AI 建議先完成的任務（舊版後端沒有這個欄位，所以是選填） */
+  suggestedPrerequisites?: PrerequisiteSuggestion[];
 }
 
 /** 從 branch 建立任務（POST /github/branch-checks/{id}/create-task）的結果 */
@@ -66,6 +78,8 @@ export interface CreateTaskFromBranchResult {
   check: BranchCheck;
   /** 建立時 AI 發現與其他任務重複、重疊或衝突的地方（只提醒，已通知相關負責人） */
   overlaps: TaskOverlapFinding[];
-  /** AI 草擬不可用時，標題與驗收條件改用 PR 標題或 commit 訊息 */
+  /** AI 草擬不可用時（出錯或 AI 檢查次數已達上限），標題與驗收條件改用 PR 標題或 commit 訊息 */
   usedFallback: boolean;
+  /** 已經存成新任務前置任務的 AI 建議（理由為「AI 建議」；舊版後端沒有這個欄位） */
+  suggestedPrerequisites?: PrerequisiteSuggestion[];
 }

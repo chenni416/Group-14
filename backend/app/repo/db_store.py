@@ -174,6 +174,7 @@ def _task_schema(
         multi_sprint=row.multi_sprint,
         clarified=row.clarified,
         carry=row.carry,
+        carry_remove=row.carry_remove,
         carry_assignee_id=member(row.carry_assignee_member_id),
         carry_points=row.carry_points,
         carry_status=row.carry_status,  # type: ignore[arg-type]
@@ -247,6 +248,7 @@ def _apply_task(row: TaskRow, t: Task) -> None:
     row.multi_sprint = t.multi_sprint
     row.clarified = t.clarified
     row.carry = t.carry
+    row.carry_remove = t.carry_remove
     row.carry_assignee_member_id = _uuid(t.carry_assignee_id)
     row.carry_points = t.carry_points
     row.carry_status = t.carry_status

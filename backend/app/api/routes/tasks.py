@@ -46,10 +46,10 @@ async def update(id: str, body: UpdateTaskInput, store: ProjectStore, me: Curren
     return task_edit_flow.update_task(store, id, body)
 
 
-@router.delete("/tasks/{id}", operation_id="tasks.remove", summary="刪除任務", status_code=204)
+@router.delete("/tasks/{id}", operation_id="tasks.remove", summary="刪除任務（Sprint 啟動前）", status_code=204)
 async def remove(id: str, store: ProjectStore, me: CurrentMember) -> None:
     require_leader(me)
-    task_edit_flow.remove_task(store, id)
+    task_edit_flow.remove_task(store, me, id)
 
 
 @router.post(

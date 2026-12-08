@@ -11,13 +11,17 @@
 - 任務的 branch 記成這個 branch，之後的 commit 與 PR 用 tasks.branch 追蹤，**不改 GitHub 上的 branch 名稱**
 - 標題 40 字內、驗收條件 1–5 條（2–200 字、不重複）；AI 失敗時用 PR 標題或第一個 commit 與預設驗收條件，並在回應裡說明
 - AI 也會指出和哪些任務重複、重疊或衝突：**只通知那些任務的負責人，絕不修改別人的任務**，建立仍然會進行
+- AI 也會建議這張新任務可能要等哪些任務先完成（前置任務）：驗證之後存進**新任務自己**的前置任務（理由是「AI 建議」），
+  只動到這張全新的任務、新任務沒有人依賴所以不會形成循環，也不會改到任何別人的任務
+- 頻率限制（services/ai_limits.py）：這位成員一分鐘內用太多次時不呼叫 AI，直接用 PR 標題或 commit 與預設條件建立
+- 短時間內重複送出同樣標題的任務會被擋下（services/task_guard.py）
 - AI 呼叫期間不持有專案的鎖、也不佔用資料庫連線：先讀取並整理、結束交易，呼叫 AI，最後再重新載入（這時才上鎖）寫回
 """
 
 import logging
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -33,8 +37,8 @@ from app.repo.memory import MemoryStore
 from app.schemas.github import CreateTaskFromBranchResult
 from app.schemas.member import Member
 from app.schemas.sprint import Sprint
-from app.schemas.task import Task, TaskOverlapFinding
-from app.services import branch_check, github_sync, task_edit_flow, task_overlap
+from app.schemas.task import SuggestedPrerequisite, Task, TaskDependency, TaskOverlapFinding
+from app.services import ai_limits, branch_check, github_sync, task_edit_flow, task_guard, task_overlap
 from app.services._render import block
 
 log = logging.getLogger(__name__)
@@ -93,13 +97,25 @@ class Draft:
     criteria: list[str]
     overlaps: list[TaskOverlapFinding]
     used_fallback: bool
+    prerequisites: list[SuggestedPrerequisite] = field(default_factory=list)
+    limited: bool = False
+    """這位成員一分鐘內用太多次，沒有呼叫 AI"""
 
 
-def make_draft(facts: branch_check.Facts, domain: str, tasks: dict[str, Task], result: LlmBranchTask | None) -> Draft:
-    """AI 的草稿（result）加上程式的檢查；result 為 None（AI 失敗）時用 PR 標題或 commit 與預設條件"""
+def make_draft(
+    facts: branch_check.Facts,
+    domain: str,
+    tasks: dict[str, Task],
+    result: LlmBranchTask | None,
+    *,
+    limited: bool = False,
+) -> Draft:
+    """AI 的草稿（result）加上程式的檢查；result 為 None（AI 失敗或沒有呼叫）時用 PR 標題或 commit 與預設條件"""
     if result is None:
         title = fallback_title(facts)
-        return Draft(title, f"{title}。", task_edit_flow.default_criteria(domain), [], used_fallback=True)
+        return Draft(
+            title, f"{title}。", task_edit_flow.default_criteria(domain), [], used_fallback=True, limited=limited
+        )
     criteria = clean_criteria(result.criteria)
     description = " ".join(result.description.split())[:MAX_DESCRIPTION]
     title = clean_title(result.title, facts)
@@ -109,6 +125,7 @@ def make_draft(facts: branch_check.Facts, domain: str, tasks: dict[str, Task], r
         criteria or task_edit_flow.default_criteria(domain),
         task_overlap.clean_findings(result.overlaps, tasks),
         used_fallback=not criteria,
+        prerequisites=task_overlap.clean_prerequisites(result.suggested_prerequisites, tasks),
     )
 
 
@@ -194,15 +211,17 @@ def create_task(
     tasks = task_overlap.sprint_tasks(store, sprint.id)
     user = render_user(store, facts, tasks)
     db.commit()
-    # 2. 呼叫 AI（沒有鎖、沒有連線）；失敗時用 PR 標題或 commit 與預設條件
+    # 2. 呼叫 AI（沒有鎖、沒有連線）；失敗或這位成員用太多次時用 PR 標題或 commit 與預設條件
     result: LlmBranchTask | None = None
-    try:
-        result = (llm or get_llm()).generate_json(
-            system=load_prompt("branch_task_draft"), user=user, schema=LlmBranchTask
-        )
-    except Exception:  # noqa: BLE001 - 草稿失敗不能擋住建立：改用 fallback
-        log.exception("依 branch 建立任務：AI 草稿失敗 %s", row.branch)
-    draft = make_draft(facts, assignee.domain, tasks, result)
+    limited = not ai_limits.allow_ai(me.id)
+    if not limited:
+        try:
+            result = (llm or get_llm()).generate_json(
+                system=load_prompt("branch_task_draft"), user=user, schema=LlmBranchTask
+            )
+        except Exception:  # noqa: BLE001 - 草稿失敗不能擋住建立：改用 fallback
+            log.exception("依 branch 建立任務：AI 草稿失敗 %s", row.branch)
+    draft = make_draft(facts, assignee.domain, tasks, result, limited=limited)
     # 3. 寫回：重新載入（這時才上鎖），狀態可能已經改變
     store, snap = db_store.load(db, project_id, lock=True)
     row = db.get(CheckRow, check_id)
@@ -213,6 +232,17 @@ def create_task(
     sprint = active_sprint(store)
     _ensure_free(store, row.branch)
     store.find_member(assignee.id)
+    task_guard.ensure_not_duplicate(
+        sprint.id, assignee.id, draft.title, task_guard.recent_from_db(db, project_id, store)
+    )
+    # AI 建議的前置任務：寫回時再檢查一次（這段時間任務的狀態可能變了）；只存進這張新任務
+    prerequisites = [
+        p
+        for p in draft.prerequisites
+        if p.task_id in store.tasks
+        and store.tasks[p.task_id].state not in task_edit_flow.UNFINISHED_ONLY
+        and store.tasks[p.task_id].sprint_id <= sprint.id
+    ]
     task = task_edit_flow.build_manual_task(
         store,
         sprint,
@@ -227,6 +257,7 @@ def create_task(
         story="由 branch 建立",
         story_points_reason="依 branch 建立時預設",
         state="TODO",
+        depends_on=[TaskDependency(id=p.task_id, reason=task_edit_flow.AI_DEPENDENCY_REASON) for p in prerequisites],
     )
     _notify(store, task, assignee, me, draft, row.branch)
     db_store.save(db, store, snap)
@@ -237,7 +268,7 @@ def create_task(
     row.added_criteria = list(draft.criteria)
     row.conflict_task_ids = [f.task_id for f in draft.overlaps]
     row.author_member_id = uuid.UUID(assignee.id) if _is_uuid(assignee.id) else None
-    row.reason = _reason(task, draft)
+    row.reason = _reason(task, draft, prerequisites)
     row.checked_at = branch_check._now()  # noqa: SLF001
     db.commit()
     db.expire_all()
@@ -246,6 +277,7 @@ def create_task(
         check=branch_check.get_check(db, project_id, check_id),
         overlaps=draft.overlaps,
         used_fallback=draft.used_fallback,
+        suggested_prerequisites=prerequisites,
     )
 
 
@@ -257,10 +289,17 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
-def _reason(task: Task, draft: Draft) -> str:
+def _reason(task: Task, draft: Draft, prerequisites: list[SuggestedPrerequisite]) -> str:
     text = f"已依這個 branch 建立任務 {task.id}「{task.title}」。"
-    if draft.used_fallback:
+    if draft.limited:
+        text += (
+            f"{ai_limits.LIMIT_TEXT}所以沒有請 AI 草擬，"
+            "標題與驗收條件是依 PR 標題、commit 與預設條件產生的，請到任務修改。"
+        )
+    elif draft.used_fallback:
         text += "AI 沒有產生草稿，標題與驗收條件是依 PR 標題、commit 與預設條件產生的，請到任務修改。"
+    if prerequisites:
+        text += "可能要等 " + "、".join(p.task_id for p in prerequisites) + " 先完成，已加為前置任務。"
     if draft.overlaps:
         text += "可能和 " + "、".join(f.task_id for f in draft.overlaps) + " 重複或衝突，已通知負責人。"
     return text[: branch_check.MAX_REASON]

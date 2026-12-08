@@ -110,7 +110,26 @@ function BranchCheckItem({
             「{created.task.title}」，branch 已連結到這個任務（沒有更改 branch 名稱）。
           </div>
           {created.usedFallback && (
-            <p className="text-xs text-sky-800">AI 草擬暫時無法使用，標題與驗收條件改用 PR 標題或 commit 訊息，請到任務裡確認並修改。</p>
+            <div className="space-y-0.5 text-xs text-sky-800">
+              <p>AI 草擬暫時無法使用（或 AI 檢查次數已達上限），標題與驗收條件改用 PR 標題或 commit 訊息，請到任務裡確認並修改。</p>
+              {created.check.reason && <p>{created.check.reason}</p>}
+            </div>
+          )}
+          {(created.suggestedPrerequisites?.length ?? 0) > 0 && (
+            <div>
+              <div className="mb-1 text-xs font-medium">AI 建議的前置任務已加入（只記在這個新任務上，不會修改別人的任務）</div>
+              <ul className="space-y-1">
+                {created.suggestedPrerequisites?.map((p) => (
+                  <li key={p.taskId} className="flex flex-wrap items-center gap-2">
+                    <button type="button" className={taskLink} onClick={() => onOpenTask(p.taskId)}>
+                      {p.taskId}
+                    </button>
+                    <span className="text-xs">{p.title}</span>
+                    {p.reason && <span className="text-xs text-sky-800">{p.reason}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {created.overlaps.length > 0 && (
             <div>

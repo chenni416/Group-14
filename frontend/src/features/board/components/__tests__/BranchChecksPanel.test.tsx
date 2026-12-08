@@ -159,6 +159,17 @@ describe('BranchChecksPanel（新 branch 檢查）', () => {
     expect(recheck).toHaveBeenCalledTimes(2);
   });
 
+  it('重新檢查被限制次數（429）：顯示「太頻繁、請等一分鐘」，仍然可以再試', async () => {
+    list.mockResolvedValue([make('failed')]);
+    recheck.mockRejectedValueOnce(new ApiError('AI 服務目前較忙碌，請稍後再試', 429, 'AI_RATE_LIMITED'));
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /重新檢查/ }));
+    expect(await screen.findByText(/AI 服務目前較忙碌/)).toBeInTheDocument();
+    expect(screen.getByText('AI 檢查太頻繁了，請等一分鐘再試')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /再試一次/ })).toBeEnabled();
+  });
+
   it('讀取列表失敗：顯示錯誤，按「再試一次」重新讀取', async () => {
     list.mockRejectedValueOnce(new ApiError('讀取失敗', 500, 'INTERNAL')).mockResolvedValueOnce([make('linked')]);
     const user = userEvent.setup();
@@ -240,6 +251,44 @@ describe('BranchChecksPanel（新 branch 檢查）', () => {
       expect(screen.getByRole('button', { name: 'S-221' })).toBeInTheDocument();
       expect(screen.getByText('都在改規劃頁排版')).toBeInTheDocument();
       expect(screen.getByText(/不會修改別人的任務/)).toBeInTheDocument();
+      expect(screen.getByText(/AI 草擬暫時無法使用/)).toBeInTheDocument();
+    });
+
+    it('AI 建議的前置任務已存成依賴：列出並說明只記在新任務上；舊版後端沒有這個欄位時不顯示', async () => {
+      list.mockResolvedValue([make('unassigned'), make('unclear')]);
+      createTask
+        .mockResolvedValueOnce(
+          created({
+            suggestedPrerequisites: [{ taskId: 'S-215', title: '登入 API', assigneeId: 'm2', state: 'IN_PROGRESS', reason: 'AI 建議' }],
+          }),
+        )
+        .mockResolvedValueOnce(created());
+      const onOpenTask = vi.fn();
+      const user = userEvent.setup();
+      renderPanel(<BranchChecksPanel onOpenTask={onOpenTask} />);
+
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unassigned-branch' }));
+      expect(await screen.findByText(/AI 建議的前置任務已加入/)).toBeInTheDocument();
+      expect(screen.getByText('登入 API')).toBeInTheDocument();
+      expect(screen.getByText(/不會修改別人的任務/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'S-215' }));
+      expect(onOpenTask).toHaveBeenCalledWith('S-215');
+
+      await user.click(screen.getByRole('button', { name: '建立任務：feat/unclear-branch' }));
+      await waitFor(() => expect(createTask).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getAllByText(/已建立延伸任務/)).toHaveLength(2));
+      expect(screen.getAllByText(/AI 建議的前置任務已加入/)).toHaveLength(1);
+    });
+
+    it('AI 檢查次數已達上限而改用 PR／commit 草擬：顯示說明與後端記錄的原因', async () => {
+      list.mockResolvedValue([make('unclear')]);
+      createTask.mockResolvedValueOnce(
+        created({ usedFallback: true, check: make('task_created', { matchedTaskId: 'S-301', reason: 'AI 檢查次數已達上限，標題改用 PR 標題。' }) }),
+      );
+      const user = userEvent.setup();
+      renderPanel();
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unclear-branch' }));
+      expect(await screen.findByText(/AI 檢查次數已達上限，標題改用 PR 標題。/)).toBeInTheDocument();
       expect(screen.getByText(/AI 草擬暫時無法使用/)).toBeInTheDocument();
     });
 
