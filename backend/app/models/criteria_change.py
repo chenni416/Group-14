@@ -1,10 +1,9 @@
 """task_criteria_changes：驗收條件的修改紀錄與修改建議。
 
-驗收條件在核准派工之後，只有 Leader 可以直接修改（立刻生效）；其他人（負責人、審查者）
-只能「建議修改」，等 Leader 接受或婉拒。每一次都留下紀錄：誰、什麼時候、改了什麼、為什麼，
-作為稽核紀錄，也讓負責人與審查者知道條件變過。
-- kind：edit＝Leader 直接修改；suggestion＝成員的建議
-- status：pending＝等 Leader 決定；applied＝已生效；declined＝已婉拒
+驗收條件可以由任何成員直接修改（立刻生效，不需要 Leader 同意）。每一次都留下紀錄：
+誰、什麼時候、改了什麼、為什麼，作為追蹤來源，也讓負責人與 Leader 知道條件變過。
+- kind：edit＝成員直接修改；suggestion＝舊版「建議、等 Leader 決定」留下的資料（不會再產生新的）
+- status：applied＝已生效；pending／declined 只會出現在舊版留下的建議
 - revision：每次生效就加 1（每個任務各自計算），pending 與 declined 為 NULL
 """
 

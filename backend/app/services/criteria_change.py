@@ -1,11 +1,16 @@
-"""驗收條件的修改：只有 Leader 可以直接改，其他人只能建議，每次都留下紀錄並通知相關的人。
+"""驗收條件的修改：專案裡的每位成員都可以直接修改，立刻生效，不需要 Leader 同意；每次都留下紀錄並通知相關的人。
 
-為什麼要有這個流程：驗收條件在核准派工後就鎖死，實作時才發現條件寫錯的話，只能硬過或退回；
-但如果誰都能隨時改，就可能被惡意或不小心改動，影響別人的工作與審查。所以：
-- Leader 可以改，改了立刻生效；負責人只能「建議」，由 Leader 接受或婉拒
-- 一定要寫原因；已完成、已延後的任務不能改；至少要保留一條；條件數量有上限
+為什麼這樣設計：實作時才發現條件寫錯、或做法和原本的規劃不同是常態，
+所以讓成員直接改，而不是卡在等人同意。追蹤改成「改了什麼、誰改的」，而不是事前核准：
+- 任何成員都可以新增、改寫、刪除驗收條件，改了立刻生效
+- 每次修改都有紀錄（誰、何時、改了什麼、為什麼），只增不改，可以追溯來源
+- 通知任務負責人與 Leader（修改的人自己不用通知）
+- 已完成、已延後的任務不能改；至少要保留一條；條件數量有上限
 - 只有被改的那一條會被重置（AI 判斷），其他條件的狀態保留
-- 每次修改都有紀錄（誰、何時、改了什麼、為什麼），並通知負責人
+- 原因可以不填，但填了會一起記錄與通知
+
+舊版「成員建議、Leader 決定」留下的等待中建議，仍可以用 `decide` 處理（任何成員都可以接受或婉拒），
+不會再產生新的建議。
 """
 
 import uuid
@@ -21,7 +26,6 @@ from app.services import acceptance_state
 
 EDITABLE_STATES = ("ASSIGNED", "TODO", "IN_PROGRESS", "IN_REVIEW")
 MAX_CRITERIA = 12
-MAX_PENDING_PER_MEMBER = 3
 MIN_TEXT = 2
 MAX_TEXT = 200
 
@@ -47,8 +51,6 @@ def _validate(task: Task, body: CriteriaChangeInput) -> tuple[int | None, str]:
     """回傳（位置，整理過的新內容）；不合規定就丟錯誤"""
     if task.state not in EDITABLE_STATES:
         raise ApiError("這個任務目前不能修改驗收條件", status=409, code="INVALID_STATE")
-    if len(body.reason.strip()) < MIN_TEXT:
-        raise ApiError("請說明為什麼要修改", status=422, code="VALIDATION_ERROR")
     criteria = task.acceptance_criteria
     text = body.text.strip()
     if body.op in ("replace", "add"):
@@ -88,30 +90,30 @@ def _apply(store: MemoryStore, task: Task, change: CriteriaChange) -> None:
     change.revision = max(applied, default=0) + 1
 
 
-def _interested(task: Task) -> set[str]:
-    """這個任務的相關人：負責人"""
-    ids = {task.assignee_id}
+def _interested(store: MemoryStore, task: Task) -> set[str]:
+    """這個任務的相關人：負責人與所有 Leader"""
+    ids = {task.assignee_id, *(m.id for m in store.members if m.role == "Leader")}
     ids.discard("")
     return ids
 
 
 def _notify_applied(store: MemoryStore, task: Task, change: CriteriaChange, by: Member, requester: str) -> None:
-    text = f"驗收條件已修改（{_summary(change)}）：{change.reason}"
-    for member_id in _interested(task) | {requester}:
+    who = next((m.name for m in store.members if m.id == change.requested_by), "")
+    reason = f"：{change.reason}" if change.reason else ""
+    text = f"{who or '成員'}修改了驗收條件（{_summary(change)}）{reason}"
+    for member_id in _interested(store, task) | {requester}:
         if member_id != by.id and member_id:
             store.notify(member_id, "info", task.id, by.id, text)
 
 
 def propose(store: MemoryStore, me: Member, task_id: str, body: CriteriaChangeInput) -> CriteriaChange:
+    """修改驗收條件：任何成員都可以改，立刻生效（沿用 propose 這個名稱，端點路徑不變）"""
     task = store.find_task(task_id)
-    is_leader = me.role == "Leader"
-    if not is_leader and me.id != task.assignee_id:
-        raise ApiError("只有 Leader 或任務負責人可以修改或建議修改驗收條件", status=403, code="FORBIDDEN")
     position, text = _validate(task, body)
     change = CriteriaChange(
         id=str(uuid.uuid4()),
         task_id=task.id,
-        kind="edit" if is_leader else "suggestion",
+        kind="edit",
         op=body.op,
         position=position,
         old_text=task.acceptance_criteria[position] if position is not None else "",
@@ -121,26 +123,9 @@ def propose(store: MemoryStore, me: Member, task_id: str, body: CriteriaChangeIn
         requested_by=me.id,
         created_at=_now(),
     )
-    if is_leader:
-        _apply(store, task, change)
-        change.decided_by, change.decided_at = me.id, change.created_at
-        _notify_applied(store, task, change, me, requester=me.id)
-    else:
-        waiting = [
-            c
-            for c in store.criteria_changes
-            if c.task_id == task.id and c.requested_by == me.id and c.status == "pending"
-        ]
-        if len(waiting) >= MAX_PENDING_PER_MEMBER:
-            raise ApiError(
-                f"你已經有 {MAX_PENDING_PER_MEMBER} 個建議在等 Leader 決定，請等 Leader 回覆後再提出新的",
-                status=409,
-                code="CONFLICT",
-            )
-        for leader in (m for m in store.members if m.role == "Leader" and m.id != me.id):
-            store.notify(
-                leader.id, "info", task.id, me.id, f"有人建議修改驗收條件（{_summary(change)}）：{change.reason}"
-            )
+    _apply(store, task, change)
+    change.decided_by, change.decided_at = me.id, change.created_at
+    _notify_applied(store, task, change, me, requester=me.id)
     store.criteria_changes.append(change)
     return change
 
@@ -148,9 +133,8 @@ def propose(store: MemoryStore, me: Member, task_id: str, body: CriteriaChangeIn
 def decide(
     store: MemoryStore, me: Member, task_id: str, change_id: str, body: DecideCriteriaChangeInput
 ) -> CriteriaChange:
+    """處理舊版留下的等待中建議（任何成員都可以）；之後不會再產生新的建議"""
     task = store.find_task(task_id)
-    if me.role != "Leader":
-        raise ApiError("只有 Leader 可以決定要不要採用建議", status=403, code="FORBIDDEN")
     change = next((c for c in store.criteria_changes if c.id == change_id and c.task_id == task.id), None)
     if change is None:
         raise ApiError("找不到這個建議", status=404, code="NOT_FOUND")

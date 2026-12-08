@@ -1,4 +1,4 @@
-"""驗收條件的修改：Leader 直接改、其他人只能建議、護欄、通知、只重置被改的那一條"""
+"""驗收條件的修改：每位成員都能直接改、護欄、通知、只重置被改的那一條、修改紀錄"""
 
 import pytest
 
@@ -38,7 +38,7 @@ def test_leader_replace_applies_and_resets_only_that_item(setup) -> None:
     assert task.acceptance_items[0].ai == "met"  # 沒被改的條件，AI 判斷保留
     assert task.acceptance_items[1] == AcceptanceItemState()  # 被改的那條重置（AI 判斷）
     assert task.acceptance_items[2].ai == "unclear"
-    assert any(n.to_id == "m2" and "驗收條件已修改" in n.text and "實作時發現" in n.text for n in store.notifications)
+    assert any(n.to_id == "m2" and "修改了驗收條件" in n.text and "實作時發現" in n.text for n in store.notifications)
     second = criteria_change.propose(store, leader, task.id, body(position=0, text="新的條件甲"))
     assert second.revision == 2
 
@@ -55,7 +55,6 @@ def test_leader_add_and_remove(setup) -> None:
 def test_guards(setup) -> None:
     store, task, _, leader = setup
     for bad, status in [
-        (body(reason=" "), 422),  # 一定要寫原因
         (body(text="條"), 422),  # 太短
         (body(text="條件甲"), 422),  # 和別條重複
         (body(position=9), 404),
@@ -75,65 +74,91 @@ def test_guards(setup) -> None:
         assert e.value.code == "INVALID_STATE"
 
 
-def test_member_can_only_suggest(setup) -> None:
+def test_any_member_edits_directly_without_leader_approval(setup) -> None:
     store, task, members, leader = setup
+    # 負責人
     change = criteria_change.propose(store, members["m2"], task.id, body())
-    assert (change.kind, change.status, change.revision) == ("suggestion", "pending", None)
-    assert task.acceptance_criteria[1] == "條件乙"  # 還沒有生效
-    assert any(n.to_id == leader.id and "建議修改驗收條件" in n.text for n in store.notifications)
-    with pytest.raises(ApiError) as e:  # 和這個任務無關的成員
-        criteria_change.propose(store, members["m3"], task.id, body())
-    assert e.value.status == 403
+    assert (change.kind, change.status, change.revision, change.requested_by) == ("edit", "applied", 1, "m2")
+    assert task.acceptance_criteria[1] == "新的條件乙"  # 立刻生效
+    # 和這個任務無關的成員也可以改
+    other = next(m for m in store.members if m.id not in ("m2", leader.id))
+    again = criteria_change.propose(store, other, task.id, body(position=0, text="別人改的條件甲", reason=""))
+    assert (again.status, again.revision, again.requested_by) == ("applied", 2, other.id)
+    assert task.acceptance_criteria[0] == "別人改的條件甲"
 
 
-def test_pending_suggestions_are_limited(setup) -> None:
+def test_reason_is_optional_but_recorded(setup) -> None:
     store, task, members, _ = setup
-    for i in range(3):
-        criteria_change.propose(store, members["m2"], task.id, body(position=i, text=f"新的條件{i}"))
-    with pytest.raises(ApiError) as e:
-        criteria_change.propose(store, members["m2"], task.id, body(op="add", position=None, text="又一個"))
-    assert e.value.status == 409
+    change = criteria_change.propose(store, members["m2"], task.id, body(reason=""))
+    assert change.reason == "" and change.status == "applied"
+    with_reason = criteria_change.propose(store, members["m2"], task.id, body(position=0, text="甲二", reason="換說法"))
+    assert with_reason.reason == "換說法"
 
 
-def test_leader_accepts_and_requester_is_notified(setup) -> None:
+def test_assignee_and_leaders_are_notified_but_not_the_editor(setup) -> None:
     store, task, members, leader = setup
-    change = criteria_change.propose(store, members["m2"], task.id, body())
-    done = criteria_change.decide(store, leader, task.id, change.id, DecideCriteriaChangeInput(accept=True))
-    assert done.status == "applied" and done.revision == 1 and done.decided_by == leader.id
-    assert task.acceptance_criteria[1] == "新的條件乙" and task.acceptance_items[1] == AcceptanceItemState()
-    assert any(n.to_id == "m2" and "驗收條件已修改" in n.text for n in store.notifications)
-    with pytest.raises(ApiError) as e:  # 不能重複處理
-        criteria_change.decide(store, leader, task.id, change.id, DecideCriteriaChangeInput(accept=False))
-    assert e.value.status == 409
+    other = next(m for m in store.members if m.id not in ("m2", leader.id))
+    criteria_change.propose(store, other, task.id, body(reason="想改"))
+    to = {n.to_id for n in store.notifications if "修改了驗收條件" in n.text}
+    assert "m2" in to and leader.id in to and other.id not in to
 
 
-def test_leader_declines_with_note(setup) -> None:
+def test_legacy_pending_suggestion_can_still_be_decided_by_any_member(setup) -> None:
     store, task, members, leader = setup
-    change = criteria_change.propose(store, members["m2"], task.id, body())
-    done = criteria_change.decide(
-        store, leader, task.id, change.id, DecideCriteriaChangeInput(accept=False, note="這條要維持")
+    from app.schemas.criteria import CriteriaChange
+
+    legacy = CriteriaChange(
+        id="legacy-1",
+        task_id=task.id,
+        kind="suggestion",
+        op="replace",
+        position=1,
+        old_text="條件乙",
+        new_text="舊版建議的內容",
+        reason="舊版",
+        status="pending",
+        requested_by="m2",
+        created_at="2026-12-01T00:00:00+00:00",
     )
-    assert done.status == "declined" and done.revision is None
-    assert task.acceptance_criteria[1] == "條件乙"
-    assert any(n.to_id == "m2" and "沒有採用" in n.text and "這條要維持" in n.text for n in store.notifications)
+    store.criteria_changes.append(legacy)
+    done = criteria_change.decide(store, members["m2"], task.id, legacy.id, DecideCriteriaChangeInput(accept=True))
+    assert done.status == "applied" and task.acceptance_criteria[1] == "舊版建議的內容"
+    with pytest.raises(ApiError) as e:  # 不能重複處理
+        criteria_change.decide(store, leader, task.id, legacy.id, DecideCriteriaChangeInput(accept=False))
+    assert e.value.status == 409
 
 
-def test_only_leader_decides_and_stale_suggestion_is_rejected(setup) -> None:
+def test_legacy_stale_suggestion_is_rejected(setup) -> None:
     store, task, members, leader = setup
-    change = criteria_change.propose(store, members["m2"], task.id, body())
+    from app.schemas.criteria import CriteriaChange
+
+    legacy = CriteriaChange(
+        id="legacy-2",
+        task_id=task.id,
+        kind="suggestion",
+        op="replace",
+        position=1,
+        old_text="條件乙",
+        new_text="舊版建議",
+        reason="舊版",
+        status="pending",
+        requested_by="m2",
+        created_at="2026-12-01T00:00:00+00:00",
+    )
+    store.criteria_changes.append(legacy)
+    criteria_change.propose(store, leader, task.id, body(text="之後直接改的版本"))  # 同一條先被改過
     with pytest.raises(ApiError) as e:
-        criteria_change.decide(store, members["m2"], task.id, change.id, DecideCriteriaChangeInput(accept=True))
-    assert e.value.status == 403
-    # Leader 在這之間先直接改了同一條：舊的建議不能再套用到新的內容上
-    criteria_change.propose(store, leader, task.id, body(text="Leader 的版本", reason="先改了"))
-    with pytest.raises(ApiError) as e:
-        criteria_change.decide(store, leader, task.id, change.id, DecideCriteriaChangeInput(accept=True))
+        criteria_change.decide(store, leader, task.id, legacy.id, DecideCriteriaChangeInput(accept=True))
     assert e.value.status == 409 and "被改過" in e.value.message
 
 
-def test_history_lists_newest_first(setup) -> None:
+def test_history_lists_newest_first_with_author(setup) -> None:
     store, task, members, leader = setup
     criteria_change.propose(store, leader, task.id, body(position=0, text="新甲"))
     criteria_change.propose(store, members["m2"], task.id, body(position=2, text="新丙"))
     history = criteria_change.list_changes(store, task.id)
-    assert [c.status for c in history] == ["pending", "applied"]
+    assert [(c.requested_by, c.status, c.revision) for c in history] == [
+        ("m2", "applied", 2),
+        (leader.id, "applied", 1),
+    ]
+    assert [c.old_text for c in history] == ["條件丙", "條件甲"]  # 保留修改前的內容，可以追溯

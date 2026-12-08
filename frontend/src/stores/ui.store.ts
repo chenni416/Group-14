@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type BoardFilter = 'all' | 'mine' | 'blocked';
+export type BoardFilter = 'all' | 'mine';
 export type InboxFilter = 'all' | 'invite' | 'review' | 'returned' | 'collab';
 /** 看板右側欄 */
 export type CollabPanel = 'issues' | 'proposals' | null;

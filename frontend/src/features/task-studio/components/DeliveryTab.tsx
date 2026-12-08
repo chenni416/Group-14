@@ -16,7 +16,6 @@ import { PullRequestDetail } from './PullRequestDetail';
 
 interface Props {
   task: Task;
-  me: Member;
   memberMap: Map<string, Member>;
 }
 
@@ -34,7 +33,7 @@ function Lines({ label, items }: { label: string; items: string[] }) {
   );
 }
 
-/** 已提交的交付內容 */
+/** Pull Request：GitHub 同步到的 PR 與帶入的交付內容 */
 function DeliverySummary({ task }: { task: Task }) {
   const d = task.delivery;
   const { section } = useTaskDrawer();
@@ -48,7 +47,7 @@ function DeliverySummary({ task }: { task: Task }) {
   return (
     <Card ref={ref} className="scroll-mt-4 space-y-3 p-5">
       <CardHeader
-        title="已提交的交付"
+        title="Pull Request"
         description={d.auto ? `GitHub 同步偵測到 PR，${relativeTime(d.submittedAt)}自動帶入` : `提交於 ${relativeTime(d.submittedAt)}`}
         action={d.auto ? <Badge tone="sky">GitHub 同步</Badge> : undefined}
         className="mb-0"
@@ -198,11 +197,11 @@ function StatusStrip({ task, items }: { task: Task; items: AcceptanceItemState[]
   );
 }
 
-/** G5：交付與驗收分頁（驗收條件與 AI 檢查在最上面；任務狀態由 GitHub 的 commit 與 PR 決定） */
-export function DeliveryTab({ task, me, memberMap }: Props) {
+/** G5：驗收分頁（驗收條件與 AI 檢查在最上面；任務狀態由 GitHub 的 commit 與 PR 決定） */
+export function DeliveryTab({ task, memberMap }: Props) {
   const { data: check } = useAcceptanceCheck(task.id);
   const runCheck = useRunAcceptanceCheck(task.id);
-  const { edit, changes: criteriaChanges, isLeader, target: editTarget, closeDialog } = useCriteriaEditing(task, me);
+  const { edit, changes: criteriaChanges, target: editTarget, closeDialog } = useCriteriaEditing(task);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
   const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
@@ -231,23 +230,32 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
       {/* 最上方：驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
       <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
       {board && <StatusStrip task={task} items={items} />}
-      <CriteriaHistory taskId={task.id} changes={criteriaChanges} isLeader={isLeader} memberMap={memberMap} />
-      <CriteriaChangeDialog task={task} target={editTarget} direct={isLeader} onClose={closeDialog} />
-      {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="lg:max-h-[22rem]" />}
-      {!task.delivery && !task.pr && (
-        <Card>
-          <EmptyState
-            icon={GitPullRequest}
-            title="還沒有 PR"
-            description={
-              githubLinked
-                ? '在任務的 branch 開 PR 後，這裡會自動顯示 PR 與交付內容。'
-                : '專案沒有連結 GitHub，沒有 PR 可以顯示。'
-            }
-          />
-        </Card>
-      )}
-      {task.delivery && <DeliverySummary task={task} />}
+      <CriteriaHistory changes={criteriaChanges} memberMap={memberMap} />
+      <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
+      {/* GitHub 的兩個區塊上下排列：上面 Commits（branch 上的提交，列表太長時在卡片內捲動），下面 Pull Request */}
+      <div className="space-y-6">
+        {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[24rem]" />}
+        {task.delivery ? (
+          <DeliverySummary task={task} />
+        ) : task.pr ? (
+          <Card className="space-y-3 p-5">
+            <CardHeader title="Pull Request" className="mb-0" />
+            <PullRequestDetail pr={task.pr} />
+          </Card>
+        ) : (
+          <Card>
+            <EmptyState
+              icon={GitPullRequest}
+              title="Pull Request：還沒有 PR"
+              description={
+                githubLinked
+                  ? '在任務的 branch 開 PR 後，這裡會自動顯示 PR 與交付內容；任務狀態也會跟著 GitHub：開 PR 進入 In Review，合併後完成。'
+                  : '專案沒有連結 GitHub，沒有 PR 可以顯示。'
+              }
+            />
+          </Card>
+        )}
+      </div>
       {check && <CheckDetails check={check} />}
       <RecordsCard task={task} memberMap={memberMap} />
     </div>

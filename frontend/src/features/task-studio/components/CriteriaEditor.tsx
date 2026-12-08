@@ -13,10 +13,10 @@ export interface EditTarget {
 const TITLE: Record<CriteriaOp, string> = { replace: '修改這條驗收條件', add: '新增驗收條件', remove: '刪除這條驗收條件' };
 
 /**
- * 修改驗收條件的對話框。Leader 的修改會立刻生效；負責人送出的是「建議」，要等 Leader 決定。
- * 原因一定要寫：會留在修改紀錄裡，也會通知負責人
+ * 修改驗收條件的對話框。任何成員的修改都會立刻生效，不需要 Leader 同意。
+ * 原因可以不填，但建議簡短說明：會留在修改紀錄裡（誰、何時、改了什麼），也會通知負責人
  */
-export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: Task; target: EditTarget | null; direct: boolean; onClose: () => void }) {
+export function CriteriaChangeDialog({ task, target, onClose }: { task: Task; target: EditTarget | null; onClose: () => void }) {
   const { propose } = useCriteriaActions(task.id);
   const current = target && target.index != null ? (task.acceptanceCriteria[target.index] ?? '') : '';
   const [text, setText] = useState('');
@@ -24,27 +24,23 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
   if (!target) return null;
   const needsText = target.op !== 'remove';
   const value = text || (target.op === 'replace' ? current : '');
-  const ready = reason.trim().length >= 2 && (!needsText || value.trim().length >= 2) && !(target.op === 'replace' && value.trim() === current);
+  const ready = (!needsText || value.trim().length >= 2) && !(target.op === 'replace' && value.trim() === current);
   // 送出鍵為什麼是灰的：直接說缺什麼，不要讓使用者自己猜
   const why =
-    reason.trim().length < 2
-      ? '請寫明為什麼要改（至少 2 個字）'
-      : needsText && value.trim().length < 2
-        ? '驗收條件至少要 2 個字'
-        : target.op === 'replace' && value.trim() === current
-          ? '內容和原本一樣，沒有要修改的地方'
-          : '';
+    needsText && value.trim().length < 2
+      ? '驗收條件至少要 2 個字'
+      : target.op === 'replace' && value.trim() === current
+        ? '內容和原本一樣，沒有要修改的地方'
+        : '';
   const close = () => {
     setText('');
     setReason('');
     onClose();
   };
   return (
-    <Modal open onClose={close} title={direct ? TITLE[target.op] : `建議：${TITLE[target.op]}`} className="max-w-lg">
-      <Callout tone={direct ? 'warning' : 'neutral'} className="mb-4">
-        {direct
-          ? '你是 Leader，修改會立刻生效，並通知負責人。只有被改的這一條會重置 AI 判斷，其他條件保留。'
-          : '這是建議，要等 Leader 接受才會生效，Leader 會收到通知。'}
+    <Modal open onClose={close} title={TITLE[target.op]} className="max-w-lg">
+      <Callout tone="warning" className="mb-4">
+        修改會立刻生效，並通知負責人，修改紀錄會記下是你改的。只有被改的這一條會重置 AI 判斷，其他條件保留。
       </Callout>
       {target.op !== 'add' && (
         <p className="mb-3 rounded-2xl bg-gray-50 px-3 py-2 text-sm text-gray-700">
@@ -58,7 +54,7 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
         </Field>
       )}
       {needsText && <p className="mt-1 text-right text-[11px] tabular-nums text-gray-400">{value.length} / 200 字</p>}
-      <Field label="為什麼要改（必填）" htmlFor="criteria-reason" className="mt-3">
+      <Field label="為什麼要改（選填）" htmlFor="criteria-reason" className="mt-3">
         <Input id="criteria-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例如：實作時發現原本的做法行不通" />
       </Field>
       {!ready && why && (
@@ -74,7 +70,7 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
           disabled={!ready}
           onClick={() => propose.mutate({ op: target.op, position: target.index, text: value, reason }, { onSuccess: close })}
         >
-          {direct ? '修改' : '送出建議'}
+          修改
         </Button>
       </div>
     </Modal>
@@ -83,7 +79,8 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
 
 const STATUS: Record<CriteriaChange['status'], { label: string; tone: 'sky' | 'orange' | 'neutral' }> = {
   applied: { label: '已生效', tone: 'sky' },
-  pending: { label: '等 Leader 決定', tone: 'orange' },
+  // 舊資料裡可能還有「建議」：不再有核准流程，只照實顯示當時的狀態
+  pending: { label: '舊的建議（未處理）', tone: 'orange' },
   declined: { label: '已婉拒', tone: 'neutral' },
 };
 
@@ -105,19 +102,13 @@ function ChangeLine({ change }: { change: CriteriaChange }) {
   );
 }
 
-/** 修改紀錄：誰、什麼時候、改了什麼、為什麼；Leader 可以在這裡接受或婉拒等待中的建議 */
-export function CriteriaHistory({ taskId, changes, isLeader, memberMap }: { taskId: string; changes: CriteriaChange[]; isLeader: boolean; memberMap: Map<string, Member> }) {
-  const { decide } = useCriteriaActions(taskId);
-  const [declining, setDeclining] = useState<string | null>(null);
-  const [note, setNote] = useState('');
+/** 修改紀錄：誰、什麼時候、改了什麼、為什麼；所有成員都看得到，用來追蹤驗收條件是誰改的 */
+export function CriteriaHistory({ changes, memberMap }: { changes: CriteriaChange[]; memberMap: Map<string, Member> }) {
   if (!changes.length) return null;
-  const pending = changes.filter((c) => c.status === 'pending').length;
   return (
     <Card className="p-5">
-      <details open={pending > 0 && isLeader}>
-        <summary className="cursor-pointer text-sm font-medium text-gray-700">
-          驗收條件的修改紀錄（{changes.length}）{pending > 0 && <Badge tone="orange">{pending} 個建議等待決定</Badge>}
-        </summary>
+      <details open>
+        <summary className="cursor-pointer text-sm font-medium text-gray-700">驗收條件的修改紀錄（{changes.length}）</summary>
         <ul className="mt-4 space-y-3">
           {changes.map((c) => (
             <li key={c.id} className="rounded-2xl border border-gray-100 p-3">
@@ -128,32 +119,8 @@ export function CriteriaHistory({ taskId, changes, isLeader, memberMap }: { task
                 </span>
               </div>
               <ChangeLine change={c} />
-              <p className="mt-1 text-xs text-gray-600">原因：{c.reason}</p>
+              {c.reason && <p className="mt-1 text-xs text-gray-600">原因：{c.reason}</p>}
               {c.status === 'declined' && c.decidedNote && <p className="mt-1 text-xs text-gray-600">婉拒說明：{c.decidedNote}</p>}
-              {c.status === 'pending' && isLeader && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {declining === c.id ? (
-                    <>
-                      <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="婉拒的原因（選填）" aria-label="婉拒的原因" className="min-w-[180px] flex-1" />
-                      <Button size="xs" loading={decide.isPending} onClick={() => decide.mutate({ changeId: c.id, accept: false, note }, { onSuccess: () => setDeclining(null) })}>
-                        確認婉拒
-                      </Button>
-                      <Button size="xs" onClick={() => setDeclining(null)}>
-                        取消
-                      </Button>
-                    </>
-                  ) : (
-                    <>
-                      <Button size="xs" variant="primary" loading={decide.isPending} onClick={() => decide.mutate({ changeId: c.id, accept: true })}>
-                        接受
-                      </Button>
-                      <Button size="xs" onClick={() => { setDeclining(c.id); setNote(''); }}>
-                        婉拒
-                      </Button>
-                    </>
-                  )}
-                </div>
-              )}
             </li>
           ))}
         </ul>

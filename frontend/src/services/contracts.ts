@@ -255,7 +255,6 @@ export interface CommentService {
 export interface CriteriaService {
   list(taskId: string): Promise<CriteriaChange[]>;
   propose(taskId: string, input: CriteriaChangeInput): Promise<CriteriaChange>;
-  decide(taskId: string, changeId: string, accept: boolean, note?: string): Promise<CriteriaChange>;
 }
 
 export interface AcceptanceService {
