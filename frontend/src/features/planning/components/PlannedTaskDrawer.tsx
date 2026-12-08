@@ -1,12 +1,15 @@
-import { Hourglass, Plus, Send, X } from 'lucide-react';
+import { Hourglass, Plus, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Avatar, Badge, Button, Callout, Drawer, Input, Label, SegmentedControl, Select } from '@/components/ui';
+import { Avatar, Badge, Button, Callout, ConfirmDialog, Drawer, Input, Label, SegmentedControl, Select } from '@/components/ui';
 import { STORY_POINT_OPTIONS } from '@/lib/constants';
 import { sum } from '@/lib/format';
 import { REVIEWER_LABELS, capOf, carryLoad, policyToReviewer, reviewerSummary, reviewerToPolicy } from '@/lib/planning';
-import type { Member, ReviewerAssignment, ReviewerMode, Sprint, Task } from '@/types';
+import { EDITABLE_PLAN_STATES, type Member, type ReviewerAssignment, type ReviewerMode, type Sprint, type Task, type TaskState } from '@/types';
 import { usePlanningMutations } from '../hooks/usePlanning';
 import { LANES, laneOf } from '../lanes';
+
+/** Sprint 啟動前可以刪除的狀態（與後端 task_edit_flow.REMOVABLE_STATES 相同） */
+const REMOVABLE_STATES: TaskState[] = [...EDITABLE_PLAN_STATES, 'PENDING_MEMBER', 'ASSIGNED', 'DEFERRED'];
 
 interface Props {
   task: Task | null;
@@ -47,7 +50,8 @@ const toForm = (t: Task): FormState => ({
  * 待確認／已接受為唯讀；協商退回時開放編輯並「儲存並重新發送通知」，任務回到待確認。
  */
 export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, members, onClose }: Props) {
-  const { revise } = usePlanningMutations();
+  const { revise, removeTask } = usePlanningMutations();
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [form, setForm] = useState<FormState | null>(task ? toForm(task) : null);
   const [newAc, setNewAc] = useState('');
   const memberMap = new Map(members.map((m) => [m.id, m]));
@@ -55,11 +59,14 @@ export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, membe
   useEffect(() => {
     setForm(task ? toForm(task) : null);
     setNewAc('');
+    setConfirmRemove(false);
   }, [task]);
 
   if (!task || !form) return null;
 
   const editable = task.state === 'RETURNED';
+  // Sprint 啟動前都可以刪除（含成員已接受的）；啟動後只能延後
+  const removable = sprint.status === 'planning' && REMOVABLE_STATES.includes(task.state);
   const lane = LANES.find((l) => l.key === laneOf(task.state));
   const leaderId = members.find((m) => m.role === 'Leader')?.id;
   // 負載不含這張任務本身（含上輪帶入任務），選單中加上這張的點數；上限為本輪 Capacity
@@ -117,17 +124,25 @@ export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, membe
       }
       title={editable ? '編輯與重新派工' : task.title}
       footer={
-        editable ? (
-          <>
-            <Button onClick={onClose}>取消</Button>
-            <Button variant="primary" disabled={!!formProblem} title={formProblem || undefined} onClick={save}>
-              <Send className="h-4 w-4" strokeWidth={1.75} />
-              儲存並重新發送通知
+        <>
+          {removable && (
+            <Button variant="ghost" className="mr-auto" onClick={() => setConfirmRemove(true)}>
+              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+              刪除任務
             </Button>
-          </>
-        ) : (
-          <Button onClick={onClose}>關閉</Button>
-        )
+          )}
+          {editable ? (
+            <>
+              <Button onClick={onClose}>取消</Button>
+              <Button variant="primary" disabled={!!formProblem} title={formProblem || undefined} onClick={save}>
+                <Send className="h-4 w-4" strokeWidth={1.75} />
+                儲存並重新發送通知
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose}>關閉</Button>
+          )}
+        </>
       }
     >
       <div className="space-y-5">
@@ -288,6 +303,25 @@ export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, membe
           </Field>
         )}
       </div>
+      {/* 刪除前確認（對話框疊在抽屜上方） */}
+      <ConfirmDialog
+        open={confirmRemove}
+        onClose={() => setConfirmRemove(false)}
+        loading={removeTask.isPending}
+        onConfirm={() =>
+          removeTask.mutate(task.id, {
+            onSuccess: () => {
+              setConfirmRemove(false);
+              onClose();
+            },
+          })
+        }
+        title={`刪除 ${task.id}？`}
+        description={`「${task.title}」會從這個 Sprint 刪除，無法復原。${
+          assignee && task.state !== 'RETURNED' ? `已發送給 ${assignee.name} 的派工通知會一併撤回，並通知他不用再處理。` : ''
+        }`}
+        confirmLabel="刪除"
+      />
     </Drawer>
   );
 }

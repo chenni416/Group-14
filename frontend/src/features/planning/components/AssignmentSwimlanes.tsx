@@ -73,7 +73,7 @@ function TaskSummaryCard({
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
       {carry && (
         <span className="mt-2 inline-flex h-5 items-center rounded-full border border-gray-200 bg-white px-2 text-[11px] text-gray-600">
-          {task.carry ? '上輪帶入' : '上輪延後'}
+          {task.carry ? '上輪帶入' : task.carryRemove ? '上輪移除' : '上輪延後'}
         </span>
       )}
       {!carry && task.dependsOn.length > 0 && (

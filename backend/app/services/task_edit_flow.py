@@ -206,8 +206,34 @@ def update_task(store: MemoryStore, task_id: str, patch: UpdateTaskInput) -> Tas
     return task
 
 
-def remove_task(store: MemoryStore, task_id: str) -> None:
-    store.tasks.pop(task_id, None)
+REMOVABLE_STATES = (*EDITABLE_PLAN_STATES, "PENDING_MEMBER", "ASSIGNED", "DEFERRED")
+"""Sprint 啟動前可以刪除的狀態；啟動後（待辦、進行中…）只能延後"""
+
+
+def delete_task(store: MemoryStore, task_id: str) -> Task:
+    """把任務從專案中刪掉，並清掉指向它的相依、它的通知與延續事項"""
+    task = store.find_task(task_id)
+    del store.tasks[task_id]
+    for other in store.tasks.values():
+        if any(d.id == task_id for d in other.depends_on):
+            other.depends_on = [d for d in other.depends_on if d.id != task_id]
+    store.notifications = [n for n in store.notifications if n.task_id != task_id]
+    store.backlog = [b for b in store.backlog if b.task_id != task_id]
+    store.plans.pop(task_id, None)
+    return task
+
+
+def remove_task(store: MemoryStore, me: Member, task_id: str) -> None:
+    """Leader 刪除規劃中 Sprint 的任務（含已發送派工通知、成員已接受的）；Sprint 啟動後只能延後"""
+    task = store.find_task(task_id)
+    if task.sprint_id != store.planning_sprint_id or task.state not in REMOVABLE_STATES:
+        raise ApiError(
+            "只有規劃中、尚未啟動的 Sprint 任務可以刪除；已開始的任務請改為延後", status=409, code="INVALID_STATE"
+        )
+    notified = task.state in ("PENDING_MEMBER", "RETURNED", "ASSIGNED")
+    delete_task(store, task_id)
+    if notified and task.assignee_id and task.assignee_id != me.id:  # 任務已發送給成員：告訴他不用再處理
+        store.notify(task.assignee_id, "info", "", me.id, f"Leader 刪除了任務 {task.id} {task.title}，你不需要再處理")
 
 
 # ---------- 延後與恢復 ----------
@@ -272,13 +298,26 @@ def set_carry(store: MemoryStore, task_id: str, body: SetCarryInput) -> Task:
     return task
 
 
+def carry_invite_text(task: Task) -> str:
+    """請成員確認帶入／延後／移除決定的通知文字"""
+    if task.carry:
+        points = task.carry_points or task.story_points
+        return f"上輪未完成，Leader 評估本輪需要 {points} 點完成，將帶入下個 Sprint，請確認"
+    if task.carry_remove:
+        return "上輪未完成，Leader 決定不再進行，啟動下個 Sprint 時刪除這個任務，請確認"
+    return "上輪未完成，Leader 決定延後到之後的 Sprint，請確認"
+
+
 def apply_carry(store: MemoryStore, task: Task, body: SetCarryInput) -> None:
     """把帶入或延後的決定寫進任務（不檢查任務狀態；呼叫端負責）"""
     if body.assignee_id:
         store.find_member(body.assignee_id)
     if body.points is not None and not 1 <= body.points <= CARRY_POINTS_MAX:
         raise ApiError(f"本輪預估點數需為 1 到 {CARRY_POINTS_MAX} 的整數")
+    if body.remove and body.carry is not False:
+        raise ApiError("移除時 carry 需為 false")
     task.carry = body.carry
+    task.carry_remove = body.remove
     if body.carry is not True:
         task.carry_assignee_id = None
         task.carry_points = None
@@ -403,12 +442,7 @@ def submit_plan(store: MemoryStore, me: Member, draft: PlanningDraft) -> int:
     for c in carried:
         confirmer = c.assignee_id if c.carry is False else (c.carry_assignee_id or c.assignee_id)
         c.carry_status = "pending"
-        text = (
-            f"上輪未完成，Leader 評估本輪需要 {c.carry_points or c.story_points} 點完成，將帶入下個 Sprint，請確認"
-            if c.carry
-            else "上輪未完成，Leader 決定延後到之後的 Sprint，請確認"
-        )
-        store.notify(confirmer, "invite", c.id, me.id, text)
+        store.notify(confirmer, "invite", c.id, me.id, carry_invite_text(c))
     if draft.sprint_id in store.sprints:
         store.sprints[draft.sprint_id].step = 5
     return len(tasks)

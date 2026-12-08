@@ -140,6 +140,8 @@ class EndSprintResult(ApiModel):
 class StartSprintResult(ApiModel):
     carried_over: int
     deferred: int
+    removed: int = 0
+    """上輪未完成、決定移除而刪除的任務數"""
 
 
 class CreatedResult(ApiModel):

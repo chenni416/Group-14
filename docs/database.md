@@ -372,6 +372,7 @@ CHECK：連結一定要有 `url`，檔案一定要有 `storage_path`。
 | `carry_tag` | text | | | 由延續事項帶入：`deferred`、`multi` |
 | `multi_sprint` | boolean | ✓ | `false` | 需要延續一個 Sprint 以上 |
 | `carry` | boolean | | | 上輪未完成任務的決定：`true` 帶入、`false` 延後、空值尚未決定 |
+| `carry_remove` | boolean | ✓ | `false` | 上輪未完成任務決定移除（此時 `carry = false`）：啟動 Sprint 時刪除任務 |
 | `carry_assignee_member_id` | uuid | | | 帶入時改派的負責人；空值表示維持原負責人 |
 | `carry_points` | integer | | | Leader 重新評估的剩餘點數（`>= 0`）；空值表示沿用原點數 |
 | `carry_status` | text | | | 成員的確認：`pending`、`accepted`、`returned` |

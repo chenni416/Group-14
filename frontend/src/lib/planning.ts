@@ -10,6 +10,7 @@ import {
   type ReturnSnapshot,
   type ReviewPolicy,
   type ReviewerAssignment,
+  type SetCarryInput,
   type Sprint,
   type StoryDraft,
   type Task,
@@ -301,6 +302,18 @@ export const isUnfinished = (t: Task) =>
 export const carrySP = (t: Pick<Task, 'carryPoints' | 'storyPoints'>) => t.carryPoints ?? t.storyPoints;
 
 export const CARRY_POINTS_MAX = 40;
+
+/** 上輪未完成任務的決定：帶入本輪、延後、移除（啟動 Sprint 時刪除）；空字串為尚未決定 */
+export type CarryChoice = 'carry' | 'defer' | 'remove';
+
+export const carryChoiceOf = (t: Pick<Task, 'carry' | 'carryRemove'>): CarryChoice | '' =>
+  t.carry === true ? 'carry' : t.carry === false ? (t.carryRemove ? 'remove' : 'defer') : '';
+
+/** 決定轉成 API 的輸入（帶入時的改派與點數另外加上） */
+export const carryInputOf = (c: CarryChoice): SetCarryInput =>
+  c === 'carry' ? { carry: true } : { carry: false, remove: c === 'remove' };
+
+export const CARRY_CHOICE_LABELS: Record<CarryChoice, string> = { carry: '帶入本輪', defer: '延後', remove: '移除' };
 
 /** 帶入任務在下個 Sprint 的負責人（有改派時用改派對象） */
 export const carryOwner = (t: Pick<Task, 'carryAssigneeId' | 'assigneeId'>) => t.carryAssigneeId ?? t.assigneeId;

@@ -134,7 +134,7 @@ def test_full_flow_sprint_1_to_sprint_2(db: Session) -> None:
     assert post(team.bot, f"/api/sprints/{s1['id']}/start").status_code == 403  # 只有 Leader
     started = post(team.lead, f"/api/sprints/{s1['id']}/start")
     assert started.status_code == 200, started.json()
-    assert started.json() == {"carriedOver": 0, "deferred": 0}
+    assert started.json() == {"carriedOver": 0, "deferred": 0, "removed": 0}
     assert sprint_statuses(team) == {1: "active"}
     project = client.get("/api/project", headers=team.lead).json()
     assert (project["activeSprintId"], project["planningSprintId"]) == (1, None)
@@ -178,7 +178,7 @@ def test_full_flow_sprint_1_to_sprint_2(db: Session) -> None:
     post(team.bot, f"/api/tasks/{e}/accept")
     started2 = post(team.lead, "/api/sprints/2/start")
     assert started2.status_code == 200, started2.json()
-    assert started2.json() == {"carriedOver": 1, "deferred": 0}
+    assert started2.json() == {"carriedOver": 1, "deferred": 0, "removed": 0}
     assert sprint_statuses(team) == {1: "closed", 2: "active"}
     project = client.get("/api/project", headers=team.lead).json()
     assert (project["activeSprintId"], project["planningSprintId"]) == (2, None)
@@ -223,7 +223,7 @@ def test_start_sprint_defers_unfinished_task_marked_defer(db: Session) -> None:
     post(team.lead, "/api/tasks/drafts/approve")
     post(team.bot, f"/api/tasks/{y}/accept")
     res = post(team.lead, "/api/sprints/2/start")
-    assert res.json() == {"carriedOver": 0, "deferred": 1}
+    assert res.json() == {"carriedOver": 0, "deferred": 1, "removed": 0}
     deferred = next(t for t in client.get("/api/tasks", headers=team.lead).json() if t["id"] == x)
     assert (deferred["state"], deferred["sprintId"]) == ("DEFERRED", 1)
     item = db.scalar(select(BacklogRow))

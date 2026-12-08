@@ -207,7 +207,8 @@ export function TeamCapacityBar({
   const carried = carryTasks.filter((t) => t.carry === true);
   // 延後的任務不出現在 Team Capacity（不計負載、不算未指派），只列在延後清單
   const planTasks = tasks.filter((t) => !t.deferred);
-  const deferred = carryTasks.filter((t) => t.carry === false);
+  // 決定移除的上輪任務不算延後（啟動 Sprint 時刪除），不列在延後清單
+  const deferred = carryTasks.filter((t) => t.carry === false && !t.carryRemove);
   const draftStories = usePlanningStore((s) => s.draft?.stories);
   const deferredStoryIds = new Set(draftStories?.filter((x) => x.deferred).map((x) => x.id));
   // 延後的 Story 算一項（含其 Task），個別延後的 Task 各算一項

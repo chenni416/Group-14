@@ -115,7 +115,8 @@ export interface SprintService {
   /** G7：結束進行中的 Sprint 並開啟回顧，回傳未完成任務數 */
   end(id: number): Promise<{ unfinished: number }>;
   /** 啟動 Sprint：上個 Sprint 的未完成任務依選擇帶入或延後 */
-  start(id: number): Promise<{ carriedOver: number; deferred: number }>;
+  /** removed：上輪未完成、決定移除而刪除的任務數 */
+  start(id: number): Promise<{ carriedOver: number; deferred: number; removed: number }>;
   burndown(id: number): Promise<BurndownPoint[]>;
   /** 延續事項（下次建立 Sprint 時自動帶入會議紀錄） */
   backlog(): Promise<BacklogItem[]>;

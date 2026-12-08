@@ -113,6 +113,8 @@ export interface Task {
   clarified: boolean;
   /** 上輪未完成任務的決定：true 帶入下一個 Sprint、false 延後、null 尚未決定 */
   carry: boolean | null;
+  /** 上輪未完成任務決定移除（此時 carry 為 false）：啟動 Sprint 時刪除 */
+  carryRemove: boolean;
   /** 帶入時改派的負責人（啟動 Sprint 時套用）；null 表示維持原負責人 */
   carryAssigneeId: string | null;
   /** Leader 重新評估的本輪完成剩餘工作所需點數；null 表示沿用原點數 */
@@ -194,9 +196,11 @@ export interface ReviseTaskInput {
   policy: ReviewPolicy;
 }
 
-/** 上輪未完成任務：帶入或延後，帶入時可改派並重新評估點數（省略表示不變） */
+/** 上輪未完成任務：帶入、延後或移除，帶入時可改派並重新評估點數（assigneeId、points 省略表示不變） */
 export interface SetCarryInput {
   carry: boolean | null;
+  /** true：移除，啟動 Sprint 時刪除（carry 需為 false）；省略表示不移除 */
+  remove?: boolean;
   assigneeId?: string | null;
   points?: number;
 }

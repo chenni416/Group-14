@@ -2,7 +2,17 @@ import { Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from '@/stores/toast.store';
 import { Avatar, Badge, Button, Callout, Drawer, Input, Label, SegmentedControl, Select, StatusBadge } from '@/components/ui';
-import { CARRY_POINTS_MAX, capOf, carryConfirmer, carryOwner, carrySP } from '@/lib/planning';
+import {
+  CARRY_CHOICE_LABELS,
+  CARRY_POINTS_MAX,
+  capOf,
+  carryChoiceOf,
+  carryConfirmer,
+  carryInputOf,
+  carryOwner,
+  carrySP,
+  type CarryChoice,
+} from '@/lib/planning';
 import type { Member, Sprint, Task } from '@/types';
 import { usePlanningMutations } from '../hooks/usePlanning';
 import { LANES, carryLaneOf } from '../lanes';
@@ -16,22 +26,21 @@ interface Props {
   onClose: () => void;
 }
 
-type Choice = 'carry' | 'defer';
 
 /**
- * 上輪未完成任務的帶入／延後決定。
+ * 上輪未完成任務的帶入／延後／移除決定。
  * 送出派工前（規劃階段 3–5）可直接調整；送出後鎖定為唯讀，
- * 成員協商退回時，Leader 才能改為延後、帶入或改派並重新發送確認。
+ * 成員協商退回時，Leader 才能改為延後、移除、帶入或改派並重新發送確認。
  */
 export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props) {
   const { setCarry, resendCarry } = usePlanningMutations();
-  const [choice, setChoice] = useState<Choice>('carry');
+  const [choice, setChoice] = useState<CarryChoice>('carry');
   const [owner, setOwner] = useState('');
   const [points, setPoints] = useState('');
 
   useEffect(() => {
     if (!task) return;
-    setChoice(task.carry === false ? 'defer' : 'carry');
+    setChoice(carryChoiceOf(task) || 'carry');
     setOwner(carryOwner(task));
     setPoints(String(carrySP(task)));
   }, [task]);
@@ -52,13 +61,23 @@ export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props)
   const current = task.carry ? carryOwner(task) : null;
   const after = (id: string) => (load[id] ?? 0) - (id === current ? sp : 0) + nextSp;
 
-  const input = choice === 'carry' ? { carry: true, assigneeId: owner, points: n } : { carry: false };
+  const input = choice === 'carry' ? { carry: true, assigneeId: owner, points: n } : carryInputOf(choice);
   const mutation = returned ? resendCarry : setCarry;
   // 樂觀更新：按下去畫面就已經是新的決定，直接關閉；失敗時畫面還原並顯示錯誤
   const save = () => {
     mutation.mutate(
       { id: task.id, input },
-      { onSuccess: (t) => planning && toast(t.carry ? `已更新 ${t.id} 的帶入設定` : `${t.id} 已改為延後，不計入本輪`) },
+      {
+        onSuccess: (t) =>
+          planning &&
+          toast(
+            t.carry
+              ? `已更新 ${t.id} 的帶入設定`
+              : t.carryRemove
+                ? `${t.id} 已改為移除，啟動 Sprint 時刪除`
+                : `${t.id} 已改為延後，不計入本輪`,
+          ),
+      },
     );
     onClose();
   };
@@ -78,7 +97,7 @@ export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props)
           <span className="text-gray-500">上輪未完成</span>
         </>
       }
-      title={returned ? '修改帶入或延後的決定' : planning ? '調整上輪帶入任務' : task.title}
+      title={returned ? '修改帶入、延後或移除的決定' : planning ? '調整上輪帶入任務' : task.title}
       footer={
         editable ? (
           <>
@@ -133,18 +152,20 @@ export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props)
         <section>
           <Label>決定</Label>
           {editable ? (
-            <SegmentedControl<Choice>
+            <SegmentedControl<CarryChoice>
               size="sm"
-              aria-label="帶入或延後"
+              aria-label="帶入、延後或移除"
               value={choice}
               onChange={setChoice}
-              options={[
-                { value: 'carry', label: '帶入本輪' },
-                { value: 'defer', label: '延後' },
-              ]}
+              options={(['carry', 'defer', 'remove'] as const).map((value) => ({ value, label: CARRY_CHOICE_LABELS[value] }))}
             />
           ) : (
-            <p className="text-sm text-gray-900">{task.carry ? '帶入本輪' : '延後到之後的 Sprint'}</p>
+            <p className="text-sm text-gray-900">
+              {task.carry ? '帶入本輪' : task.carryRemove ? '移除（啟動 Sprint 時刪除）' : '延後到之後的 Sprint'}
+            </p>
+          )}
+          {editable && choice === 'remove' && (
+            <p className="mt-2 text-xs text-red-600">不再進行這個任務：啟動 Sprint 時刪除，無法復原；在那之前都可以改回帶入或延後。</p>
           )}
         </section>
 
@@ -195,7 +216,7 @@ export function CarryTaskDrawer({ task, sprint, members, load, onClose }: Props)
         {planning && (
           <p className="text-xs text-gray-500">送出派工前可以隨時調整；送出後會通知成員確認，之後需由成員協商退回才能修改。</p>
         )}
-        <p className="text-xs text-gray-500">決定在啟動 Sprint 時套用：帶入的任務移到本輪，點數改為本輪預估值並由新負責人處理，延後的任務寫進延續事項。</p>
+        <p className="text-xs text-gray-500">決定在啟動 Sprint 時套用：帶入的任務移到本輪，點數改為本輪預估值並由新負責人處理，延後的任務寫進延續事項，移除的任務刪除。</p>
       </div>
     </Drawer>
   );

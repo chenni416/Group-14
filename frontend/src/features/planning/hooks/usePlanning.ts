@@ -138,7 +138,10 @@ export function usePlanningMutations() {
     mutationFn: ({ id, patch }: { id: string; patch: UpdateTaskInput }) => api.tasks.update(id, patch),
     invalidate: [['tasks'], ['sprints']],
   });
-  const removeTask = useApiMutation({ mutationFn: api.tasks.remove });
+  const removeTask = useApiMutation({
+    mutationFn: api.tasks.remove,
+    onSuccess: (_r, id) => toast(`已刪除 ${id}`),
+  });
   const createTask = useApiMutation({
     mutationFn: (input: CreateTaskInput) => api.tasks.create(input),
     onSuccess: (t) => toast(`已新增 ${t.id}`),

@@ -45,7 +45,7 @@ import {
   taskProblems,
   workdayLabels,
 } from '@/lib/planning';
-import { ApiError, BOARD_STATES, EDITABLE_PLAN_STATES, type BurndownPoint, type ChatMessage, type SetCarryInput, type Sprint } from '@/types';
+import { ApiError, BOARD_STATES, EDITABLE_PLAN_STATES, type BurndownPoint, type ChatMessage, type SetCarryInput, type Sprint, type TaskState } from '@/types';
 import type {
   NotificationService,
   PlanningService,
@@ -78,7 +78,20 @@ function deferTask(task: TaskRecord, fromSprint: string, text = task.title) {
 
 /** 啟動 Sprint 後清掉帶入／延後決定的暫存欄位 */
 const clearCarry = (task: TaskRecord) =>
-  Object.assign(task, { carry: null, carryAssigneeId: null, carryPoints: null, carryStatus: null, negotiation: null });
+  Object.assign(task, { carry: null, carryRemove: false, carryAssigneeId: null, carryPoints: null, carryStatus: null, negotiation: null });
+
+/** 把任務從專案刪掉：一併清掉指向它的相依、它的通知與延續事項 */
+function deleteTask(id: string) {
+  db.tasks = db.tasks.filter((t) => t.id !== id);
+  db.tasks.forEach((t) => {
+    if (t.dependsOn.some((d) => d.id === id)) t.dependsOn = t.dependsOn.filter((d) => d.id !== id);
+  });
+  db.notifications = db.notifications.filter((n) => n.taskId !== id);
+  db.backlog = db.backlog.filter((b) => b.taskId !== id);
+}
+
+/** Sprint 啟動前可以刪除的狀態；啟動後只能延後 */
+const REMOVABLE_STATES: TaskState[] = [...EDITABLE_PLAN_STATES, 'PENDING_MEMBER', 'ASSIGNED', 'DEFERRED'];
 
 /** 正在統整的上一輪 Sprint：有規劃中的 Sprint 時為它的前一個，否則為進行中的 Sprint */
 const closingSprintId = () => {
@@ -92,7 +105,9 @@ function applyCarry(task: TaskRecord, input: SetCarryInput) {
   if (input.assigneeId) findMember(input.assigneeId);
   if (input.points !== undefined && (!Number.isInteger(input.points) || input.points < 1 || input.points > CARRY_POINTS_MAX))
     throw new ApiError(`本輪預估點數需為 1 到 ${CARRY_POINTS_MAX} 的整數`);
+  if (input.remove && input.carry !== false) throw new ApiError('移除時 carry 需為 false');
   task.carry = input.carry;
+  task.carryRemove = Boolean(input.remove);
   if (input.carry !== true) {
     task.carryAssigneeId = null;
     task.carryPoints = null;
@@ -106,7 +121,9 @@ function applyCarry(task: TaskRecord, input: SetCarryInput) {
 const carryInviteText = (task: TaskRecord) =>
   task.carry
     ? `上輪未完成，Leader 評估本輪需要 ${carrySP(task)} 點完成，將帶入下個 Sprint，請確認是否接受`
-    : '上輪未完成，Leader 決定延後到之後的 Sprint，請確認';
+    : task.carryRemove
+      ? '上輪未完成，Leader 決定不再進行，啟動下個 Sprint 時刪除這個任務，請確認'
+      : '上輪未完成，Leader 決定延後到之後的 Sprint，請確認';
 
 /** G2：延後或調整時通知受影響的負責人，請他同意或提出異議 */
 function askPlanConfirm(task: TaskRecord, what: string) {
@@ -159,7 +176,14 @@ export const tasks: TaskService = {
   remove: (id) =>
     respond(() => {
       requireLead('移除任務');
-      db.tasks = db.tasks.filter((t) => t.id !== id);
+      const task = findTask(id);
+      if (task.sprintId !== db.project.planningSprintId || !REMOVABLE_STATES.includes(task.state))
+        throw new ApiError('只有規劃中、尚未啟動的 Sprint 任務可以刪除；已開始的任務請改為延後', 409, 'INVALID_STATE');
+      const sent = (['PENDING_MEMBER', 'RETURNED', 'ASSIGNED'] as TaskState[]).includes(task.state);
+      deleteTask(id);
+      // 任務已發送給成員：告訴他不用再處理
+      if (sent && task.assigneeId && task.assigneeId !== me().id)
+        notify(task.assigneeId, 'info', '', me().id, `Leader 刪除了任務 ${task.id} ${task.title}，你不需要再處理`);
     }),
 
   approveDrafts: () =>
@@ -214,10 +238,10 @@ export const tasks: TaskService = {
       const task = findTask(id);
       if (task.carryStatus !== 'returned') throw new ApiError('這個任務的決定沒有被協商退回');
       if (input.carry == null) throw new ApiError('請選擇帶入本輪或延後');
-      const snapshot = () => `${task.carry}/${carryConfirmer(task)}/${task.carry ? carrySP(task) : ''}`;
+      const snapshot = () => `${task.carry}/${task.carryRemove}/${carryConfirmer(task)}/${task.carry ? carrySP(task) : ''}`;
       const before = snapshot();
       applyCarry(task, input);
-      if (snapshot() === before) throw new ApiError('請先改為延後、改派其他成員或調整點數，再重新發送');
+      if (snapshot() === before) throw new ApiError('請先改為延後或移除、改派其他成員或調整點數，再重新發送');
       resolveNotifications(id, ['returned']);
       task.carryStatus = 'pending';
       task.negotiation = null;
@@ -323,7 +347,7 @@ export const tasks: TaskService = {
         if (carryConfirmer(task) !== me().id) throw new ApiError('只有被指派的成員可以確認', 403);
         task.carryStatus = 'accepted';
         resolveNotifications(id, ['invite']);
-        notify(leader().id, 'info', id, me().id, task.carry ? '已接受帶入下個 Sprint' : '已確認延後');
+        notify(leader().id, 'info', id, me().id, task.carry ? '已接受帶入下個 Sprint' : task.carryRemove ? '已確認移除' : '已確認延後');
         return toTask(task);
       }
       if (task.assigneeId !== me().id) throw new ApiError('只有被指派的成員可以接受', 403);
@@ -476,6 +500,7 @@ export const sprints: SprintService = {
         throw new ApiError('仍有上輪任務的帶入或延後決定未被成員確認');
       let carriedOver = 0;
       let deferred = 0;
+      let removed = 0;
       if (prevId != null) {
         const prev = findSprint(prevId);
         const all = sprintTasks(prevId).filter((t) => t.state !== 'DEFERRED');
@@ -487,6 +512,12 @@ export const sprints: SprintService = {
         sprintTasks(prevId)
           .filter(isUnfinished)
           .forEach((t) => {
+            // 決定移除：刪除任務（含指向它的相依與通知）
+            if (t.carryRemove) {
+              deleteTask(t.id);
+              removed++;
+              return;
+            }
             // 尚未決定的任務視為帶入
             if (t.carry !== false) {
               t.assigneeId = carryOwner(t);
@@ -512,7 +543,7 @@ export const sprints: SprintService = {
       sprint.step = 5;
       db.project.activeSprintId = id;
       db.project.planningSprintId = null;
-      return { carriedOver, deferred };
+      return { carriedOver, deferred, removed };
     }),
 
   end: (id) =>
