@@ -46,7 +46,8 @@ function Graph({ dependencies, taskMap }: Pick<Props, 'dependencies' | 'taskMap'
   const prevIds = new Set(dependencies.filter((d) => d.scope === 'prev').map((d) => d.dependsOnId));
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-gray-100 p-3">
+    // 任務多時圖會很大：固定最高高度，超出的部分在框內上下左右捲動
+    <div className="max-h-[420px] overflow-auto rounded-2xl border border-gray-100 p-3">
       <svg viewBox={`-4 -4 ${layout.width + 8} ${layout.height + 8}`} width={layout.width + 8} role="img" aria-label="任務依賴圖" className="max-w-none">
         <defs>
           {(Object.keys(RISK) as DependencyRisk[]).map((r) => (
@@ -122,7 +123,8 @@ function Lane({
         </div>
         <p className="mt-0.5 text-xs text-gray-500">{hint}</p>
       </header>
-      <ul className="space-y-2">
+      {/* 任務多時清單在欄內捲動，三欄維持一樣高、不會把頁面撐得很長 */}
+      <ul className="max-h-[520px] space-y-2 overflow-y-auto pr-1">
         {items.map(({ task, deps }) => (
           <li key={task.id} className="rounded-2xl border border-gray-100 bg-white p-3 text-sm">
             <div className="flex items-center gap-2">

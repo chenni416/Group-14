@@ -232,11 +232,6 @@ def remove_backlog(id: str, store: Store, me: CurrentMember, db: Db, project_id:
     summary="相依性分析：本次任務與上一個 Sprint 的相依",
     response_model=list[Dependency],
 )
-def dependencies(
-    sprint_id: int, me: CurrentMember, store: Store, db: Db, project_id: ProjectId = None
-) -> list[Dependency]:
-    scope = _scope(me, db, project_id)
-    if scope is None:
-        return planning_flow.dependencies(store, sprint_id)
-    sprints.find(db, scope[1], sprint_id)  # 確認這個 Sprint 存在；任務還沒改存資料庫，所以沒有相依可以回傳
-    return []
+def dependencies(sprint_id: int, store: ProjectStore, me: CurrentMember) -> list[Dependency]:
+    # 任務與相依已存在資料庫（#41）：GitHub 登入的成員從資料庫載入目前專案，示範成員用記憶體版
+    return planning_flow.dependencies(store, sprint_id)
