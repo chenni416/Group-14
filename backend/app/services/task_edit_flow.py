@@ -16,7 +16,7 @@ from app.schemas.planning import PlanningDraft, StoryDraft, TaskDraft
 from app.schemas.project import ReviewPolicy
 from app.schemas.sprint import BacklogItem, Sprint
 from app.schemas.task import AddSprintTaskInput, CreateTaskInput, SetCarryInput, Task, TaskDependency, UpdateTaskInput
-from app.services import task_guard
+from app.services import acceptance_state, criteria_change, task_guard
 
 DRAFT_STATES = ("AI_DRAFT", "DRAFT")
 EDITABLE_PLAN_STATES = ("AI_DRAFT", "DRAFT", "RETURNED")
@@ -98,10 +98,10 @@ def preflight(store: MemoryStore, sprint: Sprint) -> dict:
 
 
 def list_tasks(store: MemoryStore) -> list[Task]:
-    return [_with_ai_added(t) for t in store.tasks.values()]
+    return [with_ai_added(t) for t in store.tasks.values()]
 
 
-def _with_ai_added(task: Task) -> Task:
+def with_ai_added(task: Task) -> Task:
     """填入 ai_added_criteria（由每條條件的 ai_added 推導）。回傳複本，不改 store 裡的任務，否則會被當成有變動而寫回"""
     added = [text for text, item in zip(task.acceptance_criteria, task.acceptance_items, strict=False) if item.ai_added]
     return task.model_copy(update={"ai_added_criteria": added}) if added else task
@@ -232,6 +232,42 @@ def validate_depends_on(store: MemoryStore, sprint: Sprint, ids: Sequence[str]) 
     return cleaned
 
 
+def validate_new_criteria(criteria: Sequence[str], ai_added: Sequence[str]) -> None:
+    """新增任務時使用者自己寫的（加上收下的 AI 整理的）驗收條件：最多 12 條、每條 2–200 字（和新增之後修改的規定一樣）；
+    `ai_added` 的每一條都要和 `criteria` 裡的某一條完全相同（去掉前後空白之後），不然是 422"""
+    if len(criteria) > criteria_change.MAX_CRITERIA:
+        raise ApiError(f"驗收條件最多 {criteria_change.MAX_CRITERIA} 條", status=422, code="VALIDATION_ERROR")
+    for text in criteria:
+        if not criteria_change.MIN_TEXT <= len(text) <= criteria_change.MAX_TEXT:
+            raise ApiError(
+                f"驗收條件請寫 {criteria_change.MIN_TEXT}–{criteria_change.MAX_TEXT} 個字：{text[:20]}",
+                status=422,
+                code="VALIDATION_ERROR",
+            )
+    marked = [c.strip() for c in ai_added if c.strip()]
+    if len(marked) > criteria_change.MAX_CRITERIA:
+        raise ApiError("標示為 AI 新增的驗收條件太多", status=422, code="VALIDATION_ERROR")
+    for text in marked:
+        if text not in criteria:
+            raise ApiError(
+                f"標示為 AI 新增的驗收條件不在這個任務的驗收條件裡：{text[:20]}",
+                status=422,
+                code="VALIDATION_ERROR",
+            )
+
+
+def mark_ai_added(task: Task, texts: Sequence[str]) -> None:
+    """把 `texts` 對應的驗收條件標成「AI 新增」（task_acceptance_items.ai_added）；其他條件的 AI 判斷維持沒有檢查過"""
+    marked = {t.strip() for t in texts if t.strip()}
+    if not marked:
+        return
+    items = acceptance_state.normalized_items(task)
+    for i, text in enumerate(task.acceptance_criteria):
+        if text in marked:
+            items[i] = items[i].model_copy(update={"ai_added": True})
+    task.acceptance_items = items
+
+
 def build_manual_task(
     store: MemoryStore,
     sprint: Sprint,
@@ -316,7 +352,9 @@ def add_sprint_task(
     )
     depends = validate_depends_on(store, sprint, body.depends_on)
     task_guard.ensure_not_duplicate(sprint_id, assignee_id, title, recent)
-    criteria = [c.strip() for c in body.acceptance_criteria if c.strip()] or default_criteria(body.domain)
+    given = [c.strip() for c in body.acceptance_criteria if c.strip()]
+    validate_new_criteria(given, body.ai_added_criteria)
+    criteria = given or default_criteria(body.domain)
     state = "TODO" if sprint.status == "active" else "ASSIGNED"
     task = build_manual_task(
         store,
@@ -334,6 +372,7 @@ def add_sprint_task(
         state=state,
         depends_on=[TaskDependency(id=i, reason=MANUAL_DEPENDENCY_REASON) for i in depends],
     )
+    mark_ai_added(task, body.ai_added_criteria)
     if assignee_id != me.id:  # Leader 加給別人：通知負責人（不用接受，所以是資訊通知）
         where = "已放進看板的 To Do" if state == "TODO" else "已列入這一輪"
         store.notify(assignee_id, "info", task.id, me.id, f"新增了任務 {task.id}「{title}」給你，{where}")

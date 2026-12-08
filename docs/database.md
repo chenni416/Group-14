@@ -547,7 +547,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `ai_reason` | text | ✓ | `''` | AI 給的一句理由 |
 | `ai_checked_at` | timestamptz | | | AI 檢查（同步）時間，畫面顯示用 |
 | `ai_commit_sha` | text | | | AI 檢查時 PR 的 head commit，用來判斷結果是否過期 |
-| `ai_added` | boolean | ✓ | `false` | 這條條件是新 branch 的 AI 檢查加的（畫面標示「AI 新增」，`Task.aiAddedCriteria`）；這種條件還沒有 AI 驗收判斷時 `ai_verdict` 為 NULL；有人改寫這一條後歸零 |
+| `ai_added` | boolean | ✓ | `false` | 這條條件是新 branch 的 AI 檢查加的，或新增任務時使用者收下了 AI 依 branch 整理的條件（`aiAddedCriteria`）（畫面標示「AI 新增」，`Task.aiAddedCriteria`）；這種條件還沒有 AI 驗收判斷時 `ai_verdict` 為 NULL；有人改寫這一條後歸零 |
 | `updated_at` | timestamptz | ✓ | `now()` | |
 
 目前用位置對應驗收條件；之後 Leader 可以修改驗收條件時，會再加上穩定的條件 id 與版本紀錄。

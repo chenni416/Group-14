@@ -33,7 +33,33 @@ interface Props {
  * 按「新增」時先請 AI 比對本 Sprint 其他任務：發現可能重複、重疊或衝突時列出來，由新增的人決定「仍要新增」或「回去修改」；
  * 檢查失敗或沒有執行都不會擋住新增。AI 只提醒，不會修改任何人的任務。
  * 已經有自己的 branch 時可以填實際的名稱，系統就用它追蹤；不會更改 GitHub 上的任何 branch。
+ * 填了 branch 時，檢查會一併讀取 branch 的 commit，由 AI 草擬驗收條件：沒有重複、沒有前置任務建議時直接加進新任務（標示「AI 新增」），
+ * 否則列在提醒畫面（預設勾選，可以取消）。讀不到 branch 或 AI 不能用，只會註明，不會擋住新增。
  */
+
+/** 新增時帶給 add 的資料：AI 草擬的驗收條件、所選前置任務、是否為自動新增、沒辦法草擬時的說明 */
+interface AddExtras {
+  ai: string[];
+  depends: string[];
+  auto: boolean;
+  note: string;
+}
+
+const NO_EXTRAS: AddExtras = { ai: [], depends: [], auto: false, note: '' };
+
+/** 去掉空白與重複，並排除使用者自己已經寫的條件 */
+function cleanSuggested(suggested: string[] | undefined, own: string[]): string[] {
+  const seen = new Set(own);
+  const out: string[] = [];
+  for (const raw of suggested ?? []) {
+    const c = raw.trim();
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      out.push(c);
+    }
+  }
+  return out;
+}
 export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   const lead = isLead(me);
   const id = useId();
@@ -51,6 +77,10 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   // AI 建議先完成的任務；picked 是使用者勾選要加入為前置任務的（預設都不勾）
   const [prerequisites, setPrerequisites] = useState<PrerequisiteSuggestion[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
+  // 填了 branch 時 AI 依 branch 草擬的驗收條件；pickedCriteria 是還勾著、會一起新增的（預設全部勾選）
+  const [branchCriteria, setBranchCriteria] = useState<string[]>([]);
+  const [pickedCriteria, setPickedCriteria] = useState<string[]>([]);
+  const [branchNote, setBranchNote] = useState('');
 
   // 每次打開都從空白開始，負責人預設是自己
   useEffect(() => {
@@ -67,6 +97,9 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
     setCheckNote('');
     setPrerequisites([]);
     setPicked([]);
+    setBranchCriteria([]);
+    setPickedCriteria([]);
+    setBranchNote('');
   }, [open, me.id, me.domain]);
 
   const input = (): AddSprintTaskInput => ({
@@ -79,11 +112,21 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
     ...(branch.trim() ? { branch: branch.trim() } : {}),
   });
 
+  const ownCriteria = () => criteria.split('\n').map((c) => c.trim()).filter(Boolean);
+
   const add = useApiMutation({
-    mutationFn: () => api.sprints.addTask(sprint.id, { ...input(), ...(picked.length ? { dependsOn: picked } : {}) }),
+    mutationFn: (extras: AddExtras) => {
+      // 有 AI 草擬的條件：使用者自己寫的 + AI 的（使用者沒寫時只送 AI 的，不讓預設條件補進來），並標出哪幾條是 AI 的
+      const body: AddSprintTaskInput = extras.ai.length
+        ? { ...input(), acceptanceCriteria: [...ownCriteria(), ...extras.ai], aiAddedCriteria: extras.ai }
+        : input();
+      return api.sprints.addTask(sprint.id, { ...body, ...(extras.depends.length ? { dependsOn: extras.depends } : {}) });
+    },
     waitForRefetch: false,
-    onSuccess: (t) => {
-      toast(`已新增 ${t.id}「${t.title}」`);
+    onSuccess: (t, v) => {
+      const base = `已新增 ${t.id}「${t.title}」`;
+      if (v.ai.length) toast(v.auto ? `已依 branch 自動新增 ${v.ai.length} 條驗收條件（AI 新增）` : `${base}，含 ${v.ai.length} 條依 branch 草擬的驗收條件（AI 新增）`);
+      else toast(v.note ? `${base}。${v.note}` : base);
       onClose();
     },
   });
@@ -97,22 +140,32 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
     add.reset();
     setCheckNote('');
     setPhase('checking');
+    let extras = NO_EXTRAS;
     try {
       const result = await check.mutateAsync();
       const suggestions = result.checked ? (result.suggestedPrerequisites ?? []) : [];
-      if (result.checked && (result.findings.length > 0 || suggestions.length > 0)) {
-        setFindings(result.findings);
+      const found = result.checked ? result.findings : [];
+      // 只有填了 branch 才會採用 AI 依 branch 草擬的條件（和使用者自己寫的重複的會去掉）
+      const drafted = branch.trim() ? cleanSuggested(result.suggestedCriteria, ownCriteria()) : [];
+      const note = branch.trim() && drafted.length === 0 ? (result.branchNote ?? '') : '';
+      if (found.length > 0 || suggestions.length > 0) {
+        setFindings(found);
         setPrerequisites(suggestions);
         setPicked([]);
         setSummary(result.summary);
+        setBranchCriteria(drafted);
+        setPickedCriteria(drafted);
+        setBranchNote(note);
         setPhase('review');
         return;
       }
+      // 沒有需要使用者決定的提醒：有草擬的驗收條件就直接加進去
+      extras = { ai: drafted, depends: [], auto: drafted.length > 0, note };
     } catch {
-      setCheckNote('AI 重複檢查暫時無法使用，沒有檢查就直接新增。');
+      setCheckNote('AI 檢查暫時無法使用，沒有檢查就直接新增。');
     }
     setPhase('form');
-    add.mutate();
+    add.mutate(extras);
   }
 
   const busy = phase === 'checking' || add.isPending;
@@ -196,6 +249,7 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
           )}
           <p className="mt-1 text-xs text-gray-500">
             已經開好自己的 branch 嗎？填實際的名稱，系統馬上用它追蹤這個任務的 commit 與 PR；沒有的話留空，會使用系統建議的名稱。不會更改 GitHub 上的任何 branch。
+            填了 branch 時，按「新增」會讀取它的 commit，由 AI 自動草擬驗收條件並加進任務（標示「AI 新增」）；如果出現提醒畫面，你可以取消勾選不要的條件。
           </p>
         </Field>
         <Callout>
@@ -204,7 +258,7 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
         </Callout>
         {phase === 'checking' && (
           <p className="text-sm text-gray-600" role="status" aria-live="polite">
-            AI 正在檢查是否和其他任務重複…
+            {branch.trim() ? 'AI 正在檢查是否和其他任務重複，並讀取 branch 的 commit 草擬驗收條件…' : 'AI 正在檢查是否和其他任務重複…'}
           </p>
         )}
         {checkNote && (
@@ -290,6 +344,36 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
             <p className="mt-2 text-xs text-gray-500">AI 只會建議，不會修改任何人的任務；前置任務只記在你新增的這個任務上。</p>
           </Callout>
         )}
+        {phase === 'review' && branchCriteria.length > 0 && (
+          <Callout tone="ai" title="依 branch 草擬的驗收條件">
+            <p className="mb-2">AI 讀了 branch 的 commit 草擬下面的驗收條件，勾選的會一起加進新任務（標示「AI 新增」）；不要的請取消勾選。</p>
+            <ul className="space-y-1.5">
+              {branchCriteria.map((c) => {
+                const on = pickedCriteria.includes(c);
+                return (
+                  <li key={c} className="rounded-xl bg-white/70 p-2.5">
+                    <label className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => setPickedCriteria(on ? pickedCriteria.filter((x) => x !== c) : [...pickedCriteria, c])}
+                        aria-label={`加入驗收條件：${c}`}
+                        className="mt-1 h-4 w-4 shrink-0 rounded border-gray-300 accent-neutral-900"
+                      />
+                      <span className="text-gray-800">{c}</span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-gray-500">AI 只會替這個新任務草擬條件，不會修改任何人的任務；branch 名稱也不會被更改。</p>
+          </Callout>
+        )}
+        {phase === 'review' && branchCriteria.length === 0 && branchNote && (
+          <p className="text-xs text-gray-500" role="status">
+            {branchNote}
+          </p>
+        )}
         {duplicated && (
           <Callout tone="warning" title="已經新增過了">
             剛剛已經新增過同名的任務。請到看板確認；如果真的要再加一個，請把標題改得不一樣，或過幾秒再新增。
@@ -310,8 +394,14 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
               <Button type="button" onClick={() => setPhase('form')}>
                 回去修改
               </Button>
-              <Button type="button" variant="primary" loading={add.isPending} disabled={add.isPending} onClick={() => add.mutate()}>
-                {findings.length > 0 ? '仍要新增' : '新增（含所選前置任務）'}
+              <Button
+                type="button"
+                variant="primary"
+                loading={add.isPending}
+                disabled={add.isPending}
+                onClick={() => add.mutate({ ai: pickedCriteria, depends: picked, auto: false, note: branchNote })}
+              >
+                {findings.length > 0 ? '仍要新增' : prerequisites.length > 0 ? '新增（含所選前置任務）' : '新增'}
               </Button>
             </>
           ) : (

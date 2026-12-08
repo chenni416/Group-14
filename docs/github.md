@@ -657,7 +657,19 @@ AI 同時指出這個 branch 和 Sprint 裡哪些任務重複、重疊或衝突�
 
 **C. 新增前的重複檢查**（`POST /api/sprints/{sprintId}/tasks/check`，任何成員，body 與新增任務相同，**不會新增任何東西**）：AI（`prompts/task_overlap_check.md`）比對準備新增的任務和這個 Sprint 的任務（不含已延後與還沒確認派工的草稿，最多 40 個），回傳 `{checked, summary, findings: [{taskId, title, assigneeId, relation, reason}]}`，`relation` 是 `duplicate`（幾乎一樣）、`overlap`（部分重疊）或 `conflict`（互相衝突）。只是提醒，由使用者決定要不要照樣新增，不修改、也不通知任何任務。`checked = false`（不是錯誤）的情況：Sprint 沒有其他任務、AI 無法使用或失敗、示範帳號；這時仍然可以新增。標題空白或 branch 名稱不正確時和新增任務相同，回 422。
 
-**限制**：AI 的判斷來自標題、說明、驗收條件與 commit 訊息、PR 說明、檔案路徑，不讀程式碼內容；從 branch 建立的任務預設 2 點，需要時到任務修改。
+**D. 填了 branch 就依它實際做的事整理驗收條件**（同一個 `POST /api/sprints/{sprintId}/tasks/check`，不多一個端點、不多一次 AI 呼叫）：
+使用者填了 `branch`、專案連結了 GitHub 時，路由在關閉資料庫連線之前讀這個 branch 的 commit 與變更檔案（`services/new_task_branch.py`，和 9.6 共用 `branch_check.gather_facts`：一次 compare，commit 最多 30 筆、檔案最多 60 個、PR 說明最多 2000 字，PR 標題與說明從資料庫的 `github_pull_requests` 找），整理成 `<branch>` 區塊和重複檢查一起給 AI（`prompts/task_overlap_check.md`），AI 多回 `suggested_criteria`。回傳的 `TaskOverlapCheck` 多兩個欄位：
+
+| 欄位 | 內容 |
+|---|---|
+| `suggestedCriteria` | 永遠有，可能是空陣列。AI 依 branch 整理的驗收條件，最多 5 條、每條 2–200 字，已清掉空白、過短過長、和使用者已經寫的或彼此重複的（不分大小寫與空白）；沒有 `<branch>` 時 AI 回了也一律忽略 |
+| `branchNote` | 沒有填 branch 時是空字串；否則是和 branch 有關的說明，例如專案還沒有連結 GitHub、GitHub 上找不到這個 branch、這個 branch 還沒有自己的 commit、讀取 GitHub 失敗、AI 失敗、AI 次數用完、AI 沒有整理出可以新增的條件。**都不是錯誤，新增照常進行** |
+
+新增任務時，使用者把收下的條件放進 `acceptanceCriteria`（和自己寫的一起），並用 `AddSprintTaskInput.aiAddedCriteria` 標出哪幾條是 AI 整理的：每一條必須和 `acceptanceCriteria` 裡的某一條完全相同（去掉前後空白），否則 422 且不新增；標示存進 `task_acceptance_items.ai_added`（沒有新的 migration），新增的回應與 `GET /tasks` 都帶 `aiAddedCriteria`，畫面標示「AI 新增」。「自己寫的條件全部空白才補預設條件」的規則不變；新增時驗收條件最多 12 條、每條 2–200 字（和之後修改的規定一樣，超過回 422）。
+
+頻率限制：這次檢查會呼叫 AI 就計一次額度（有其他任務可以比對，或填了 branch）；額度用完時不讀 GitHub、不呼叫 AI，回 `checked: false`，`branchNote` 說明這次沒有整理，仍然可以新增。輸入不合規定（標題空白、branch 名稱不合法或已被使用）直接回 422，不計額度。AI 只在使用者按「新增」前被呼叫，不會自己新增或修改任何任務。
+
+**限制**：AI 的判斷來自標題、說明、驗收條件與 commit 訊息、PR 說明、檔案路徑，不讀程式碼內容（D 整理的驗收條件也一樣，只是依 commit 訊息與檔案路徑推測 branch 做了什麼，使用者收下前可以調整）；branch 在 GitHub 上還不存在或還沒有 commit 時沒有東西可以整理，之後有 commit 也不會自動補（可以到任務的「AI 驗收」或手動新增條件）；從 branch 建立的任務預設 2 點，需要時到任務修改。
 
 #### 9.7.1 新增任務的保護（重複送出、頻率限制、branch 名稱）
 

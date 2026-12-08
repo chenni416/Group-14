@@ -8,6 +8,10 @@
 - 前置任務：每個任務的那一行都帶著它的前置任務與狀態，AI 可以建議「這個新任務可能要等哪些任務先完成」
   （`suggested_prerequisites`）。同樣不被信任：編號必須是真的、不能是已完成或已延後的任務、最多 MAX_PREREQUISITES 個。
   只是建議，要不要加入由使用者決定（新增任務時的 `dependsOn`）
+- 依 branch 整理驗收條件：新增任務時填了 branch、而且讀得到它的 commit 時（services/new_task_branch.py），
+  整理好的 `<branch>` 一起給 AI，同一次呼叫多回 `suggested_criteria`（1–5 條，說明這個 branch 實際做的事）。
+  同樣不被信任：清掉空白、過短過長、和使用者已經寫的或彼此重複的，最多 MAX_SUGGESTED_CRITERIA 條；
+  沒有 `<branch>` 時一律忽略。讀不到 branch 的原因寫在 `branch_note`（不是錯誤）
 - AI 呼叫期間不持有專案的鎖、也不佔用資料庫連線：路由先讀取並整理（`prepare`），關掉連線，再呼叫 AI（`ask`）
 """
 
@@ -29,6 +33,9 @@ log = logging.getLogger(__name__)
 
 MAX_FINDINGS = 5
 MAX_PREREQUISITES = 5
+MAX_SUGGESTED_CRITERIA = 5
+MIN_CRITERION = 2
+MAX_CRITERION = 200
 MAX_REASON = 300
 MAX_TASKS = 40
 """最多給 AI 比對幾個任務"""
@@ -117,8 +124,33 @@ def clean_prerequisites(
     return out
 
 
-def unchecked(summary: str) -> TaskOverlapCheck:
-    return TaskOverlapCheck(checked=False, summary=summary, findings=[], suggested_prerequisites=[])
+def clean_suggested_criteria(raw: Iterable[str], existing: Iterable[str]) -> list[str]:
+    """AI 整理的驗收條件：去掉前後與多餘的空白、長度 MIN_CRITERION–MAX_CRITERION 字、
+    和使用者已經寫的（existing）或彼此重複的（不分大小寫與空白）都不要，最多 MAX_SUGGESTED_CRITERIA 條"""
+
+    def key(text: str) -> str:
+        return "".join(text.split()).lower()
+
+    seen = {key(c) for c in existing}
+    out: list[str] = []
+    for text in raw:
+        clean = " ".join(str(text).split())
+        if not MIN_CRITERION <= len(clean) <= MAX_CRITERION:
+            audit.note("criteria_bad_length", f"AI 整理的驗收條件長度不合規定，不採用：{clean[:30]}", length=len(clean))
+            continue
+        if key(clean) in seen:
+            continue
+        seen.add(key(clean))
+        out.append(clean)
+        if len(out) >= MAX_SUGGESTED_CRITERIA:
+            break
+    return out
+
+
+def unchecked(summary: str, branch_note: str = "") -> TaskOverlapCheck:
+    return TaskOverlapCheck(
+        checked=False, summary=summary, findings=[], suggested_prerequisites=[], branch_note=branch_note
+    )
 
 
 @dataclass
@@ -127,9 +159,16 @@ class Prepared:
     tasks: dict[str, Task]
     chosen: tuple[str, ...] = ()
     """使用者已經指定的前置任務（AI 不用再建議）"""
+    own_criteria: tuple[str, ...] = ()
+    """使用者自己寫的驗收條件（AI 整理的條件不能和它們重複）"""
+    has_branch: bool = False
+    """有給 AI 看這個 branch 的 commit 與檔案：只有這時才採用 `suggested_criteria`"""
+    branch_note: str = ""
 
 
-def render_user(store: MemoryStore, body: AddSprintTaskInput, tasks: dict[str, Task]) -> str:
+def render_user(
+    store: MemoryStore, body: AddSprintTaskInput, tasks: dict[str, Task], branch_text: str | None = None
+) -> str:
     criteria = [c.strip() for c in body.acceptance_criteria if c.strip()]
     new_task = (
         f"標題：{body.title.strip()}\n"
@@ -139,27 +178,34 @@ def render_user(store: MemoryStore, body: AddSprintTaskInput, tasks: dict[str, T
         f"branch：{(body.branch or '').strip() or '（未指定）'}\n"
         f"已指定的前置任務：{'、'.join(i.strip() for i in body.depends_on if i.strip()) or '（無）'}"
     )
-    return (
-        block("new_task", new_task)
-        + "\n\n"
-        + block("sprint_tasks", "\n".join(task_line(store, t) for t in tasks.values()))
-    )
+    text = block("new_task", new_task)
+    if branch_text:
+        text += "\n\n" + block("branch", branch_text)
+    return text + "\n\n" + block("sprint_tasks", "\n".join(task_line(store, t) for t in tasks.values()))
 
 
 def prepare(
-    store: MemoryStore, sprint_id: int, body: AddSprintTaskInput, *, default_branch: str | None = None
+    store: MemoryStore,
+    sprint_id: int,
+    body: AddSprintTaskInput,
+    *,
+    default_branch: str | None = None,
+    branch_text: str | None = None,
+    branch_note: str = "",
 ) -> Prepared | TaskOverlapCheck:
-    """驗證輸入、整理要給 AI 的資料；沒有東西可以比對時直接回傳「沒有檢查」"""
+    """驗證輸入、整理要給 AI 的資料；沒有東西可以比對時直接回傳「沒有檢查」。
+    `branch_text` 是讀到的 branch 內容（services/new_task_branch.py），`branch_note` 是讀不到時的說明"""
     store.find_sprint(sprint_id)
     if not body.title.strip():
         raise ApiError("請輸入標題", status=422, code="VALIDATION_ERROR")
     if body.branch and body.branch.strip():
         task_edit_flow.validate_branch_name(store, body.branch, default_branch=default_branch)
     tasks = sprint_tasks(store, sprint_id)
-    if not tasks:
-        return unchecked("這個 Sprint 還沒有其他任務可以比對。")
+    if not tasks and not branch_text:
+        return unchecked("這個 Sprint 還沒有其他任務可以比對。", branch_note)
     chosen = tuple(i.strip() for i in body.depends_on if i.strip())
-    return Prepared(render_user(store, body, tasks), tasks, chosen)
+    own = tuple(c.strip() for c in body.acceptance_criteria if c.strip())
+    return Prepared(render_user(store, body, tasks, branch_text), tasks, chosen, own, bool(branch_text), branch_note)
 
 
 def ask(prepared: Prepared, llm: LlmClient | None = None) -> TaskOverlapCheck:
@@ -169,10 +215,10 @@ def ask(prepared: Prepared, llm: LlmClient | None = None) -> TaskOverlapCheck:
         result = client.generate_json(system=load_prompt("task_overlap_check"), user=prepared.user, schema=LlmOverlap)
     except ApiError as exc:
         log.warning("新增任務前的重複檢查：AI 無法使用（%s）", exc.message)
-        return unchecked("AI 目前無法使用，沒有檢查重複，仍然可以新增。")
+        return unchecked("AI 目前無法使用，沒有檢查重複，仍然可以新增。", _note_after_failure(prepared))
     except Exception:  # noqa: BLE001 - 這只是提醒：任何錯誤都不能擋住新增
         log.exception("新增任務前的重複檢查失敗")
-        return unchecked("AI 檢查失敗，沒有檢查重複，仍然可以新增。")
+        return unchecked("AI 檢查失敗，沒有檢查重複，仍然可以新增。", _note_after_failure(prepared))
     findings = clean_findings(result.findings, prepared.tasks)
     prerequisites = clean_prerequisites(result.suggested_prerequisites, prepared.tasks, exclude=prepared.chosen)
     summary = " ".join(result.summary.split())[:MAX_REASON]
@@ -182,7 +228,25 @@ def ask(prepared: Prepared, llm: LlmClient | None = None) -> TaskOverlapCheck:
             if findings
             else "沒有看到重複或衝突。"
         )
-    return TaskOverlapCheck(checked=True, summary=summary, findings=findings, suggested_prerequisites=prerequisites)
+    criteria = clean_suggested_criteria(result.suggested_criteria, prepared.own_criteria) if prepared.has_branch else []
+    note = prepared.branch_note
+    if prepared.has_branch and not criteria:
+        note = note or "AI 沒有整理出可以新增的驗收條件（可能和你寫的重複，或 branch 的內容還不夠）。"
+    return TaskOverlapCheck(
+        checked=True,
+        summary=summary,
+        findings=findings,
+        suggested_prerequisites=prerequisites,
+        suggested_criteria=criteria,
+        branch_note=note,
+    )
+
+
+def _note_after_failure(prepared: Prepared) -> str:
+    """AI 失敗時，如果原本打算依 branch 整理驗收條件，說明沒有整理成"""
+    if prepared.branch_note:
+        return prepared.branch_note
+    return "AI 沒有成功，所以沒有依 branch 整理驗收條件。" if prepared.has_branch else ""
 
 
 def check_new_task(

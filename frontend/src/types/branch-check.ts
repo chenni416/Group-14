@@ -70,6 +70,10 @@ export interface TaskOverlapCheck {
   findings: TaskOverlapFinding[];
   /** AI 建議先完成的任務（舊版後端沒有這個欄位，所以是選填） */
   suggestedPrerequisites?: PrerequisiteSuggestion[];
+  /** 新增任務時填了 branch：AI 讀取 branch 的 commit 草擬的驗收條件（沒有 branch、讀不到時為空；舊版後端沒有這個欄位） */
+  suggestedCriteria?: string[];
+  /** 沒辦法依 branch 草擬時的簡短說明（例如找不到 branch、還沒有 commit、AI 檢查次數已達上限）；沒有問題時為空字串 */
+  branchNote?: string;
 }
 
 /** 從 branch 建立任務（POST /github/branch-checks/{id}/create-task）的結果 */

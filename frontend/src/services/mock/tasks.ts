@@ -597,7 +597,12 @@ export const sprints: SprintService = {
   checkNewTask: (id, input) =>
     respond(() => {
       const others = sprintTasks(findSprint(id).id).filter((t) => t.state !== 'DEFERRED');
-      if (!others.length) return { checked: false, summary: '', findings: [], suggestedPrerequisites: [] };
+      // 填了 branch：示範依 branch 草擬驗收條件（branch 名稱含 empty 時示範「讀不到內容」）
+      const branch = input.branch?.trim() ?? '';
+      const noContent = /empty/i.test(branch);
+      const suggestedCriteria = branch && !noContent ? [`${title0(input.title)}的主要流程可以在 ${branch} 上正常操作`, `${title0(input.title)}有對應的測試，CI 通過`] : [];
+      const branchNote = branch && noContent ? 'GitHub 上找不到這個 branch 或還沒有 commit，沒有依 branch 產生驗收條件。' : '';
+      if (!others.length) return { checked: false, summary: '', findings: [], suggestedPrerequisites: [], suggestedCriteria, branchNote };
       const findings = others
         .filter((t) => sharedKeyword(input.title, t.title) !== null)
         .slice(0, 3)
@@ -629,6 +634,8 @@ export const sprints: SprintService = {
         summary: findings.length ? `和 ${findings.length} 個任務可能重疊` : '沒有發現重複或衝突的任務',
         findings,
         suggestedPrerequisites,
+        suggestedCriteria,
+        branchNote,
       };
     }, 700),
 
@@ -651,6 +658,9 @@ export const sprints: SprintService = {
       if (lastAdded !== undefined && Date.now() - lastAdded < DUPLICATE_WINDOW_MS)
         throw new ApiError('剛剛已經新增過同名的任務', 409, 'DUPLICATE_TASK');
       const dependsOn = validatePrerequisites(input.dependsOn);
+      const ownCriteria = input.acceptanceCriteria.map((c) => c.trim()).filter(Boolean);
+      const aiAdded = [...new Set((input.aiAddedCriteria ?? []).map((c) => c.trim()).filter(Boolean))];
+      if (aiAdded.some((c) => !ownCriteria.includes(c))) throw new ApiError('aiAddedCriteria 必須是驗收條件的一部分', 422, 'VALIDATION_ERROR');
       const state = sprint.status === 'active' ? 'TODO' : 'ASSIGNED';
       const record = createTaskRecord(db.project, {
         id: looseTaskId(sprint.id),
@@ -666,8 +676,9 @@ export const sprints: SprintService = {
         story: `${user.name} 新增`,
         description: input.description.trim() || `${title}。`,
         // 全部空白時 createTaskRecord 依領域補預設驗收條件
-        acceptanceCriteria: input.acceptanceCriteria.map((c) => c.trim()).filter(Boolean),
+        acceptanceCriteria: ownCriteria,
       });
+      if (aiAdded.length) record.aiAddedCriteria = aiAdded;
       // 選填的 branch：用實際的名稱追蹤（不會更改 GitHub 上的任何 branch）
       const branch = input.branch?.trim();
       if (branch) {
@@ -689,6 +700,11 @@ export const sprints: SprintService = {
       return toTask(record);
     }),
 };
+
+/** 示範用：標題裡取一段當作驗收條件的主詞 */
+function title0(title: string): string {
+  return title.trim().slice(0, 12) || '這個任務';
+}
 
 /** 重複送出的判斷：同一個人在同一個 Sprint 15 秒內新增同樣的標題 */
 const DUPLICATE_WINDOW_MS = 15_000;

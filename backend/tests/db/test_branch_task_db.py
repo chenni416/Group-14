@@ -315,7 +315,7 @@ def test_check_new_task_over_the_api(db: Session, fake: FakeGitHub, llm: FakeBra
     )
     assert res.status_code == 200, res.json()
     body = res.json()
-    assert set(body) == {"checked", "summary", "findings", "suggestedPrerequisites"}
+    assert set(body) == {"checked", "summary", "findings", "suggestedPrerequisites", "suggestedCriteria", "branchNote"}
     assert body["checked"] is True and body["summary"] == f"可能和 {other} 重複"
     assert [(f["taskId"], f["relation"], f["assigneeId"]) for f in body["findings"]] == [(other, "duplicate", member)]
     assert set(body["findings"][0]) == {"taskId", "title", "assigneeId", "relation", "reason"}

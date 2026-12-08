@@ -186,6 +186,8 @@ class LlmOverlap(BaseModel):
     summary: str
     findings: list[LlmOverlapFinding]
     suggested_prerequisites: list[LlmPrerequisite]
+    suggested_criteria: list[str] = []
+    """依 `<branch>`（使用者填了 branch、讀得到它的 commit 與檔案時才有）整理的驗收條件；沒有 `<branch>` 時給空陣列"""
 
 
 class LlmBranchTask(BaseModel):

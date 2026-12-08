@@ -96,6 +96,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | `<project_goal>` / `<sprint>` / `<stories_and_tasks>` | 專案目標；Sprint 名稱與日期；本輪 Task 依 Story 分組（`Story：標題` ＋ `- 編號 標題（領域，點數 點）`） | sprint_goal |
 | `<branch>` / `<sprint_tasks>` | `branch_task.render_user`：和 branch_match 相同的 `<branch>`（`branch_check.branch_text`），加上 Sprint 任務的精簡清單（編號、負責人、狀態、標題、前 3 條條件、前置任務與其狀態） | branch_task_draft |
 | `<new_task>` / `<sprint_tasks>` | `task_overlap.render_user`：準備新增的任務（標題、說明、領域、驗收條件、branch、已指定的前置任務）；Sprint 任務的精簡清單（同上） | task_overlap_check |
+| `<branch>`（新增任務前檢查） | `new_task_branch.branch_facts`（`branch_check.branch_text` 的內容）：使用者填的 branch 在 GitHub 上實際做的事；沒有填、讀不到時沒有這個區塊 | task_overlap_check |
 | `<branch>` / `<author_tasks>` / `<other_tasks>` | `branch_check.render_user`：branch 名稱、作者、PR 標題與說明、commit 訊息、變更檔案路徑；作者自己在進行中 Sprint 的任務（`task_text` ＋ 目前的 branch）；其他成員任務的精簡清單（編號、負責人、標題、前 3 條條件） | branch_match |
 | `<code_changes>` | `code_context.py`：PR 的程式碼變更，`### 路徑` 開頭，每行 `L42 + code`（新增）、`L41   code`（前後文）、`     - code`（刪除，沒有行號）；敏感檔案不送、金鑰已遮蔽、有總量上限；可能沒有 | acceptance_check |
 
@@ -273,6 +274,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3.8 | 2026-12-08 | | 新增 `branch_match`：同步發現名稱對不上任務的 branch 時判斷它是 `same_as_task`、`new_scope`、`conflict` 或 `unclear`（輸入區塊 `<branch>`、`<author_tasks>`、`<other_tasks>`；輸出欄位 `verdict`、`task_id`、`new_criteria`、`conflict_task_ids`、`reason`）。AI 的輸出不被信任：任務編號必須在進行中的 Sprint、條件有長度與數量限制，實際會做什麼由 `services/branch_check.apply_verdict` 的規則決定，只改作者自己的任務。尚未加入 prompt 測試案例（真實模型未測試） |
 | v0.3.9 | 2026-12-08 | | 新增 `branch_task_draft`（依沒有對應任務的 branch 草擬新任務：輸出 `title`、`description`、`criteria`、`overlaps`，`overlaps` 的每一項有 `task_id`、`relation`、`reason`）與 `task_overlap_check`（新增任務前檢查是否和 Sprint 的任務重複：輸出 `summary`、`findings`，每一項同樣有 `task_id`、`relation`、`reason`；`relation` 是 `duplicate`、`overlap`、`conflict`）。輸入區塊 `<branch>`、`<new_task>`、`<sprint_tasks>`。AI 的輸出不被信任：任務編號必須在這個 Sprint、重複的編號只留一個、最多 5 項、標題 40 字內、條件 1–5 條且 2–200 字（`services/branch_task.py`、`services/task_overlap.py`）；AI 失敗時新增任務仍可進行（`checked = false`）、建立任務改用 PR 標題與預設條件。尚未加入 prompt 測試案例（真實模型未測試） |
 | v0.3.10 | 2026-12-09 | | `task_overlap_check`、`branch_task_draft` 新增輸出欄位 `suggested_prerequisites`（每一項有 `task_id`、`reason`）：AI 建議新任務可能要等哪些任務先完成；`<sprint_tasks>` 每行多了「前置：」（任務的前置任務與它們目前的狀態），`branch_match` 的 `<other_tasks>` 也一併加上，供判斷參考（不另外輸出）。程式端不信任：編號必須在給 AI 的任務裡、不能是 DONE／DEFERRED、不能是使用者已經指定的、最多 5 個（`task_overlap.clean_prerequisites`）；新增任務前只是建議（使用者選擇後才存 `dependsOn`），依 branch 建立任務時驗證後存進新任務自己的前置任務（理由「AI 建議」）。尚未加入 prompt 測試案例（真實模型未測試） |
+| v0.3.11 | 2026-12-09 | | `task_overlap_check` 新增輸出欄位 `suggested_criteria`（字串陣列，預設空）與輸入區塊 `<branch>`（使用者在「新增任務」填了 branch、專案連結 GitHub 且讀得到它的 commit 時才有：branch 名稱、作者、PR 標題與說明、commit 訊息、變更的檔案）：依 branch 實際做的事整理 1–5 條可驗證的驗收條件，繁體中文、不照抄 commit 訊息、不和 `<new_task>` 已有的條件重複；沒有 `<branch>` 時給空陣列。程式端不信任：沒有 `<branch>` 就忽略、清掉空白、2–200 字以外、和使用者已寫的或彼此重複的（不分大小寫與空白），最多 5 條（`task_overlap.clean_suggested_criteria`）。和重複檢查是同一次 AI 呼叫。尚未加入 prompt 測試案例（真實模型未測試） |
 
 ## 8. 修改流程
 

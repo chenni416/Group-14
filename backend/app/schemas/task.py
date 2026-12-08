@@ -180,6 +180,9 @@ class AddSprintTaskInput(ApiModel):
     名稱也不能看起來是另一個既有任務的 branch（例如 feat/S215-xxx，而 S-215 已經存在）"""
     depends_on: list[str] = []
     """前置任務的編號（最多 5 個）：這個任務要等它們先完成。任務必須存在、不是已完成或已延後、不是之後 Sprint 的任務"""
+    ai_added_criteria: list[str] = []
+    """`acceptance_criteria` 裡由 AI 依 branch 整理、使用者收下的那幾條（最多 12 條，每一條要和 `acceptance_criteria`
+    裡的某一條完全相同）：這些條件標示「AI 新增」"""
 
 
 OverlapRelation = Literal["duplicate", "overlap", "conflict"]
@@ -215,6 +218,12 @@ class TaskOverlapCheck(ApiModel):
     findings: list[TaskOverlapFinding]
     suggested_prerequisites: list[SuggestedPrerequisite] = []
     """AI 建議的前置任務（最多 5 個，不含已完成、已延後的任務）；沒有時是空陣列"""
+    suggested_criteria: list[str] = []
+    """填了 branch、而且讀得到它的 commit 時，AI 依 branch 實際做的事整理的驗收條件（最多 5 條，每條 2–200 字，
+    不重複使用者已經寫的）；沒有時是空陣列。新增任務時由使用者收下（`acceptanceCriteria` 加上 `aiAddedCriteria`）"""
+    branch_note: str = ""
+    """和 branch 有關的說明（沒有填 branch 時是空字串）：例如 GitHub 上找不到這個 branch、還沒有 commit、讀取失敗、
+    AI 次數用完，所以沒有依 branch 整理驗收條件"""
 
 
 class NegotiateInput(ApiModel):

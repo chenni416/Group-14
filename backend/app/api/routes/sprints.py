@@ -40,6 +40,7 @@ from app.schemas.sprint import (
 from app.schemas.task import AddSprintTaskInput, Task, TaskOverlapCheck
 from app.services import (
     ai_limits,
+    new_task_branch,
     planning_flow,
     projects,
     sprint_flow,
@@ -251,7 +252,7 @@ def add_task(
     task = task_edit_flow.add_sprint_task(store, me, sprint_id, body, default_branch=default_branch, recent=recent)
     if scope is None:
         task_guard.demo_recent.record(sprint_id, task.assignee_id, task.title, task.id)
-    return task
+    return task_edit_flow.with_ai_added(task)  # 回傳的複本帶著 aiAddedCriteria（store 裡的任務不改）
 
 
 @router.post(
@@ -268,14 +269,25 @@ def check_new_task(
         return task_overlap.unchecked("示範資料不檢查重複，仍然可以新增。")
     # 只讀取、不鎖專案；整理好要給 AI 的資料就結束連線，AI 呼叫期間不佔用資料庫
     store, _ = db_store.load(db, scope[1])
-    prepared = task_overlap.prepare(store, sprint_id, body, default_branch=_default_branch(db, scope[1]))
-    db.close()
-    if isinstance(prepared, TaskOverlapCheck):
-        return prepared
-    # 頻率限制：用完額度時不呼叫 AI，也不是錯誤，仍然可以新增
+    default_branch = _default_branch(db, scope[1])
+    # 先驗證輸入（和新增一樣：標題、branch 名稱），不合規定直接回錯誤，不扣額度
+    first = task_overlap.prepare(store, sprint_id, body, default_branch=default_branch)
+    branch = (body.branch or "").strip()
+    if isinstance(first, TaskOverlapCheck) and not branch:
+        db.close()
+        return first
+    # 頻率限制：用完額度時不呼叫 AI、也不讀 GitHub，不是錯誤，仍然可以新增
     if not ai_limits.allow_ai(me.id):
-        return task_overlap.unchecked(f"{ai_limits.LIMIT_TEXT}這次沒有檢查重複，仍然可以新增。")
-    return task_overlap.ask(prepared)
+        db.close()
+        note = new_task_branch.LIMIT_NOTE if branch else ""
+        return task_overlap.unchecked(f"{ai_limits.LIMIT_TEXT}這次沒有檢查重複，仍然可以新增。", note)
+    # 填了 branch：讀 GitHub 上它實際做的事，同一次 AI 呼叫順便整理驗收條件（讀不到不是錯誤，只有說明）
+    branch_text, branch_note = new_task_branch.branch_facts(db, scope[1], branch) if branch else (None, "")
+    prepared = task_overlap.prepare(
+        store, sprint_id, body, default_branch=default_branch, branch_text=branch_text, branch_note=branch_note
+    )
+    db.close()
+    return prepared if isinstance(prepared, TaskOverlapCheck) else task_overlap.ask(prepared)
 
 
 @router.delete("/backlog/{id}", operation_id="sprints.removeBacklog", summary="移除延續事項", status_code=204)

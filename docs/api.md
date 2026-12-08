@@ -85,6 +85,7 @@
 
 新增任務（`sprints.addTask`）與新增前檢查（`sprints.checkNewTask`）的規則見 [github.md](github.md) 9.7：`branch`（自訂 branch）、`dependsOn`（前置任務，最多 5 個）、
 15 秒內重複送出回 409 `DUPLICATE_TASK`、AI 檢查每位成員每分鐘最多 10 次（超過時 `checkNewTask` 回 `checked: false`，不是錯誤）。
+填了 `branch` 時，`checkNewTask` 會讀 GitHub 上這個 branch 的 commit 與檔案，回傳 `suggestedCriteria`（依 branch 整理的驗收條件，最多 5 條）與 `branchNote`（讀不到或沒有整理時的說明，不是錯誤）；新增任務時用 `acceptanceCriteria` 收下、`aiAddedCriteria` 標示「AI 新增」。
 
 ## tasks
 

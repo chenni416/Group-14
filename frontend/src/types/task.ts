@@ -186,6 +186,11 @@ export interface AddSprintTaskInput {
   branch?: string | null;
   /** 選填：這個任務要先等哪些任務完成（任務編號，最多 5 個；已完成、已延後或不存在的會被後端拒絕） */
   dependsOn?: string[];
+  /**
+   * 選填：acceptanceCriteria 裡由 AI 依 branch 的實際內容草擬的那幾條（必須是 acceptanceCriteria 的子集）。
+   * 後端會標示「AI 新增」，驗收分頁與任務卡就會顯示
+   */
+  aiAddedCriteria?: string[];
 }
 
 export interface NegotiateInput {
