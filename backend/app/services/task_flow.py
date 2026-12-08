@@ -10,7 +10,7 @@ from app.schemas.acceptance import AcceptanceCheck
 from app.schemas.collab import ChatMessage, ExecutionPlan, PromptMeta, PromptState
 from app.schemas.member import Member
 from app.schemas.task import Task
-from app.services import acceptance_ai, acceptance_ticks, chat_ai, execution_ai
+from app.services import acceptance_ai, acceptance_state, chat_ai, execution_ai
 from app.services.chat_ai import MAX_PROMPT_CHARS, MAX_PROMPT_LINES, trim_blank_edges
 from app.services.code_context import CodeContext
 
@@ -50,7 +50,7 @@ def check_acceptance(
 ) -> AcceptanceCheck:
     task = store.find_task(task_id)
     result = acceptance_ai.check_delivery(task, llm, code, code_note)
-    acceptance_ticks.record_ai_check(task, result)  # 結論存下來，重新整理後還在；也用來判斷之後是否過期
+    acceptance_state.record_ai_check(task, result)  # 結論存下來，重新整理後還在；也用來判斷之後是否過期
     return result
 
 
@@ -125,7 +125,8 @@ def generate_prompt(store: MemoryStore, task_id: str, criteria: list[int] | None
         if not chosen or any(not 0 <= i < total for i in chosen):
             raise ApiError("請至少選一條存在的驗收條件", status=422, code="VALIDATION_ERROR")
         scope = None if chosen == list(range(total)) else chosen
-    done = [i for i, item in enumerate(acceptance_ticks.normalized_items(task)) if item.checked]
+    # 已完成＝AI 最近一次檢查認為符合（沒有人工確認了）；AI 沒檢查過的條件視為還沒完成
+    done = [i for i, item in enumerate(acceptance_state.normalized_items(task)) if item.ai == "met"]
     thread = store.thread(task_id)
     current = thread.clarifications[thread.cursor]
     thread.clarifications = [

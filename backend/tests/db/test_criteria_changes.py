@@ -79,8 +79,9 @@ def _task(h: dict[str, str], code: str) -> dict:
 
 def test_member_suggests_leader_accepts_and_it_is_saved(db: Session) -> None:
     lh, mh, code, leader_id, member_id = _setup(db)
-    client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=mh, json={"checked": True})
-    client.put(f"/api/tasks/{code}/acceptance/ticks/1", headers=mh, json={"checked": True})
+    task_row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    db.add_all([TaskAcceptanceItem(task_id=task_row.id, position=i, ai_verdict="met", ai_reason="ok") for i in (0, 1)])
+    db.commit()
 
     res = client.post(
         f"/api/tasks/{code}/criteria/changes",
@@ -103,7 +104,7 @@ def test_member_suggests_leader_accepts_and_it_is_saved(db: Session) -> None:
 
     task = _task(lh, code)
     assert task["acceptanceCriteria"][1] == "登入失敗回傳 401 與錯誤訊息"
-    assert [i["checked"] for i in task["acceptanceItems"]] == [True]  # 第 1 條的勾選保留，被改的第 2 條重置
+    assert [i["ai"] for i in task["acceptanceItems"]] == ["met"]  # 第 1 條的 AI 判斷保留，被改的第 2 條重置
     db.expire_all()
     row = db.scalars(select(TaskCriteriaChange)).one()
     assert (row.status, row.revision, row.old_text, str(row.decided_by_member_id)) == (
