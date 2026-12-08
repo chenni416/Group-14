@@ -69,7 +69,7 @@ function BriefTask({ task, memberMap }: { task: Task; memberMap: Map<string, Mem
           {task.responsibility}
         </Field>
         <Field label="交付成果" center>
-          {/* 點 PR 卡片直接開到「交付與驗收」的已提交交付，而不是規格 */}
+          {/* 點 PR 卡片直接開到「驗收」的已提交交付，而不是規格 */}
           <div
             onClick={(e) => {
               e.stopPropagation();

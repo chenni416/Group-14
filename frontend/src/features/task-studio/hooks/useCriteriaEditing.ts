@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useCriteriaChanges } from '@/hooks/useCollab';
-import type { Member, Task } from '@/types';
+import type { Task } from '@/types';
 import type { CriteriaEdit } from '../components/AcceptanceCriteria';
 import type { EditTarget } from '../components/CriteriaEditor';
 
@@ -8,20 +8,17 @@ import type { EditTarget } from '../components/CriteriaEditor';
 const EDIT_STATES = ['ASSIGNED', 'TODO', 'IN_PROGRESS', 'IN_REVIEW'];
 
 /**
- * 修改驗收條件的共用邏輯，「規格」與「交付與驗收」兩個分頁都用它，規則才不會不一致：
- * Leader 直接改（立刻生效）；負責人只能建議，由 Leader 決定；其他人看不到編輯按鈕。
+ * 修改驗收條件的共用邏輯，「規格」與「驗收」兩個分頁都用它，規則才不會不一致：
+ * 每位成員都可以直接改（立刻生效，不需要 Leader 同意），誰改的、改了什麼都留在修改紀錄。
  */
-export function useCriteriaEditing(task: Task, me: Member) {
+export function useCriteriaEditing(task: Task) {
   const { data: changes = [] } = useCriteriaChanges(task.id);
   const [target, setTarget] = useState<EditTarget | null>(null);
-  const isLeader = me.role === 'Leader';
-  const allowed = EDIT_STATES.includes(task.state) && (isLeader || task.assigneeId === me.id);
-  const edit: CriteriaEdit | undefined = allowed
+  const edit: CriteriaEdit | undefined = EDIT_STATES.includes(task.state)
     ? {
-        direct: isLeader,
         onEdit: setTarget,
         revised: new Set(changes.filter((c) => c.status === 'applied' && c.newText).map((c) => c.newText)),
       }
     : undefined;
-  return { edit, changes, isLeader, target, closeDialog: () => setTarget(null) };
+  return { edit, changes, target, closeDialog: () => setTarget(null) };
 }

@@ -2,18 +2,18 @@ import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { TaskState } from '@/types';
 
-export type DrawerTab = 'spec' | 'plan' | 'issues' | 'delivery' | 'prompt';
+/** issues 分頁只提供 GitHub Issues / Discussions 連結；舊連結的 ?tab=plan（執行計畫已移除）會退回預設分頁 */
+export type DrawerTab = 'spec' | 'issues' | 'delivery' | 'prompt';
 
-export const DRAWER_TABS: DrawerTab[] = ['spec', 'plan', 'issues', 'delivery', 'prompt'];
+export const DRAWER_TABS: DrawerTab[] = ['spec', 'issues', 'delivery', 'prompt'];
 
-/** 開啟任務時預設顯示的分頁：接受前看規格，執行中看計畫，開 PR 後看交付與驗收 */
+/** 開啟任務時預設顯示的分頁：開 PR 之後看驗收，其他狀態看規格 */
 export function defaultTab(state: TaskState): DrawerTab {
-  if (state === 'TODO' || state === 'IN_PROGRESS') return 'plan';
   if (state === 'IN_REVIEW' || state === 'DONE') return 'delivery';
   return 'spec';
 }
 
-/** 分頁內要捲動到的區塊（?section=）：pr 是「交付與驗收」的「已提交的交付」 */
+/** 分頁內要捲動到的區塊（?section=）：pr 是「驗收」的「已提交的交付」 */
 export type DrawerSection = 'pr';
 
 /** 任務詳情以 ?task=ID（與 ?tab=、?section=）開啟，任何頁面都能疊加顯示，連結可以直接分享 */

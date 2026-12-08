@@ -1,4 +1,4 @@
-/** G5：交付與驗收 */
+/** G5：驗收 */
 export type AcVerdict = 'met' | 'unclear' | 'mismatch';
 
 /** 交付內容：GitHub 同步偵測到 PR 時自動填入（mock 資料為示範用） */

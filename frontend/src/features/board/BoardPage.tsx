@@ -1,10 +1,10 @@
-import { AlertTriangle, ClipboardList, Flag, Lightbulb, Plus } from 'lucide-react';
+import { ClipboardList, Flag, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Callout, Card, EmptyState, PageHeader, PageSkeleton, ProgressBar, SegmentedControl } from '@/components/ui';
 import { AddTaskDialog } from '@/components/domain/AddTaskDialog';
-import { useCurrentUser, useDependencies, useMemberMap, useMembers, useSprintContext } from '@/hooks/queries';
-import { useExecutionPlans, useIssues, useProposals } from '@/hooks/useCollab';
+import { useCurrentUser, useDependencies, useMemberMap, useMembers, useProject, useSprintContext } from '@/hooks/queries';
+import { useExecutionPlans, useIssues } from '@/hooks/useCollab';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { isOpenIssue } from '@/lib/collab';
@@ -22,7 +22,6 @@ import { SprintBanner } from './components/SprintBanner';
 const FILTERS = [
   { value: 'all' as const, label: '全部' },
   { value: 'mine' as const, label: '我的任務' },
-  { value: 'blocked' as const, label: '有阻礙' },
 ];
 
 export function BoardPage() {
@@ -32,10 +31,10 @@ export function BoardPage() {
   const { data: memberList } = useMembers();
   const { data: plans = [] } = useExecutionPlans();
   const { data: issues = [] } = useIssues();
-  const { data: proposals = [] } = useProposals();
+  const { data: project } = useProject();
   const members = useMemberMap();
   const drawer = useTaskDrawer();
-  const { boardFilter, setBoardFilter, setCollabPanel } = useUiStore();
+  const { boardFilter, setBoardFilter } = useUiStore();
   const endDialog = useDisclosure();
   const addDialog = useDisclosure();
   // 看板／依賴與平行：所有成員都看得到這個 Sprint 任務之間的相依
@@ -81,16 +80,10 @@ export function BoardPage() {
   const orderedMembers = [...(memberList ?? [])].sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id));
   const today = demoToday(active);
   const visible = boardTasks.filter((t) =>
-    boardFilter === 'mine'
-      ? t.assigneeId === me.id
-      : boardFilter === 'blocked'
-        ? (issueCount.get(t.id) ?? 0) > 0
-        : true,
+    boardFilter === 'mine' ? t.assigneeId === me.id : true,
   );
   const total = sum(boardTasks.map((t) => t.storyPoints));
   const done = sum(boardTasks.filter((t) => t.state === 'DONE').map((t) => t.storyPoints));
-  const openIssues = issues.filter(isOpenIssue).length;
-  const openProposals = proposals.filter((p) => p.status === 'open').length;
   const ended = active.status === 'closed';
 
   return (
@@ -126,14 +119,6 @@ export function BoardPage() {
                 新增任務
               </Button>
             )}
-            <Button size="sm" onClick={() => setCollabPanel('issues')}>
-              <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} />
-              問題 {openIssues}
-            </Button>
-            <Button size="sm" onClick={() => setCollabPanel('proposals')}>
-              <Lightbulb className="h-3.5 w-3.5" strokeWidth={1.75} />
-              提案 {openProposals}
-            </Button>
             {isLead(me) && active.status === 'active' && (
               <Button size="sm" variant="primary" onClick={endDialog.open}>
                 <Flag className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -197,6 +182,7 @@ export function BoardPage() {
           isLeader={isLead(me)}
           showEmptyRows={boardFilter === 'all'}
           issueCount={issueCount}
+          repoUrl={project?.githubRepoUrl}
           waitingOf={(t) => blockedBy(t, taskMap)}
           behindOf={(t) => isBehind(planMap.get(t.id), today)}
           onOpen={drawer.open}

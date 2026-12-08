@@ -1,5 +1,6 @@
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import { Avatar, ProgressBar } from '@/components/ui';
+import { TaskGithubLinks } from '@/components/domain/TaskGithubLinks';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
@@ -53,6 +54,8 @@ interface Props {
   /** 「全部」時每位成員都顯示；其他篩選只顯示有符合任務的成員 */
   showEmptyRows: boolean;
   issueCount: Map<string, number>;
+  /** 專案連結的 GitHub repo 網址；卡片上的 Issues / Discussions 連結由它組成，沒有連結 repo 時不顯示 */
+  repoUrl?: string;
   waitingOf: (task: Task) => Task[];
   behindOf: (task: Task) => boolean;
   onOpen: (taskId: string) => void;
@@ -63,12 +66,14 @@ function LaneCard({
   openIssues,
   waitingOn,
   behind,
+  repoUrl,
   onOpen,
 }: {
   task: Task;
   openIssues: number;
   waitingOn: Task[];
   behind: boolean;
+  repoUrl?: string;
   onOpen: () => void;
 }) {
   const state = task.state as BoardState;
@@ -76,15 +81,18 @@ function LaneCard({
   const tag = 'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px]';
   const unreviewed = state === 'DONE' && task.completionSource === 'github_merge';
   return (
+    // 外層是卡片；按鈕只包住卡片內容，Issues / Discussions 連結放在按鈕外面（連結不能放在按鈕裡面）
+    <div
+      className={cn(
+        'w-full rounded-xl border transition-colors duration-150',
+        openIssues > 0 ? 'border-red-200 bg-red-50/30 hover:border-red-300' : STATE_STYLE[state].card,
+      )}
+    >
     <button
       type="button"
       onClick={onOpen}
       aria-label={`開啟 ${task.id} ${task.title}`}
-      className={cn(
-        'w-full rounded-xl border p-3 text-left transition-colors duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20',
-        openIssues > 0 ? 'border-red-200 bg-red-50/30 hover:border-red-300' : STATE_STYLE[state].card,
-      )}
+      className="w-full rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20"
     >
       <span className="flex items-center justify-between gap-2">
         <span className="font-mono text-[11px] text-gray-500">{task.id}</span>
@@ -114,12 +122,14 @@ function LaneCard({
         </span>
       )}
     </button>
+    <TaskGithubLinks repoUrl={repoUrl} taskId={task.id} className="px-3 pb-2.5" />
+    </div>
   );
 }
 
 /**
  * Active Board 的泳道：成員為橫向泳道，貫穿 To Do／In Progress／In Review／Done 四個狀態直欄。
- * 卡片只列重點標籤，回報問題、複製 Prompt 等操作在點開任務後進行。
+ * 卡片只列重點標籤與 GitHub Issues / Discussions 連結，複製 Prompt 等操作在點開任務後進行。
  */
 export function BoardSwimlanes({
   tasks,
@@ -129,6 +139,7 @@ export function BoardSwimlanes({
   isLeader,
   showEmptyRows,
   issueCount,
+  repoUrl,
   waitingOf,
   behindOf,
   onOpen,
@@ -216,6 +227,7 @@ export function BoardSwimlanes({
                         openIssues={issueCount.get(t.id) ?? 0}
                         waitingOn={waitingOf(t)}
                         behind={behindOf(t)}
+                        repoUrl={repoUrl}
                         onOpen={() => onOpen(t.id)}
                       />
                     ))}

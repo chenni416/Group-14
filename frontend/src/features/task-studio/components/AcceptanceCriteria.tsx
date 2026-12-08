@@ -46,9 +46,8 @@ export interface CriteriaReview {
   stale: boolean;
 }
 
-/** 修改驗收條件（Leader 直接改，負責人變成建議）；沒有傳入時不顯示編輯按鈕 */
+/** 修改驗收條件（每位成員都可以直接改，立刻生效並留下修改紀錄）；沒有傳入時不顯示編輯按鈕 */
 export interface CriteriaEdit {
-  direct: boolean;
   onEdit: (target: EditTarget) => void;
   /** 曾經被修改過的條件內容，卡片上標示「已修改」 */
   revised: Set<string>;
@@ -56,15 +55,17 @@ export interface CriteriaEdit {
 
 interface Props {
   task: Task;
-  /** 任務頁顯示 AI 技術分析；交付與驗收頁只需要條件本身 */
+  /** 任務頁顯示 AI 技術分析；驗收頁只需要條件本身 */
   showDescription?: boolean;
+  /** 傳入時，任務目標顯示在條件上方，標題改成「任務目標與驗收條件」（規格分頁用） */
+  goal?: string;
   /** 放在固定高度的容器時傳入 h-full：條件太多時在卡片內捲動 */
   className?: string;
   review?: CriteriaReview;
   edit?: CriteriaEdit;
 }
 
-export function AcceptanceCriteria({ task, showDescription = true, className, review, edit }: Props) {
+export function AcceptanceCriteria({ task, showDescription = true, goal, className, review, edit }: Props) {
   const criteria = task.acceptanceCriteria;
   const everChecked = review?.items.some((i) => i.ai);
   // 重新整理後只剩資料庫裡每條的結論，用它拼出「上次檢查」的一句總結，不必再花一次 AI 才知道大概狀況
@@ -74,8 +75,8 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
   return (
     <Card className={cn('flex min-h-0 flex-col p-5', className)}>
       <CardHeader
-        title="驗收條件"
-        description={review ? `AI 判斷符合 ${countOf('met')} / ${criteria.length} 條` : `Acceptance Criteria · ${criteria.length} 條`}
+        title={goal != null ? '任務目標與驗收條件' : '驗收條件'}
+        description={review ? `AI 判斷符合 ${countOf('met')} / ${criteria.length} 條` : `共 ${criteria.length} 條`}
         className="mb-3 shrink-0"
         action={
           review?.canAsk ? (
@@ -141,6 +142,12 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
           <AnalyzeProgress title="AI 正在檢查驗收條件" steps={CHECK_STEPS} expectedSeconds={CHECK_SECONDS} />
         </div>
       )}
+      {goal != null && (
+        <div className="mb-4 shrink-0 rounded-2xl bg-gray-50 px-4 py-3">
+          <div className="mb-1 text-xs font-medium text-gray-500">任務目標</div>
+          <p className="whitespace-pre-line break-words text-sm leading-6 text-gray-900">{goal || '尚未填寫任務目標'}</p>
+        </div>
+      )}
       {criteria.length ? (
         <ol className="min-h-0 flex-1 divide-y divide-gray-100 overflow-y-auto">
           {criteria.map((ac, i) => {
@@ -185,11 +192,11 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
                 </div>
                 {edit && (
                   <div className="flex shrink-0 gap-0.5">
-                    <button type="button" onClick={() => edit.onEdit({ op: 'replace', index: i })} aria-label={`${edit.direct ? '修改' : '建議修改'}第 ${i + 1} 條`} title={edit.direct ? '修改' : '建議修改'} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20">
+                    <button type="button" onClick={() => edit.onEdit({ op: 'replace', index: i })} aria-label={`修改第 ${i + 1} 條`} title="修改" className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20">
                       <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </button>
                     {criteria.length > 1 && (
-                      <button type="button" onClick={() => edit.onEdit({ op: 'remove', index: i })} aria-label={`${edit.direct ? '刪除' : '建議刪除'}第 ${i + 1} 條`} title={edit.direct ? '刪除' : '建議刪除'} className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20">
+                      <button type="button" onClick={() => edit.onEdit({ op: 'remove', index: i })} aria-label={`刪除第 ${i + 1} 條`} title="刪除" className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20">
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </button>
                     )}
@@ -206,10 +213,10 @@ export function AcceptanceCriteria({ task, showDescription = true, className, re
         <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
           <Button size="xs" onClick={() => edit.onEdit({ op: 'add', index: null })}>
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
-            {edit.direct ? '新增條件' : '建議新增條件'}
+            新增條件
           </Button>
           <span className="text-xs text-gray-500">
-            條件有誤？{edit.direct ? '你可以直接修改，負責人會收到通知。' : '你可以建議修改，Leader 同意後才會生效。'}
+            條件有誤或實作方向改變？每位成員都可以直接修改，會留下修改紀錄並通知負責人。
           </span>
         </div>
       )}

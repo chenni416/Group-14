@@ -550,27 +550,27 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 
 ### `task_criteria_changes`
 
-驗收條件在核准派工之後，只有 Leader 可以直接修改（立刻生效）；負責人與審查者只能「建議」，由 Leader 接受或婉拒。每一次都留下紀錄。
+驗收條件可以由任何成員直接修改（立刻生效，不需要 Leader 同意）。每一次都留下紀錄（誰、何時、改了什麼、為什麼），只增不改，作為追蹤來源。`suggestion`、`pending`、`declined` 是舊版「建議、等 Leader 決定」留下的資料，不會再產生新的。
 
 | 欄位 | 型別 | 必填 | 預設 | 說明 |
 |---|---|---|---|---|
 | `id` | uuid | ✓ | `gen_random_uuid()` | 主鍵 |
 | `task_id` | uuid | ✓ | | → `tasks.id`（CASCADE） |
-| `kind` | text | ✓ | | `edit`（Leader 直接修改）、`suggestion`（建議） |
+| `kind` | text | ✓ | | `edit`（成員直接修改）、`suggestion`（舊版留下的建議） |
 | `op` | text | ✓ | | `replace`（改寫）、`add`（新增）、`remove`（刪除） |
 | `position` | integer | | | replace、remove 的是第幾條（0 起算）；add 為 NULL |
 | `old_text` | text | ✓ | `''` | 修改前的內容；套用建議時用它確認那一條沒有在這之間被改過 |
 | `new_text` | text | ✓ | `''` | 修改後的內容（remove 為空） |
-| `reason` | text | ✓ | | 為什麼要改（一定要寫） |
-| `status` | text | ✓ | `'pending'` | `pending`（等 Leader 決定）、`applied`（已生效）、`declined`（已婉拒） |
+| `reason` | text | ✓ | | 為什麼要改（可以是空字串） |
+| `status` | text | ✓ | `'pending'` | `applied`（已生效）；`pending`、`declined` 只會出現在舊版留下的建議 |
 | `requested_by_member_id` | uuid | | | → `members.id`（SET NULL） |
 | `decided_by_member_id` | uuid | | | → `members.id`（SET NULL） |
 | `decided_note` | text | ✓ | `''` | 婉拒時的說明 |
 | `created_at`、`decided_at` | timestamptz | | `now()` | |
 | `revision` | integer | | | 生效時的修改次數（每個任務各自計算）；pending 與 declined 為 NULL |
 
-規則（`app/services/criteria_change.py`）：原因必填；只有 `ASSIGNED`、`TODO`、`IN_PROGRESS`、`IN_REVIEW` 的任務能改；至少保留 1 條、最多 12 條；
-每人在同一任務最多 3 個等待中的建議；只有被改的那一條會重置 AI 判斷。
+規則（`app/services/criteria_change.py`）：原因選填；只有 `ASSIGNED`、`TODO`、`IN_PROGRESS`、`IN_REVIEW` 的任務能改；至少保留 1 條、最多 12 條；
+只有被改的那一條會重置 AI 判斷；修改後通知負責人與 Leader。
 
 ### `acceptance_records`
 

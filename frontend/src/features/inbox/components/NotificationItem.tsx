@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { Badge, Button, Input } from '@/components/ui';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
-import { useUiStore } from '@/stores/ui.store';
 import { cn } from '@/lib/cn';
 import { mention, relativeTime } from '@/lib/format';
 import { carrySP } from '@/lib/planning';
@@ -38,7 +37,6 @@ export function NotificationItem({ notification: n, task, members, onNegotiate, 
   const navigate = useNavigate();
   const drawer = useTaskDrawer();
   const { accept, confirmPlan } = useTaskActions();
-  const setPanel = useUiStore((s) => s.setCollabPanel);
   const [note, setNote] = useState('');
   const pending = n.status === 'pending';
   const from = mention(members.get(n.fromId)?.name);
@@ -128,38 +126,20 @@ export function NotificationItem({ notification: n, task, members, onNegotiate, 
       head = <>{from} 回報了問題 · {ref}</>;
       if (pending && task)
         actions = (
-          <>
-            <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issues')}>
-              查看並處理
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setPanel('issues')}>
-              所有問題
-            </Button>
-          </>
+          <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issues')}>
+            在 GitHub 查看
+          </Button>
         );
       break;
     case 'proposal':
       head = <>{from} 提出了 {ref}</>;
-      if (pending)
-        actions = (
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              setPanel('proposals');
-              navigate('/board');
-            }}
-          >
-            查看並決策
-          </Button>
-        );
       break;
     case 'mention':
       head = <>{from} 在 {ref} 的留言提到你</>;
       if (pending && task)
         actions = (
           <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issues')}>
-            查看留言
+            在 GitHub 查看
           </Button>
         );
       break;

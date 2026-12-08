@@ -149,8 +149,6 @@ export const httpServices: Services = {
   criteria: {
     list: (taskId) => data(http.get(`/tasks/${taskId}/criteria/changes`)),
     propose: (taskId, input) => data(http.post(`/tasks/${taskId}/criteria/changes`, input)),
-    decide: (taskId, changeId, accept, note = '') =>
-      data(http.post(`/tasks/${taskId}/criteria/changes/${changeId}/decision`, { accept, note })),
   },
   activity: {
     list: () => data(http.get('/activity')),

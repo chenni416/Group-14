@@ -1,35 +1,30 @@
 import { Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, IconButton, SegmentedControl, StatusBadge } from '@/components/ui';
-import { useCurrentUser, useMemberMap, useMembers, useSprints, useTasks } from '@/hooks/queries';
-import { useExecutionPlans, useIssues } from '@/hooks/useCollab';
+import { TaskGithubLinks } from '@/components/domain/TaskGithubLinks';
+import { useCurrentUser, useMemberMap, useProject, useSprints, useTasks } from '@/hooks/queries';
+import { useIssues } from '@/hooks/useCollab';
 import { defaultTab, useTaskDrawer, type DrawerTab } from '@/hooks/useTaskDrawer';
 import { cn } from '@/lib/cn';
 import { isOpenIssue } from '@/lib/collab';
-import type { Task } from '@/types';
 import { SpecCriteria } from './components/SpecCriteria';
 import { ChatPanel } from './components/ChatPanel';
 import { DeliveryTab } from './components/DeliveryTab';
-import { ExecutionPlanTab } from './components/ExecutionPlanTab';
-import { IssuesTab } from './components/IssuesTab';
+import { GithubIssuesPanel } from './components/GithubIssuesPanel';
 import { LivingPrompt } from './components/LivingPrompt';
 import { TaskActionBar } from './components/TaskActionBar';
-import { TaskMeta } from './components/TaskMeta';
-import { TaskScope } from './components/TaskScope';
 
-/** 任務詳情：規格、執行計畫、問題與討論、交付與驗收、Prompt 與對話；操作列固定在底部 */
+/** 任務詳情：規格、Issues 與討論（GitHub 連結）、驗收、Prompt 與對話；操作列固定在底部 */
 export function TaskStudioDrawer() {
   const { taskId, tab, setTab, close } = useTaskDrawer();
   const { data: tasks } = useTasks();
   const { data: me } = useCurrentUser();
-  const { data: memberList = [] } = useMembers();
+  const { data: project } = useProject();
   const { data: sprints } = useSprints();
-  const { data: plans = [] } = useExecutionPlans();
   const { data: issues = [] } = useIssues();
   const members = useMemberMap();
   const task = tasks?.find((t) => t.id === taskId);
-  const taskMap = useMemo(() => new Map<string, Task>((tasks ?? []).map((t) => [t.id, t])), [tasks]);
 
   useEffect(() => {
     if (!taskId) return;
@@ -47,16 +42,14 @@ export function TaskStudioDrawer() {
 
   if (!taskId || !task || !me) return null;
   const sprint = sprints?.find((s) => s.id === task.sprintId);
-  const plan = plans.find((p) => p.taskId === task.id);
   const openIssues = issues.filter((i) => i.taskId === task.id && isOpenIssue(i)).length;
   // Prompt 與對話只給任務負責人，其他人看不到這個分頁
   const isAssignee = task.assigneeId === me.id;
   const current: DrawerTab = tab && (tab !== 'prompt' || isAssignee) ? tab : defaultTab(task.state);
   const tabs: { value: DrawerTab; label: string }[] = [
     { value: 'spec', label: '規格' },
-    { value: 'plan', label: '執行計畫' },
-    { value: 'issues', label: openIssues ? `問題與討論（${openIssues}）` : '問題與討論' },
-    { value: 'delivery', label: '交付與驗收' },
+    { value: 'issues', label: 'Issues 與討論' },
+    { value: 'delivery', label: '驗收' },
     ...(isAssignee ? [{ value: 'prompt' as const, label: 'Prompt 與對話' }] : []),
   ];
 
@@ -93,6 +86,7 @@ export function TaskStudioDrawer() {
                 )}
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-gray-900">{task.title}</h2>
+              <TaskGithubLinks repoUrl={project?.githubRepoUrl} taskId={task.id} className="mt-2" />
             </div>
             <IconButton aria-label="關閉" onClick={close}>
               <X className="h-4 w-4" strokeWidth={1.75} />
@@ -107,14 +101,11 @@ export function TaskStudioDrawer() {
         <div className={cn('flex-1 overflow-y-auto p-4 sm:p-6', current === 'prompt' && 'lg:flex lg:flex-col')}>
           {current === 'spec' && (
             <div className="space-y-6">
-              <TaskMeta task={task} assignee={members.get(task.assigneeId)} />
-              <TaskScope task={task} me={me} members={members} taskMap={taskMap} />
-              <SpecCriteria task={task} me={me} memberMap={members} />
+              <SpecCriteria task={task} memberMap={members} />
             </div>
           )}
-          {current === 'plan' && <ExecutionPlanTab task={task} me={me} sprint={sprint} plan={plan} />}
-          {current === 'issues' && <IssuesTab task={task} me={me} members={memberList} memberMap={members} />}
-          {current === 'delivery' && <DeliveryTab task={task} me={me} memberMap={members} />}
+          {current === 'issues' && <GithubIssuesPanel task={task} repoUrl={project?.githubRepoUrl} />}
+          {current === 'delivery' && <DeliveryTab task={task} memberMap={members} />}
           {current === 'prompt' && (
             <div className="grid gap-6 lg:min-h-[480px] lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
               <LivingPrompt task={task} />

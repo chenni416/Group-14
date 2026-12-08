@@ -1,4 +1,4 @@
-"""驗收條件的修改與建議（task_criteria_changes）：寫進資料庫、重新讀取還在，權限與通知經由真實 API 驗證。"""
+"""驗收條件的修改（task_criteria_changes）：任何成員直接改、立刻生效，寫進資料庫、重新讀取還在。"""
 
 import uuid
 from collections.abc import Iterator
@@ -77,7 +77,7 @@ def _task(h: dict[str, str], code: str) -> dict:
     return next(t for t in client.get("/api/tasks", headers=h).json() if t["id"] == code)
 
 
-def test_member_suggests_leader_accepts_and_it_is_saved(db: Session) -> None:
+def test_member_edits_directly_and_it_is_saved(db: Session) -> None:
     lh, mh, code, leader_id, member_id = _setup(db)
     task_row = db.scalar(select(TaskRow).where(TaskRow.code == code))
     db.add_all([TaskAcceptanceItem(task_id=task_row.id, position=i, ai_verdict="met", ai_reason="ok") for i in (0, 1)])
@@ -89,57 +89,73 @@ def test_member_suggests_leader_accepts_and_it_is_saved(db: Session) -> None:
         json={"op": "replace", "position": 1, "text": "登入失敗回傳 401 與錯誤訊息", "reason": "實作時發現要附訊息"},
     )
     assert res.status_code == 200, res.json()
-    suggestion = res.json()
-    assert (suggestion["kind"], suggestion["status"], suggestion["requestedBy"]) == ("suggestion", "pending", member_id)
-    assert _task(lh, code)["acceptanceCriteria"][1] == "登入失敗回傳 401"  # 建議還沒有生效
-
-    pending = client.get(f"/api/tasks/{code}/criteria/changes", headers=lh).json()
-    assert [(c["status"], c["oldText"]) for c in pending] == [("pending", "登入失敗回傳 401")]
-    assert db.scalars(select(Notification).where(Notification.recipient_member_id == uuid.UUID(leader_id))).all()
-
-    res = client.post(
-        f"/api/tasks/{code}/criteria/changes/{suggestion['id']}/decision", headers=lh, json={"accept": True}
+    change = res.json()
+    assert (change["kind"], change["status"], change["revision"], change["requestedBy"]) == (
+        "edit",
+        "applied",
+        1,
+        member_id,
     )
-    assert res.status_code == 200 and res.json()["status"] == "applied" and res.json()["revision"] == 1
 
+    # 不需要 Leader 同意：Leader 馬上看到新的內容，並收到通知
     task = _task(lh, code)
     assert task["acceptanceCriteria"][1] == "登入失敗回傳 401 與錯誤訊息"
     assert [i["ai"] for i in task["acceptanceItems"]] == ["met"]  # 第 1 條的 AI 判斷保留，被改的第 2 條重置
+    assert db.scalars(select(Notification).where(Notification.recipient_member_id == uuid.UUID(leader_id))).all()
+
     db.expire_all()
     row = db.scalars(select(TaskCriteriaChange)).one()
-    assert (row.status, row.revision, row.old_text, str(row.decided_by_member_id)) == (
+    assert (row.status, row.revision, row.old_text, row.new_text, str(row.requested_by_member_id)) == (
         "applied",
         1,
         "登入失敗回傳 401",
-        leader_id,
+        "登入失敗回傳 401 與錯誤訊息",
+        member_id,
     )
     assert [r.position for r in db.scalars(select(TaskAcceptanceItem)).all()] == [0]
 
 
-def test_permissions_and_guards_through_the_api(db: Session) -> None:
-    lh, mh, code, _leader_id, _member_id = _setup(db)
-    edit = {"op": "remove", "position": 2, "text": "", "reason": "測試放在另一個任務"}
+def test_any_member_can_edit_and_history_keeps_the_author(db: Session) -> None:
+    lh, mh, code, leader_id, member_id = _setup(db)
+    edit = {"op": "remove", "position": 2, "text": "", "reason": ""}  # 原因可以不填
     assert client.post(f"/api/tasks/{code}/criteria/changes", headers=lh, json=edit).status_code == 200
-    # Leader 直接改：立刻生效，並留下紀錄
     assert _task(lh, code)["acceptanceCriteria"] == ["可以用 GitHub 登入", "登入失敗回傳 401"]
-    history = client.get(f"/api/tasks/{code}/criteria/changes", headers=mh).json()
-    assert [(c["kind"], c["status"], c["revision"]) for c in history] == [("edit", "applied", 1)]
-    # 一定要寫原因
-    bad = client.post(f"/api/tasks/{code}/criteria/changes", headers=lh, json={**edit, "position": 0, "reason": ""})
-    assert bad.status_code == 422
-    # 成員不能決定建議
-    suggestion = client.post(
+    added = client.post(
         f"/api/tasks/{code}/criteria/changes",
         headers=mh,
         json={"op": "add", "text": "有 API 文件", "reason": "要補文件"},
-    ).json()
-    denied = client.post(
-        f"/api/tasks/{code}/criteria/changes/{suggestion['id']}/decision", headers=mh, json={"accept": True}
     )
-    assert denied.status_code == 403
+    assert added.status_code == 200
+    history = client.get(f"/api/tasks/{code}/criteria/changes", headers=mh).json()
+    assert [(c["requestedBy"], c["op"], c["revision"]) for c in history] == [
+        (member_id, "add", 2),
+        (leader_id, "remove", 1),
+    ]
+    assert history[1]["oldText"] == "有單元測試"  # 保留修改前的內容，可以追溯
     # 已完成的任務不能改
     row = db.scalar(select(TaskRow).where(TaskRow.code == code))
     row.state = "DONE"
     db.commit()
-    done = client.post(f"/api/tasks/{code}/criteria/changes", headers=lh, json={**edit, "position": 0})
+    done = client.post(f"/api/tasks/{code}/criteria/changes", headers=mh, json={**edit, "position": 0})
     assert done.status_code == 409 and done.json()["code"] == "INVALID_STATE"
+
+
+def test_legacy_pending_suggestion_can_be_decided_by_a_member(db: Session) -> None:
+    lh, mh, code, _leader_id, member_id = _setup(db)
+    task_row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    legacy = TaskCriteriaChange(
+        task_id=task_row.id,
+        kind="suggestion",
+        op="replace",
+        position=1,
+        old_text="登入失敗回傳 401",
+        new_text="舊版建議的內容",
+        reason="舊版",
+        status="pending",
+        requested_by_member_id=uuid.UUID(member_id),
+    )
+    db.add(legacy)
+    db.commit()
+    res = client.post(f"/api/tasks/{code}/criteria/changes/{legacy.id}/decision", headers=mh, json={"accept": True})
+    assert res.status_code == 200 and res.json()["status"] == "applied"
+    assert _task(lh, code)["acceptanceCriteria"][1] == "舊版建議的內容"

@@ -32,7 +32,7 @@ function CommitRow({ commit, author }: { commit: BranchCommit; author: Member | 
 }
 
 /**
- * 交付與驗收：任務 branch 上的 commit（push 後由 GitHub webhook 自動更新）。PR 顯示在「已提交的交付」。
+ * 驗收：任務 branch 上的 commit（push 後由 GitHub webhook 自動更新）。PR 顯示在「已提交的交付」。
  * 放在固定高度的容器時傳入 h-full：commit 列表在卡片內捲動。
  */
 export function GithubActivityCard({ task, memberMap, className }: { task: Task; memberMap: Map<string, Member>; className?: string }) {

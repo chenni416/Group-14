@@ -16,7 +16,6 @@ import { PullRequestDetail } from './PullRequestDetail';
 
 interface Props {
   task: Task;
-  me: Member;
   memberMap: Map<string, Member>;
 }
 
@@ -198,11 +197,11 @@ function StatusStrip({ task, items }: { task: Task; items: AcceptanceItemState[]
   );
 }
 
-/** G5：交付與驗收分頁（驗收條件與 AI 檢查在最上面；任務狀態由 GitHub 的 commit 與 PR 決定） */
-export function DeliveryTab({ task, me, memberMap }: Props) {
+/** G5：驗收分頁（驗收條件與 AI 檢查在最上面；任務狀態由 GitHub 的 commit 與 PR 決定） */
+export function DeliveryTab({ task, memberMap }: Props) {
   const { data: check } = useAcceptanceCheck(task.id);
   const runCheck = useRunAcceptanceCheck(task.id);
-  const { edit, changes: criteriaChanges, isLeader, target: editTarget, closeDialog } = useCriteriaEditing(task, me);
+  const { edit, changes: criteriaChanges, target: editTarget, closeDialog } = useCriteriaEditing(task);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
   const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
@@ -231,8 +230,8 @@ export function DeliveryTab({ task, me, memberMap }: Props) {
       {/* 最上方：驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
       <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
       {board && <StatusStrip task={task} items={items} />}
-      <CriteriaHistory taskId={task.id} changes={criteriaChanges} isLeader={isLeader} memberMap={memberMap} />
-      <CriteriaChangeDialog task={task} target={editTarget} direct={isLeader} onClose={closeDialog} />
+      <CriteriaHistory changes={criteriaChanges} memberMap={memberMap} />
+      <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
       {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="lg:max-h-[22rem]" />}
       {!task.delivery && !task.pr && (
         <Card>
