@@ -1,17 +1,20 @@
-import { Sparkles } from 'lucide-react';
-import { useMemo } from 'react';
-import { Avatar, Badge, Button, Callout, EmptyState } from '@/components/ui';
+import { CircleAlert, Sparkles } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { Avatar, Badge, Button, EmptyState } from '@/components/ui';
 import { TASK_STATES, type Tone } from '@/lib/constants';
 import { dependencyLevels, groupTasks, type GroupedTask } from '@/lib/dependencies';
+import { cn } from '@/lib/cn';
 import { mention } from '@/lib/format';
 import { EDITABLE_PLAN_STATES, type Dependency, type DependencyRisk, type Member, type Task } from '@/types';
 import { usePlanningMutations } from '../hooks/usePlanning';
 
-const RISK: Record<DependencyRisk, { label: string; tone: Tone; stroke: string }> = {
-  high: { label: '高風險', tone: 'red', stroke: '#DC2626' },
-  mid: { label: '需等待', tone: 'orange', stroke: '#F97316' },
-  ok: { label: '已滿足', tone: 'sky', stroke: '#9CA3AF' },
+const RISK: Record<DependencyRisk, { label: string; tone: Tone; stroke: string; legend: string }> = {
+  high: { label: '高風險', tone: 'red', stroke: '#DC2626', legend: '前置已延後' },
+  mid: { label: '需等待', tone: 'orange', stroke: '#F97316', legend: '需等待' },
+  ok: { label: '已滿足', tone: 'sky', stroke: '#9CA3AF', legend: '前置已完成' },
 };
+/** 圖例順序：灰、橘、紅 */
+const LEGEND: DependencyRisk[] = ['ok', 'mid', 'high'];
 
 interface Props {
   tasks: Task[];
@@ -19,27 +22,32 @@ interface Props {
   taskMap: Map<string, Task>;
   memberMap: Map<string, Member>;
   isLead: boolean;
+  /** planning：Sprint 規劃（Leader 可以延後任務）；board：Active Board（所有人唯讀查看） */
+  context?: 'planning' | 'board';
 }
 
-const W = 188;
-const H = 46;
+// 節點：任務編號＋負責人頭像一行、標題最多兩行（太長才截斷，滑鼠移上去看完整標題）
+const W = 232;
+const H = 72;
 const GAP_X = 64;
 const GAP_Y = 14;
 
 /** 依賴圖：任務為節點、箭頭由前置任務指向依賴它的任務，顏色代表風險；虛線框為上一個 Sprint 的任務 */
-function Graph({ dependencies, taskMap }: Pick<Props, 'dependencies' | 'taskMap'>) {
+function Graph({ dependencies, taskMap, memberMap }: Pick<Props, 'dependencies' | 'taskMap' | 'memberMap'>) {
   const layout = useMemo(() => {
     const level = dependencyLevels(dependencies);
     const columns = new Map<number, string[]>();
     [...level.entries()].forEach(([id, l]) => columns.set(l, [...(columns.get(l) ?? []), id]));
     const pos = new Map<string, { x: number; y: number }>();
     let rows = 1;
+    const cols = Math.max(...[...columns.keys()], 0) + 1;
+    // 欄數少（大多是 A → B 兩欄）時拉長欄距，線條比較明顯；欄數多時維持原本的距離，避免圖太寬
+    const gapX = cols <= 2 ? 200 : cols === 3 ? 120 : GAP_X;
     columns.forEach((ids, l) => {
-      ids.forEach((id, i) => pos.set(id, { x: l * (W + GAP_X), y: i * (H + GAP_Y) }));
+      ids.forEach((id, i) => pos.set(id, { x: l * (W + gapX), y: i * (H + GAP_Y) }));
       rows = Math.max(rows, ids.length);
     });
-    const cols = Math.max(...[...columns.keys()], 0) + 1;
-    return { pos, width: cols * W + (cols - 1) * GAP_X, height: rows * H + (rows - 1) * GAP_Y };
+    return { pos, width: cols * W + (cols - 1) * gapX, height: rows * H + (rows - 1) * GAP_Y };
   }, [dependencies]);
 
   if (!dependencies.length) return null;
@@ -48,7 +56,7 @@ function Graph({ dependencies, taskMap }: Pick<Props, 'dependencies' | 'taskMap'
   return (
     // 任務多時圖會很大：固定最高高度，超出的部分在框內上下左右捲動
     <div className="max-h-[420px] overflow-auto rounded-2xl border border-gray-100 p-3">
-      <svg viewBox={`-4 -4 ${layout.width + 8} ${layout.height + 8}`} width={layout.width + 8} role="img" aria-label="任務依賴圖" className="max-w-none">
+      <svg viewBox={`-4 -4 ${layout.width + 8} ${layout.height + 8}`} width={layout.width + 8} role="img" aria-label="任務依賴圖" className="mx-auto block max-w-none">
         <defs>
           {(Object.keys(RISK) as DependencyRisk[]).map((r) => (
             <marker key={r} id={`dep-${r}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -79,18 +87,58 @@ function Graph({ dependencies, taskMap }: Pick<Props, 'dependencies' | 'taskMap'
         {[...layout.pos.entries()].map(([id, p]) => {
           const t = taskMap.get(id);
           return (
-            <g key={id} transform={`translate(${p.x} ${p.y})`}>
-              <rect width={W} height={H} rx={10} fill="white" stroke="#9CA3AF" strokeWidth={1.25} strokeDasharray={prevIds.has(id) ? '4 3' : undefined} />
-              <text x={12} y={19} fontSize={11} fill="#6B7280" fontFamily="ui-monospace, monospace">
-                {id}
-              </text>
-              <text x={12} y={36} fontSize={12.5} fontWeight={600} fill="#111827">
-                {(t?.title ?? '').length > 11 ? `${t?.title.slice(0, 11)}…` : t?.title}
-              </text>
-            </g>
+            // 用 HTML 排版節點，標題可以自動換行，也能放頭像
+            <foreignObject key={id} x={p.x} y={p.y} width={W} height={H}>
+              <div
+                className={cn(
+                  'flex h-full flex-col rounded-[10px] border-[1.25px] border-gray-400 bg-white px-3 py-2',
+                  prevIds.has(id) && 'border-dashed',
+                )}
+                title={t ? `${id} ${t.title}` : id}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[11px] text-gray-500">{id}</span>
+                  {t?.assigneeId && <Avatar member={memberMap.get(t.assigneeId)} size="xs" className="ml-auto h-5 w-5 text-[10px]" />}
+                </div>
+                <p className="mt-0.5 line-clamp-2 text-[12.5px] font-semibold leading-snug text-gray-900">{t?.title ?? ''}</p>
+              </div>
+            </foreignObject>
           );
         })}
       </svg>
+    </div>
+  );
+}
+
+/** 驚嘆號圖示：滑鼠移上去、鍵盤聚焦或點一下才顯示說明，不佔版面 */
+function InfoTip({ label, className, children }: { label: string; className?: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className={cn('relative inline-flex', className)} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        aria-describedby={open ? id : undefined}
+        // 手機沒有滑鼠：點一下打開，點其他地方（失去焦點）關閉
+        onClick={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+        className="flex h-7 w-7 items-center justify-center rounded-full text-violet-600 transition-colors duration-150 hover:bg-violet-50 hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600"
+      >
+        <CircleAlert className="h-15 w-15" strokeWidth={1.75} />
+      </button>
+      {open && (
+        <div
+          id={id}
+          role="tooltip"
+          className="absolute right-0 top-full z-20 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-violet-100 bg-violet-50 p-3 text-xs leading-relaxed text-gray-600 shadow-lg"
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -103,6 +151,7 @@ function Lane({
   taskMap,
   memberMap,
   action,
+  notifyHint,
 }: {
   title: string;
   hint: string;
@@ -111,6 +160,8 @@ function Lane({
   taskMap: Map<string, Task>;
   memberMap: Map<string, Member>;
   action?: (t: Task) => React.ReactNode;
+  /** Sprint 規劃時提醒 Leader：延後或調整會通知負責人 */
+  notifyHint: boolean;
 }) {
   return (
     <section className="rounded-3xl bg-gray-50 p-3" aria-label={title}>
@@ -147,7 +198,7 @@ function Lane({
                 </p>
               );
             })}
-            {task.assigneeId && deps.length > 0 && (
+            {notifyHint && task.assigneeId && deps.length > 0 && (
               <p className="mt-1 text-xs text-gray-500">負責人 {mention(memberMap.get(task.assigneeId)?.name)} 會收到延後或調整的通知</p>
             )}
             {action?.(task)}
@@ -160,7 +211,7 @@ function Lane({
 }
 
 /** G2：依賴圖與「可平行 / 需等待 / 建議延後」分組；Leader 可以延後任務，受影響的成員會收到通知並回覆 */
-export function DependencyPanel({ tasks, dependencies, taskMap, memberMap, isLead }: Props) {
+export function DependencyPanel({ tasks, dependencies, taskMap, memberMap, isLead, context = 'planning' }: Props) {
   const { deferTask } = usePlanningMutations();
   const groups = useMemo(() => groupTasks(tasks, dependencies), [tasks, dependencies]);
 
@@ -169,15 +220,36 @@ export function DependencyPanel({ tasks, dependencies, taskMap, memberMap, isLea
 
   return (
     <div className="space-y-5">
-      <Callout tone="ai" title="AI 相依性分析">
-        {dependencies.length
-          ? '依任務之間與上一個 Sprint 的相依性分組：可平行的任務優先安排；需等待的排在後面；前置任務已延後的建議一併延後。延後或調整會通知負責人，由他同意或提出異議。'
-          : '沒有發現相依性，所有任務都可以平行開始。'}
-      </Callout>
-      <Graph dependencies={dependencies} taskMap={taskMap} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
+        {dependencies.length > 0 && (
+          <>
+            {LEGEND.map((r) => (
+              <span key={r} className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="inline-block h-0.5 w-5 rounded-full" style={{ backgroundColor: RISK[r].stroke }} />
+                {RISK[r].legend}
+              </span>
+            ))}
+            {dependencies.some((d) => d.scope === 'prev') && (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="inline-block h-3 w-5 rounded border border-dashed border-gray-400" />
+                上一個 Sprint 的任務
+              </span>
+            )}
+          </>
+        )}
+        <InfoTip label="AI 相依性分析說明" className="ml-auto">
+          <p className="mb-1 font-semibold text-violet-700">AI 相依性分析</p>
+          {!dependencies.length
+            ? '沒有發現相依性，所有任務都可以平行開始。'
+            : context === 'board'
+              ? '依任務之間與上一個 Sprint 的相依性分組：可平行的任務可以同時進行；需等待的要等前置任務完成；前置任務已延後的，請和 Leader 討論怎麼處理。前置任務完成後會自動更新。'
+              : '依任務之間與上一個 Sprint 的相依性分組：可平行的任務優先安排；需等待的排在後面；前置任務已延後的建議一併延後。延後或調整會通知負責人，由他同意或提出異議。'}
+        </InfoTip>
+      </div>
+      <Graph dependencies={dependencies} taskMap={taskMap} memberMap={memberMap} />
       <div className="grid gap-3 lg:grid-cols-3">
-        <Lane title="可平行" hint="可以同時開始，點數大的優先" tone="sky" items={groups.parallel} taskMap={taskMap} memberMap={memberMap} />
-        <Lane title="需等待" hint="前置任務尚未完成，排在後面" tone="orange" items={groups.waiting} taskMap={taskMap} memberMap={memberMap} />
+        <Lane title="可平行" hint="可以同時開始，點數大的優先" tone="sky" items={groups.parallel} taskMap={taskMap} memberMap={memberMap} notifyHint={context === 'planning'} />
+        <Lane title="需等待" hint="前置任務尚未完成，排在後面" tone="orange" items={groups.waiting} taskMap={taskMap} memberMap={memberMap} notifyHint={context === 'planning'} />
         <Lane
           title="建議延後"
           hint="前置任務已延後，無法如期開始"
@@ -185,8 +257,9 @@ export function DependencyPanel({ tasks, dependencies, taskMap, memberMap, isLea
           items={groups.deferSuggest}
           taskMap={taskMap}
           memberMap={memberMap}
+          notifyHint={context === 'planning'}
           action={(t) =>
-            isLead && (EDITABLE_PLAN_STATES.includes(t.state) || t.state === 'PENDING_MEMBER') ? (
+            context === 'planning' && isLead && (EDITABLE_PLAN_STATES.includes(t.state) || t.state === 'PENDING_MEMBER') ? (
               <Button size="xs" className="mt-2" loading={deferTask.isPending} onClick={() => deferTask.mutate(t.id)}>
                 延後此任務
               </Button>

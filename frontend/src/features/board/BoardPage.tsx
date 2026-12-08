@@ -1,8 +1,8 @@
 import { AlertTriangle, ClipboardList, Flag, Lightbulb } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Callout, Card, EmptyState, PageHeader, PageSkeleton, ProgressBar, SegmentedControl } from '@/components/ui';
-import { useCurrentUser, useMemberMap, useMembers, useSprintContext } from '@/hooks/queries';
+import { useCurrentUser, useDependencies, useMemberMap, useMembers, useSprintContext } from '@/hooks/queries';
 import { useExecutionPlans, useIssues, useProposals } from '@/hooks/useCollab';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
@@ -10,6 +10,7 @@ import { isOpenIssue } from '@/lib/collab';
 import { blockedBy, demoToday, isBehind } from '@/lib/execution';
 import { sum } from '@/lib/format';
 import { isLead, needsMyReview } from '@/lib/permissions';
+import { DependencyPanel } from '@/features/planning/components/DependencyPanel';
 import { SprintTimeInfo } from '@/features/sprints/components/SprintTimeInfo';
 import { useUiStore, type BoardFilter } from '@/stores/ui.store';
 import type { Task } from '@/types';
@@ -36,6 +37,9 @@ export function BoardPage() {
   const drawer = useTaskDrawer();
   const { boardFilter, setBoardFilter, setCollabPanel } = useUiStore();
   const endDialog = useDisclosure();
+  // 看板／依賴與平行：所有成員都看得到這個 Sprint 任務之間的相依
+  const [view, setView] = useState<'board' | 'deps'>('board');
+  const { data: dependencies = [] } = useDependencies(ctx.active?.id);
 
   const planMap = useMemo(() => new Map(plans.map((p) => [p.taskId, p])), [plans]);
   const taskMap = useMemo(() => new Map<string, Task>(ctx.allTasks.map((t) => [t.id, t])), [ctx.allTasks]);
@@ -97,7 +101,9 @@ export function BoardPage() {
         title="Active Board"
         actions={
           <>
-            <SegmentedControl<BoardFilter> options={FILTERS} value={boardFilter} onChange={setBoardFilter} aria-label="篩選" />
+            {view === 'board' && (
+              <SegmentedControl<BoardFilter> options={FILTERS} value={boardFilter} onChange={setBoardFilter} aria-label="篩選" />
+            )}
             <Button size="sm" onClick={() => navigate(`/sprints/${active.id}/brief`)}>
               <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
               Sprint 總覽
@@ -134,7 +140,8 @@ export function BoardPage() {
       )}
 
       <Card className="mb-6 flex flex-wrap items-center justify-between gap-6 p-5">
-        <div className="min-w-0 flex-1">
+        {/* basis-64：手機寬度不夠時換行，避免 Sprint Goal 被擠成一個字一行 */}
+        <div className="min-w-0 flex-1 basis-64">
           <div className="text-xs font-medium uppercase tracking-wide text-gray-500">Sprint Goal</div>
           {active.goal ? (
             <div className="mt-1 text-base font-medium text-gray-900">{active.goal}</div>
@@ -154,19 +161,42 @@ export function BoardPage() {
         </div>
       </Card>
 
-      <BoardSwimlanes
-        tasks={visible}
-        allTasks={boardTasks}
-        members={orderedMembers}
-        meId={me.id}
-        isLeader={isLead(me)}
-        showEmptyRows={boardFilter === 'all'}
-        memberMap={members}
-        issueCount={issueCount}
-        waitingOf={(t) => blockedBy(t, taskMap)}
-        behindOf={(t) => isBehind(planMap.get(t.id), today)}
-        onOpen={drawer.open}
+      <SegmentedControl<'board' | 'deps'>
+        size="sm"
+        aria-label="檢視"
+        className="mb-5"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'board', label: '看板' },
+          { value: 'deps', label: `依賴與平行（${dependencies.length}）` },
+        ]}
       />
+
+      {view === 'deps' ? (
+        <DependencyPanel
+          tasks={boardTasks}
+          dependencies={dependencies}
+          taskMap={taskMap}
+          memberMap={members}
+          isLead={isLead(me)}
+          context="board"
+        />
+      ) : (
+        <BoardSwimlanes
+          tasks={visible}
+          allTasks={boardTasks}
+          members={orderedMembers}
+          meId={me.id}
+          isLeader={isLead(me)}
+          showEmptyRows={boardFilter === 'all'}
+          memberMap={members}
+          issueCount={issueCount}
+          waitingOf={(t) => blockedBy(t, taskMap)}
+          behindOf={(t) => isBehind(planMap.get(t.id), today)}
+          onOpen={drawer.open}
+        />
+      )}
 
       <EndSprintDialog open={endDialog.isOpen} onClose={endDialog.close} sprint={active} tasks={ctx.allTasks} />
     </>
