@@ -15,7 +15,16 @@ from app.schemas.member import Member
 from app.schemas.planning import PlanningDraft, StoryDraft, TaskDraft
 from app.schemas.project import ReviewPolicy
 from app.schemas.sprint import BacklogItem, Sprint
-from app.schemas.task import AddSprintTaskInput, CreateTaskInput, SetCarryInput, Task, TaskDependency, UpdateTaskInput
+from app.schemas.task import (
+    ADDED_EPICS,  # noqa: F401 - 新增的任務的 epic（定義在 schemas/task.py，這裡一併匯出）
+    PLAN_DRAFT_STORY,
+    AddSprintTaskInput,
+    CreateTaskInput,
+    SetCarryInput,
+    Task,
+    TaskDependency,
+    UpdateTaskInput,
+)
 from app.services import acceptance_state, criteria_change, task_guard
 
 DRAFT_STATES = ("AI_DRAFT", "DRAFT")
@@ -133,7 +142,7 @@ def create_task(store: MemoryStore, body: CreateTaskInput) -> Task:
         story_points_reason=body.story_points_reason.strip(),
         origin="human",
         epic="手動任務",
-        story="Leader 新增",
+        story=PLAN_DRAFT_STORY,
         source=source,
         description=f"會議紀錄：「{source}」" if source else f"{body.title.strip()}。詳細規格見 PRD 對應章節。",
         policy=normalize_policy(body.policy),
@@ -398,6 +407,14 @@ def update_task(store: MemoryStore, task_id: str, patch: UpdateTaskInput) -> Tas
 REMOVABLE_STATES = (*EDITABLE_PLAN_STATES, "PENDING_MEMBER", "ASSIGNED", "DEFERRED")
 """Sprint 啟動前可以刪除的狀態；啟動後（待辦、進行中…）只能延後"""
 
+ADDED_REMOVABLE_STATES = ("ASSIGNED", "TODO", "IN_PROGRESS", "IN_REVIEW")
+"""新增的任務，負責人或 Leader 可以自己刪除的狀態（Sprint 進行中也可以）；已完成的任務要保留紀錄，不能刪"""
+
+
+def is_added_task(task: Task) -> bool:
+    """新增的任務（手動新增、依 branch 建立）；API 的 Task.added 是同一個判斷，畫面用它標示「新增的任務」"""
+    return task.added
+
 
 def delete_task(store: MemoryStore, task_id: str) -> Task:
     """把任務從專案中刪掉，並清掉指向它的相依、它的通知與延續事項"""
@@ -409,12 +426,43 @@ def delete_task(store: MemoryStore, task_id: str) -> Task:
     store.notifications = [n for n in store.notifications if n.task_id != task_id]
     store.backlog = [b for b in store.backlog if b.task_id != task_id]
     store.plans.pop(task_id, None)
+    store.threads.pop(task_id, None)
+    store.records = [r for r in store.records if r.task_id != task_id]
+    store.criteria_changes = [c for c in store.criteria_changes if c.task_id != task_id]
     return task
 
 
+def _remove_added_task(store: MemoryStore, me: Member, task: Task) -> None:
+    """新增的任務（手動新增、依 branch 建立）：負責人或 Leader 可以自己刪除，Sprint 進行中也可以"""
+    if task.state == "DONE":
+        raise ApiError("已完成的任務要保留紀錄，不能刪除", status=409, code="INVALID_STATE")
+    if store.find_sprint(task.sprint_id).status == "closed":
+        raise ApiError("這個 Sprint 已結束，不能再刪除任務", status=409, code="INVALID_STATE")
+    delete_task(store, task.id)
+    if task.assignee_id and task.assignee_id != me.id:  # 不是負責人自己刪的：告訴負責人
+        store.notify(
+            task.assignee_id, "info", "", me.id, f"{me.name} 刪除了新增的任務 {task.id} {task.title}，你不需要再處理"
+        )
+
+
 def remove_task(store: MemoryStore, me: Member, task_id: str) -> None:
-    """Leader 刪除規劃中 Sprint 的任務（含已發送派工通知、成員已接受的）；Sprint 啟動後只能延後"""
+    """刪除任務。
+
+    新增的任務（epic 為 手動任務、延伸任務）：負責人或 Leader 可以刪除，狀態是已指派、待辦、進行中、審查中，
+    Sprint 進行中也可以；其他成員 403。其他任務維持原本的規則：只有 Leader 可以刪除規劃中 Sprint 的任務
+    （含已發送派工通知、成員已接受的）；Sprint 啟動後只能延後
+    """
     task = store.find_task(task_id)
+    if is_added_task(task):
+        if me.role != "Leader" and task.assignee_id != me.id:
+            raise ApiError("只有任務的負責人或 Leader 可以刪除新增的任務", status=403, code="FORBIDDEN")
+        if task.state in ADDED_REMOVABLE_STATES or task.state == "DONE":
+            _remove_added_task(store, me, task)
+            return
+        if me.role != "Leader":  # 草稿、等待確認、延後等狀態：和一般任務一樣由 Leader 處理
+            raise ApiError("這個狀態的任務請由 Leader 處理", status=409, code="INVALID_STATE")
+    elif me.role != "Leader":
+        raise ApiError("只有 Leader 可以刪除任務", status=403, code="FORBIDDEN")
     if task.sprint_id != store.planning_sprint_id or task.state not in REMOVABLE_STATES:
         raise ApiError(
             "只有規劃中、尚未啟動的 Sprint 任務可以刪除；已開始的任務請改為延後", status=409, code="INVALID_STATE"

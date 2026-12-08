@@ -204,6 +204,18 @@ const githubUnavailable = () =>
 
 const mockBranchChecks = MOCK_BRANCH_CHECKS();
 
+/** 任務被刪除後，原本對應到它的 branch 檢查回到「無法判斷」，可以重新檢查或再建立任務（規則同後端） */
+export function releaseBranchChecksOf(taskId: string) {
+  for (const check of mockBranchChecks) {
+    if (check.matchedTaskId !== taskId) continue;
+    Object.assign(check, {
+      matchedTaskId: null,
+      status: 'unclear',
+      reason: '原本對應的任務已經被刪除，這個 branch 重新檢查。',
+    });
+  }
+}
+
 /** 讓示範資料裡「已新增驗收條件」的任務真的帶有那一條（只做一次），任務卡與驗收分頁才看得到「AI 新增」 */
 let aiCriteriaApplied = false;
 function applyMockAiCriteria() {

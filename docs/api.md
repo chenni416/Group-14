@@ -94,7 +94,7 @@
 | `tasks.list` | GET | `/api/tasks` |
 | `tasks.create` | POST | `/api/tasks` |
 | `tasks.update` | PATCH | `/api/tasks/{id}` |
-| `tasks.remove` | DELETE | `/api/tasks/{id}` |
+| `tasks.remove` | DELETE | `/api/tasks/{id}`（新增的任務：負責人或 Leader；其他任務：Leader，Sprint 啟動前；見 github.md 9.7.4） |
 | `tasks.approveDrafts` | POST | `/api/tasks/drafts/approve` |
 | `tasks.defer` | POST | `/api/tasks/{id}/defer` |
 | `tasks.restore` | POST | `/api/tasks/{id}/restore` |

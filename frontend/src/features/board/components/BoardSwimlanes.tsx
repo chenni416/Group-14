@@ -1,7 +1,9 @@
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import { Avatar, ProgressBar } from '@/components/ui';
 import { AiAddedMark } from '@/components/domain/AiAddedMark';
+import { AddedTaskMark } from '@/components/domain/AddedTaskMark';
 import { ExtensionTaskMark } from '@/components/domain/ExtensionTaskMark';
+import { showsAddedMark } from '@/lib/addedTask';
 import { EXTENSION_EPIC } from '@/lib/branchCheck';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
@@ -93,7 +95,7 @@ function LaneCard({
         <span className="text-[11px] font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
       </span>
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
-      {(openIssues > 0 || waitingOn.length > 0 || behind || state === 'IN_REVIEW' || !!task.aiAddedCriteria?.length || task.epic === EXTENSION_EPIC) && (
+      {(openIssues > 0 || waitingOn.length > 0 || behind || state === 'IN_REVIEW' || !!task.aiAddedCriteria?.length || task.epic === EXTENSION_EPIC || showsAddedMark(task)) && (
         <span className="mt-2 flex flex-wrap gap-1">
           {openIssues > 0 && (
             <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>
@@ -112,6 +114,7 @@ function LaneCard({
             <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>GitHub PR 審查中</span>
           )}
           <ExtensionTaskMark epic={task.epic} />
+          <AddedTaskMark epic={task.epic} story={task.story} added={task.added} />
           <AiAddedMark count={task.aiAddedCriteria?.length} />
         </span>
       )}

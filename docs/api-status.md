@@ -216,7 +216,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | GET | `/api/tasks` | `tasks.list` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks` | `tasks.create` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | PATCH | `/api/tasks/{id}` | `tasks.update` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
-| DELETE | `/api/tasks/{id}` | `tasks.remove` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
+| DELETE | `/api/tasks/{id}` | `tasks.remove` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks/drafts/approve` | `tasks.approveDrafts` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | POST | `/api/tasks/{id}/defer` | `tasks.defer` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | POST | `/api/tasks/{id}/restore` | `tasks.restore` | 已實作 | 資料庫＋記憶體（依身分） | Leader |

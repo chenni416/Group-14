@@ -18,6 +18,7 @@ import type {
   TaskComment,
 } from '@/types';
 import { ApiError } from '@/types';
+import { isAddedTask } from '@/lib/addedTask';
 import { isUnfinished } from '@/lib/planning';
 import { seedComments, seedIssues, seedProposals, seedRetros } from './data/collab';
 import { enrichPr, makeDelivery } from './data/delivery';
@@ -177,6 +178,24 @@ function seed(): MockDb {
       dependsOn: SEED_DEPENDS[s.id] ?? [],
     }),
   );
+  // 示範用：成員自己手動新增的任務（「新增的任務」標示與「刪除這個任務」按鈕）
+  tasks.push(
+    createTaskRecord(project, {
+      id: 'S-201',
+      title: '補上登入失敗的錯誤訊息',
+      domain: 'FE',
+      storyPoints: 2,
+      assigneeId: 'm1',
+      state: 'TODO',
+      slug: 'task',
+      epic: '手動任務',
+      story: '手動新增',
+      origin: 'human',
+      storyPointsReason: '手動新增時估計',
+      description: '補上登入失敗的錯誤訊息。',
+      acceptanceCriteria: ['登入失敗時顯示明確的錯誤訊息', '錯誤訊息消失後可以重新輸入'],
+    }),
+  );
   // 已送審或完成的任務附上 mock 的交付內容，驗收畫面才有資料
   tasks.forEach((t) => {
     if (!t.pr) return;
@@ -311,5 +330,6 @@ export function resolveNotifications(taskId: string, types: NotificationType[]) 
 
 export function toTask(record: TaskRecord): Task {
   const { clarifications: _c, promptCursor: _p, chat: _h, revived: _r, ...task } = record;
-  return clone(task);
+  // 後端算好的欄位：新增的任務（手動新增、從 branch 建立；Leader 的規劃草稿不算）
+  return clone({ ...task, added: isAddedTask(task) });
 }

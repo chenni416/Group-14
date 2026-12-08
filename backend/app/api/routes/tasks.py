@@ -46,10 +46,14 @@ async def update(id: str, body: UpdateTaskInput, store: ProjectStore, me: Curren
     return task_edit_flow.update_task(store, id, body)
 
 
-@router.delete("/tasks/{id}", operation_id="tasks.remove", summary="刪除任務（Sprint 啟動前）", status_code=204)
+@router.delete(
+    "/tasks/{id}",
+    operation_id="tasks.remove",
+    summary="刪除任務（新增的任務：負責人或 Leader；其他任務：Leader，Sprint 啟動前）",
+    status_code=204,
+)
 async def remove(id: str, store: ProjectStore, me: CurrentMember) -> None:
-    require_leader(me)
-    task_edit_flow.remove_task(store, me, id)
+    task_edit_flow.remove_task(store, me, id)  # 權限在 service 判斷（新增的任務負責人也可以刪）
 
 
 @router.post(

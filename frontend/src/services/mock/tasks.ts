@@ -20,6 +20,7 @@ import {
   uid,
   type TaskRecord,
 } from '@/mocks/db';
+import { DELETABLE_ADDED_STATES, isAddedTask } from '@/lib/addedTask';
 import { STORY_POINT_OPTIONS } from '@/lib/constants';
 import { buildPrompt } from '@/mocks/handlers/prompt';
 import { aiReply } from '@/mocks/handlers/chat';
@@ -54,8 +55,10 @@ import type {
   TaskService,
 } from '../contracts';
 import { respond } from './utils';
+import { releaseBranchChecksOf } from './workspace';
 
 const me = () => sessionUser();
+const sprintOf = (task: { sprintId: number }) => db.sprints.find((s) => s.id === task.sprintId);
 const nameOf = (id: string) => db.members.find((m) => m.id === id)?.name ?? '未指派';
 
 /** 規劃中 Sprint 的完整脈絡，供核准前檢查與容量建議使用 */
@@ -156,10 +159,25 @@ export const tasks: TaskService = {
       return toTask(task);
     }),
 
+  // 規則同後端 task_edit_flow.remove_task：新增的任務（手動新增、從 branch 建立）可以由負責人或 Leader 刪除；
+  // 其他任務只有 Leader 可以刪除規劃中的
   remove: (id) =>
     respond(() => {
-      requireLead('移除任務');
+      const task = db.tasks.find((t) => t.id === id);
+      if (task && isAddedTask(task)) {
+        const user = me();
+        if (user.role !== 'Leader' && task.assigneeId !== user.id)
+          throw new ApiError('只有任務的負責人或 Leader 可以刪除新增的任務', 403, 'FORBIDDEN');
+        if (!DELETABLE_ADDED_STATES.includes(task.state))
+          throw new ApiError(`任務目前的狀態（${task.state}）不能刪除；已完成的任務請保留`, 409, 'INVALID_STATE');
+        if (sprintOf(task)?.status === 'closed') throw new ApiError('這個 Sprint 已結束，不能刪除任務', 409, 'INVALID_STATE');
+      } else {
+        requireLead('移除任務');
+      }
       db.tasks = db.tasks.filter((t) => t.id !== id);
+      // 其他任務對它的依賴一併移除；對應到它的 branch 檢查回到無法判斷
+      db.tasks.forEach((t) => (t.dependsOn = t.dependsOn.filter((d) => d.id !== id)));
+      releaseBranchChecksOf(id);
     }),
 
   approveDrafts: () =>

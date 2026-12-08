@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import computed_field
+
 from app.schemas.acceptance import AcceptanceItemState, Delivery
 from app.schemas.base import ApiModel
 from app.schemas.member import Domain
@@ -78,6 +80,18 @@ class TaskDependency(ApiModel):
     reason: str
 
 
+ADDED_EPICS = ("手動任務", "延伸任務")
+"""新增的任務（手動新增、依 branch 建立）的 epic"""
+
+PLAN_DRAFT_STORY = "Leader 新增"
+"""規劃時 Leader 手動新增的草稿（POST /tasks）也用 epic 手動任務，story 是這個；
+它們走規劃流程（Leader、Sprint 啟動前刪除），不算「新增的任務」"""
+
+
+def is_added(epic: str, story: str) -> bool:
+    return epic in ADDED_EPICS and not (epic == "手動任務" and story == PLAN_DRAFT_STORY)
+
+
 class Task(ApiModel):
     id: str
     sprint_id: int
@@ -134,6 +148,12 @@ class Task(ApiModel):
     """新 branch 的 AI 檢查（services/branch_check.py）加進來、還在驗收條件裡的條件，畫面標示「AI 新增」"""
     completion_source: Literal["review", "github_merge"] | None = None
     """任務怎麼完成的：github_merge＝PR 合併自動完成；review＝舊資料（以前在看板上審查通過）"""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def added(self) -> bool:
+        """新增的任務（手動新增、依 branch 建立）：畫面標示「新增的任務」，負責人或 Leader 可以自己刪除"""
+        return is_added(self.epic, self.story)
 
 
 class UpdateTaskInput(ApiModel):

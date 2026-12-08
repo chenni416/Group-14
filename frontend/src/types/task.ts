@@ -140,6 +140,8 @@ export interface Task {
   acceptanceItems?: AcceptanceItemState[];
   /** 新 branch 的 AI 檢查加上的驗收條件文字（仍在驗收條件裡的）；用來標示「AI 新增」 */
   aiAddedCriteria?: string[];
+  /** 新增的任務（手動新增、從 branch 建立）：後端算好的欄位；Leader 在規劃頁新增的草稿不算。舊版後端沒有這個欄位時由 epic 推斷 */
+  added?: boolean;
 }
 
 export interface UpdateTaskInput {

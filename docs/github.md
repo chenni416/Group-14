@@ -689,6 +689,23 @@ AI 同時指出這個 branch 和 Sprint 裡哪些任務重複、重疊或衝突�
 
 依 branch 建立的任務被刪除（Sprint 規劃中刪除、上輪未完成選擇移除，見 `task_edit_flow.delete_task`）時：它的前置任務、commit 一起刪除（外鍵 CASCADE）；`github_branch_checks.matched_task_id` 因為 `ON DELETE SET NULL` 變成空。這時那個 branch 又沒有任何任務對得上了，**下一次同步會把原本狀態是 `task_created`、`linked` 而 `matched_task_id` 已經是空的檢查紀錄重設為 `pending`**（`attempts` 歸零），背景請 AI 重新檢查，之後可以再依它建立任務；不然它會永遠停在「已建立任務」，工作又看不到。
 
+#### 9.7.4 刪除新增的任務
+
+`DELETE /api/tasks/{id}`（`tasks.remove`）：**新增的任務**由負責人或 Leader 自己刪除。API 的 `Task.added` 標示哪些是新增的任務：
+epic 是 `手動任務` 或 `延伸任務`，但規劃時 Leader 手動新增的草稿（`POST /tasks`，`story = Leader 新增`）不算。
+
+| 任務 | 誰可以刪 | 什麼狀態、什麼時候 |
+|---|---|---|
+| 新增的任務（`added = true`） | 任務的負責人或任何 Leader；其他成員 `403 FORBIDDEN` | 已指派、待辦、進行中、審查中，Sprint 進行中也可以；已完成 `409 INVALID_STATE`（要保留完成紀錄）；Sprint 已結束 `409 INVALID_STATE` |
+| 其他任務（規劃出來的、規劃草稿） | 只有 Leader（成員 `403`） | 和以前一樣：規劃中、尚未啟動的 Sprint 才能刪，已開始的只能延後（`409`） |
+
+刪除時：
+
+- 負責人不是刪除的人時，收到一則資訊通知（「某某刪除了新增的任務 S-xxx …」）。
+- 指向它的前置任務、它自己的前置任務、通知、延續事項、執行計畫、Prompt 紀錄、驗收紀錄與驗收條件修改紀錄一起刪除；其他任務的 `depends_on` 不會留下指向已刪除任務的項目。
+- GitHub 資料：PR 紀錄保留（`task_id` 變空）；**該 branch 的 commit 紀錄會跟著刪除**（`github_commits.task_id` 是 `ON DELETE CASCADE`，這次沒有改資料庫結構）；沒有任何任務對得上的 branch，下一次同步會重新登記為待檢查（見 9.7.3）。
+- 燃盡圖、Sprint 摘要與看板直接少掉這個任務，不會出錯。
+
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 
 AI 驗收檢查（`POST /api/tasks/{id}/acceptance/check`）會讀這個 PR 的程式碼變更（`pulls/{n}/files`，檢查當下才向 GitHub 取，不存資料庫）：
