@@ -1,7 +1,8 @@
-import { AlertTriangle, ClipboardList, Flag, Lightbulb } from 'lucide-react';
+import { AlertTriangle, ClipboardList, Flag, Lightbulb, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Callout, Card, EmptyState, PageHeader, PageSkeleton, ProgressBar, SegmentedControl } from '@/components/ui';
+import { AddTaskDialog } from '@/components/domain/AddTaskDialog';
 import { useCurrentUser, useDependencies, useMemberMap, useMembers, useSprintContext } from '@/hooks/queries';
 import { useExecutionPlans, useIssues, useProposals } from '@/hooks/useCollab';
 import { useDisclosure } from '@/hooks/useDisclosure';
@@ -36,6 +37,7 @@ export function BoardPage() {
   const drawer = useTaskDrawer();
   const { boardFilter, setBoardFilter, setCollabPanel } = useUiStore();
   const endDialog = useDisclosure();
+  const addDialog = useDisclosure();
   // 看板／依賴與平行：所有成員都看得到這個 Sprint 任務之間的相依
   const [view, setView] = useState<'board' | 'deps'>('board');
   const { data: dependencies = [] } = useDependencies(ctx.active?.id);
@@ -105,6 +107,12 @@ export function BoardPage() {
               <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
               Sprint 總覽
             </Button>
+            {active.status === 'active' && (
+              <Button size="sm" onClick={addDialog.open}>
+                <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                新增任務
+              </Button>
+            )}
             <Button size="sm" onClick={() => setCollabPanel('issues')}>
               <AlertTriangle className="h-3.5 w-3.5" strokeWidth={1.75} />
               問題 {openIssues}
@@ -195,6 +203,7 @@ export function BoardPage() {
       )}
 
       <EndSprintDialog open={endDialog.isOpen} onClose={endDialog.close} sprint={active} tasks={ctx.allTasks} />
+      <AddTaskDialog open={addDialog.isOpen} onClose={addDialog.close} sprint={active} members={memberList ?? []} me={me} />
     </>
   );
 }
