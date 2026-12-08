@@ -11,7 +11,7 @@ from app.schemas.member import Member
 from app.schemas.planning import PlanningDraft, StoryDraft, TaskDraft
 from app.schemas.project import ReviewPolicy
 from app.schemas.sprint import BacklogItem, Sprint
-from app.schemas.task import AddSprintTaskInput, CreateTaskInput, SetCarryInput, Task, TaskDependency, UpdateTaskInput
+from app.schemas.task import CreateTaskInput, SetCarryInput, Task, TaskDependency, UpdateTaskInput
 
 DRAFT_STATES = ("AI_DRAFT", "DRAFT")
 EDITABLE_PLAN_STATES = ("AI_DRAFT", "DRAFT", "RETURNED")
@@ -135,58 +135,6 @@ def create_task(store: MemoryStore, body: CreateTaskInput) -> Task:
     )
     task.branch = f"{'test' if body.domain == 'QA' else 'feat'}/S{task.id.removeprefix('S-')}-task"
     store.tasks[task.id] = task
-    return task
-
-
-ADD_TASK_POINTS = (1, 2, 3, 5, 8)
-"""跟 task_planning.TASK_POINT_OPTIONS 相同（避免循環匯入，這裡另外列出）"""
-
-
-def add_sprint_task(store: MemoryStore, me: Member, sprint_id: int, body: AddSprintTaskInput) -> Task:
-    """派工後或 Sprint 進行中手動新增任務：所有成員都可以新增，成員只能指派給自己，Leader 可以指派給任何人。
-    不經過成員確認：進行中的 Sprint 直接進 To Do；規劃中的 Sprint 直接算已接受（ASSIGNED），啟動時一起變成 To Do。"""
-    sprint = store.find_sprint(sprint_id)
-    if sprint.status == "closed":
-        raise ApiError("這個 Sprint 已結束，不能再新增任務")
-    title = body.title.strip()
-    if not title:
-        raise ApiError("請輸入標題")
-    if body.story_points not in ADD_TASK_POINTS:
-        raise ApiError(f"點數只能是 {'、'.join(map(str, ADD_TASK_POINTS))}")
-    assignee_id = body.assignee_id or me.id
-    if me.role != "Leader" and assignee_id != me.id:
-        raise ApiError("成員只能新增指派給自己的任務", status=403, code="FORBIDDEN")
-    store.find_member(assignee_id)
-    criteria = [c.strip() for c in body.acceptance_criteria if c.strip()] or [
-        "成果與會議決議一致",
-        *GENERIC_AC[body.domain],
-    ]
-    state = "TODO" if sprint.status == "active" else "ASSIGNED"
-    task = make_task(
-        _loose_task_id(store, sprint.id),
-        sprint.id,
-        title,
-        body.domain,
-        body.story_points,
-        assignee_id,
-        state,
-        story_points_reason="手動新增時估計",
-        origin="human",
-        epic="手動任務",
-        story=f"{me.name} 新增",
-        description=body.description.strip() or f"{title}。",
-        tags=list(DOMAIN_TAGS[body.domain]),
-        acceptance_criteria=criteria,
-        scope=f"完成「{title}」，並通過上列驗收條件。",
-        out_of_scope="不包含規格以外的新需求；有新想法請走提案。",
-        responsibility="負責實作、更新執行計畫進度，遇到阻礙時回報問題。",
-        deliverables=[f"{title} 的實作（PR）", "對應的測試或驗證紀錄"],
-    )
-    task.branch = f"{'test' if body.domain == 'QA' else 'feat'}/S{task.id.removeprefix('S-')}-task"
-    store.tasks[task.id] = task
-    if assignee_id != me.id:  # Leader 加給別人：通知負責人（不用接受，所以是資訊通知）
-        where = "已放進看板的 To Do" if state == "TODO" else "已列入這一輪"
-        store.notify(assignee_id, "info", task.id, me.id, f"新增了任務 {task.id}「{title}」給你，{where}")
     return task
 
 
