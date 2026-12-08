@@ -1,8 +1,10 @@
 import { Fragment } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useCurrentUser, useNotifications } from '@/hooks/queries';
+import { isInboxNotice, useNotificationRead } from '@/hooks/useNotificationRead';
 import { cn } from '@/lib/cn';
 import { isLead } from '@/lib/permissions';
+import { useProjectStore } from '@/stores/project.store';
 import { HELP_ICON, SIDE_NAV, visibleFor, type NavItem } from './nav';
 import { ProjectSwitcher } from './ProjectSwitcher';
 
@@ -37,7 +39,11 @@ export function SideNav({ onHelp }: { onHelp: () => void }) {
   const { data: notifications } = useNotifications();
   const { data: me } = useCurrentUser();
   const lead = isLead(me);
-  const pending = notifications?.some((n) => n.status === 'pending') ?? false;
+  const currentId = useProjectStore((s) => s.currentId);
+  const { isUnread } = useNotificationRead();
+  // 收件匣的橘點：「確認與認領」頁裡有未讀的通知才顯示（跟頁面上的未讀數一致），
+  // 按「全部已讀」後就消失；原本只要有待處理的通知（包含別的專案）就一直亮著
+  const unreadInbox = notifications?.some((n) => isInboxNotice(n, currentId) && isUnread(n)) ?? false;
 
   return (
     <nav
@@ -54,7 +60,7 @@ export function SideNav({ onHelp }: { onHelp: () => void }) {
         <Fragment key={gi}>
           {gi > 0 && <span className="hidden h-px w-6 bg-gray-200 md:my-1 md:block" aria-hidden />}
           {visibleFor(group, lead).map((item) => (
-            <Item key={item.to} item={item} badge={item.to === '/inbox' && pending} />
+            <Item key={item.to} item={item} badge={item.to === '/inbox' && unreadInbox} />
           ))}
         </Fragment>
       ))}
