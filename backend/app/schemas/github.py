@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import Field
+
 from app.schemas.base import ApiModel
 from app.schemas.task import SuggestedPrerequisite, Task, TaskOverlapFinding
 
@@ -71,6 +73,9 @@ class SyncResult(ApiModel):
     """這次同步新發現、沒有對應任務的 branch；背景請 AI 檢查（services/branch_check.py）"""
     new_commit_tasks: list[str] = []
     """PR 出現新 commit（head commit 變了）的任務編號；其中已經請 AI 檢查過的，會在背景重新判定驗收條件"""
+    scope_check_tasks: list[str] = Field(default=[], exclude=True)
+    """已對應到任務的 branch 有新的 commit（還沒有 PR 也算）或 PR 的 head 變了的任務編號；背景會檢查有沒有做了
+    現有驗收條件沒涵蓋的事（services/scope_check.py）。只給後端自己用，**不會出現在 API 的回應裡**（API 欄位沒有變）"""
 
 
 class BranchCommit(ApiModel):

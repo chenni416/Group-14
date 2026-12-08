@@ -31,6 +31,9 @@ MAX_TEXT = 200
 BRANCH_AI_PREFIX = "[AI 分支檢查] "
 """新 branch 的 AI 檢查（services/branch_check.py）新增條件時，修改紀錄的原因以這個開頭；
 條件本身是否「AI 新增」記在 task_acceptance_items.ai_added"""
+SCOPE_AI_PREFIX = "[AI 新 commit 檢查] "
+"""任務的 branch 有新 commit 時，AI 檢查（services/scope_check.py）新增條件的修改紀錄，原因以這個開頭；
+每個任務 24 小時內最多新增幾條，就是由這個開頭的紀錄算出來的（不另外記在資料表）"""
 
 
 def _now() -> str:
@@ -169,6 +172,51 @@ def add_by_branch_ai(
             )
     store.criteria_changes.append(change)
     return change
+
+
+def add_by_commit_ai(
+    store: MemoryStore, task: Task, texts: list[str], commit: str, reason: str
+) -> list[CriteriaChange]:
+    """任務的 branch 有新 commit，AI 檢查發現做了現有條件沒涵蓋的事：替這個任務新增驗收條件。
+
+    只加在這個任務自己身上（呼叫端保證）；紀錄的修改人是任務負責人（那是他的 branch），原因以 SCOPE_AI_PREFIX 開頭並寫明
+    是依哪個 commit。條件標示「AI 新增」。通知任務負責人與所有 Leader（一則，列出新增的條件）"""
+    assignee = next((m for m in store.members if m.id == task.assignee_id), None)
+    if assignee is None:
+        raise ApiError("這個任務沒有負責人", status=409, code="INVALID_STATE")
+    reason = f"{SCOPE_AI_PREFIX}commit {commit[:7]}：{' '.join(reason.split())[:MAX_TEXT]}".strip()
+    changes: list[CriteriaChange] = []
+    for text in texts:
+        position, clean = _validate(task, CriteriaChangeInput(op="add", text=text))
+        change = CriteriaChange(
+            id=str(uuid.uuid4()),
+            task_id=task.id,
+            kind="edit",
+            op="add",
+            position=position,
+            old_text="",
+            new_text=clean,
+            reason=reason,
+            status="pending",
+            requested_by=assignee.id,
+            created_at=_now(),
+        )
+        _apply(store, task, change)
+        task.acceptance_items[-1].ai_added = True
+        change.decided_by, change.decided_at = assignee.id, change.created_at
+        store.criteria_changes.append(change)
+        changes.append(change)
+    if changes:
+        listed = "；".join(_short(c.new_text, 30) for c in changes)
+        for member_id in _interested(store, task):
+            store.notify(
+                member_id,
+                "info",
+                task.id,
+                assignee.id,
+                f"AI 依新的 commit（{commit[:7]}）為 {task.id} 新增了 {len(changes)} 條驗收條件：{listed}",
+            )
+    return changes
 
 
 def decide(

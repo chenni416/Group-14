@@ -152,7 +152,12 @@ def _sync_commits(ctx: _Context) -> None:
         if known:
             continue
         commits = client.branch_commits(ctx.token, ctx.repo, ctx.default_branch, branch.name)
+        before = ctx.result.commits
         _save_commits(ctx, branch.name, code, commits)  # type: ignore[arg-type]
+        if ctx.result.commits > before and code not in ctx.result.scope_check_tasks:
+            # 已經對應到任務的 branch 有新的 commit（還沒有 PR 也算）：
+            # 背景會檢查有沒有做了現有條件沒涵蓋的事（scope_check）
+            ctx.result.scope_check_tasks.append(code)
 
 
 def _save_commits(ctx: _Context, branch: str, code: str, commits: list[client.Commit]) -> None:
@@ -215,6 +220,8 @@ def _sync_pull_requests(ctx: _Context) -> list[PullRequestRow]:
             mapped.append(row)
             if new_head and code and code not in ctx.result.new_commit_tasks:
                 ctx.result.new_commit_tasks.append(code)
+            if new_head and code and code not in ctx.result.scope_check_tasks:
+                ctx.result.scope_check_tasks.append(code)
     return mapped
 
 

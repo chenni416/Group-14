@@ -35,6 +35,7 @@ from app.services import (
     github_sync,
     github_webhook,
     projects,
+    scope_check,
 )
 
 router = APIRouter(tags=["GitHub 整合"])
@@ -96,8 +97,11 @@ def sync(
     current = projects.require_current_project_id(db, _member_id(me), project_id)
     # 狀態變更寫在 store 上，由 ProjectStore 在請求結束時寫回；PR、commit 直接寫入資料表，一起 commit
     result = github_sync.sync_project(db, store, current)
+    # 背景工作依加入的順序執行：先檢查有沒有做了現有條件沒涵蓋的事（scope_check，已對應任務的 branch 有新 commit），
+    # 再重新判定驗收條件（auto_check，PR 有新 commit 而且已經請 AI 檢查過的任務）；同步本身不用等
+    if result.scope_check_tasks:
+        background.add_task(scope_check.run, current, list(result.scope_check_tasks))
     if result.new_commit_tasks:
-        # 有新 commit 的任務，已經請 AI 檢查過的，在背景重新判定驗收條件（同步本身不用等）
         background.add_task(auto_check.run, current, list(result.new_commit_tasks))
     # 新發現、沒有對應任務的 branch（以及之前還沒檢查完的），在背景請 AI 檢查；沒有等待中的 branch 時很快就結束
     background.add_task(branch_check.run, current)

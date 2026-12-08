@@ -45,7 +45,8 @@
 | `branch_match.md` | 新 branch 與任務的關係（就是某任務／新增範圍／衝突／無法判斷） | 同步（`POST /github/sync`、webhook）後的背景檢查、`POST /github/branch-checks/{id}/recheck` | `LlmBranchMatch` | — |
 | `branch_task_draft.md` | 把沒有對應任務的 branch 草擬成新任務（標題、說明、驗收條件，並指出和哪些任務重複、建議可能要等哪些任務先完成） | `POST /github/branch-checks/{id}/create-task` | `LlmBranchTask` | — |
 | `task_overlap_check.md` | 新增任務前，檢查是否和這個 Sprint 的任務重複、重疊或衝突，，建議可能要等哪些任務先完成（前置任務），使用者填了 branch 時並依 branch 實際做的事整理驗收條件 | `POST /sprints/{id}/tasks/check` | `LlmOverlap` | — |
-| `context_chat.md` | 專案脈絡助理 | `POST /tasks/{id}/chat` | `LlmChat` | `mocks/handlers/chat.ts` |
+| `scope_check.md` | 任務的 branch 有新 commit 時，檢查有沒有做了現有驗收條件沒涵蓋的事，有的話提出新條件（預設不新增） | 同步後的背景工作（`services/scope_check.py`） | `LlmScopeCheck` | — |
+| `context_chat.md` | Prompt AI 助理 | `POST /tasks/{id}/chat` | `LlmChat` | `mocks/handlers/chat.ts` |
 
 > Living Prompt（任務的 Prompt 版本）**不是**由 AI 生成的提示詞：它由程式把任務規格加上對話中累積的釐清結論組合而成（`services/task_flow.py` 的 `build_prompt`），所以沒有對應的 `.md`。
 
@@ -208,7 +209,7 @@
 
 **程式的校正（重要）**：模型漏判的條件一律標為 `unclear`；**沒有通過的測試結果時，與「測試」有關的條件不能是 `met`**；測試結果、變更檔案、缺少的交付項目、未完成事項**都直接取自 PR 與交付資料，不採信模型**，所以提示詞只需要專注在「驗收條件逐條判斷」與「摘要」。
 
-### 3.11 `context_chat.md`：專案脈絡助理
+### 3.11 `context_chat.md`：Prompt AI 助理
 
 | 區塊 | 內容 |
 |---|---|
