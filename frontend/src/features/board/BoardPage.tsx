@@ -98,6 +98,19 @@ export function BoardPage() {
       <PageHeader
         eyebrow={`${active.name} · ${active.start} – ${active.end}`}
         title="Active Board"
+        // 看板／依賴與平行切換放在標題旁邊
+        titleAside={
+          <SegmentedControl<'board' | 'deps'>
+            size="sm"
+            aria-label="檢視"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'board', label: '看板' },
+              { value: 'deps', label: `依賴與平行（${dependencies.length}）` },
+            ]}
+          />
+        }
         actions={
           <>
             {view === 'board' && (
@@ -165,18 +178,6 @@ export function BoardPage() {
           <ProgressBar value={done} max={total} tone="sky" size="md" label="Sprint 完成度" />
         </div>
       </Card>
-
-      <SegmentedControl<'board' | 'deps'>
-        size="sm"
-        aria-label="檢視"
-        className="mb-5"
-        value={view}
-        onChange={setView}
-        options={[
-          { value: 'board', label: '看板' },
-          { value: 'deps', label: `依賴與平行（${dependencies.length}）` },
-        ]}
-      />
 
       {view === 'deps' ? (
         <DependencyPanel
