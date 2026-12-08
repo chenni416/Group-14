@@ -75,7 +75,8 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 - 合併前的審查在 GitHub 上完成（repo 可設定合併前需要審查通過），所以合併即代表審查通過
 - 不會自動完成的情況：合併到其他 branch、PR 關閉但沒有合併、任務已經是 `DONE` 或 `DEFERRED`
 - 同一個任務有多個 PR 時，第一個合併的 PR 就會完成任務；之後合併的 PR 只更新 PR 狀態
-- 完成後若需要重新開啟，由 Leader 在系統內手動改回，系統不會因為後續的 GitHub 事件改回狀態
+- **完成之後又開出新的 PR → 退回 `IN_REVIEW`**：新的 PR＝開啟中、不是草稿、開啟時間晚於任務的完成時間（完成前就已經開著的 PR 不算；沒有完成時間的舊資料以最後一次合併的時間為準，兩者都沒有就不退回）。若新 PR 在 GitHub 上已被要求修改則退回 `IN_PROGRESS`。退回時清掉完成時間、完成來源與觸發完成的 PR，並通知負責人；新 PR 合併後會再完成一次（燃盡圖的完成時間也以最後一次為準）。第一個 PR 已經處理過，不會重複觸發
+- 新 PR 被關閉但沒有合併時，任務停在 `IN_PROGRESS`（不會自動回到 `DONE`；系統內沒有手動改回的按鈕）。只 revert 的 commit 不會改變狀態，要有新的 PR 才會退回
 
 ---
 
@@ -552,11 +553,11 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 
 任務的 `TODO`／`IN_PROGRESS`／`IN_REVIEW`／`DONE` **完全由 GitHub 決定**：每次同步（按鈕或 webhook，同一個函式 `derive_state`）依 branch 與 PR 重新計算，可以往前也可以往回。
 看板上沒有「開始開發」「送審」「認領審查」「核准」「要求修改」「補審查」按鈕，也沒有對應的 API；Active Board 只顯示結果，審查在 GitHub 上進行。
-只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已完成、已延後的任務不動。
+只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已延後的任務不動；已完成的任務只有「完成之後又開出新的 PR」時才會退回（見下表第一列之後的說明）。
 
 | 條件（由上往下，第一條符合的） | 結果 |
 |---|---|
-| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人。完成後不再變動 |
+| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人。完成後除非又開出新的 PR，否則不再變動 |
 | 有未關閉、不是草稿的 PR，且 GitHub 上的審查結果是「要求修改」（`changes_requested`） | → `IN_PROGRESS`；通知負責人 |
 | 有未關閉、不是草稿的 PR | → `IN_REVIEW`；通知負責人（CI 沒過時另外提醒） |
 | 有草稿 PR、被關閉沒合併的 PR、合併到其他 branch 的 PR，或任務 branch 上有 commit | → `IN_PROGRESS` |
