@@ -12,7 +12,7 @@
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, BackgroundTasks
 from sqlalchemy.orm import Session
 
 from app.ai.llm import Llm
@@ -40,6 +40,7 @@ from app.schemas.sprint import (
 from app.schemas.task import AddSprintTaskInput, Task, TaskOverlapCheck
 from app.services import (
     ai_limits,
+    github_webhook,
     new_task_branch,
     planning_flow,
     projects,
@@ -242,6 +243,7 @@ def add_task(
     store: ProjectStore,
     me: CurrentMember,
     db: Db,
+    background: BackgroundTasks,
     project_id: ProjectId = None,
 ) -> Task:
     # 所有成員都可以新增；成員只能指派給自己（在 service 檢查）。已經有 branch 的話可以填實際的名稱（不能是預設 branch）
@@ -252,6 +254,10 @@ def add_task(
     task = task_edit_flow.add_sprint_task(store, me, sprint_id, body, default_branch=default_branch, recent=recent)
     if scope is None:
         task_guard.demo_recent.record(sprint_id, task.assignee_id, task.title, task.id)
+    elif (body.branch or "").strip():
+        # 填的是實際的 branch：它可能早就有 commit 或 PR（GitHub 不會再送事件），所以新增完成後立刻在背景同步一次，
+        # 任務才會依 GitHub 現在的狀況變成 In Progress 或 In Review
+        background.add_task(github_webhook.sync_now, scope[1])
     return task_edit_flow.with_ai_added(task)  # 回傳的複本帶著 aiAddedCriteria（store 裡的任務不改）
 
 

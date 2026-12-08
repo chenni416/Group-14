@@ -374,6 +374,51 @@ def test_branch_task_is_tracked_by_sync_and_follows_the_pull_request(
     assert _state(db, new) == "DONE"
 
 
+# ---------- 新增任務填了 branch：立刻依 GitHub 現在的狀況同步 ----------
+
+
+def test_adding_a_task_with_an_existing_branch_syncs_its_state_right_away(db: Session, fake: FakeGitHub) -> None:
+    """branch 早就有 commit（GitHub 不會再送事件）：新增完成後立刻同步，任務依 commit 變成 In Progress"""
+    lh, _mh, _pid, _leader, _member, _code, _other = _setup(db, fake)  # fake.branches[BRANCH] 已經有 commit
+    res = add(lh, _sprint_id(lh), branch=BRANCH)
+    assert res.status_code == 200, res.json()
+    new = res.json()["id"]
+    assert _state(db, new) == "IN_PROGRESS"  # 不用等下一次 push
+    assert db.scalar(select(GithubCommit.task_code).where(GithubCommit.branch == BRANCH)) == new
+    assert _count(db, GithubBranchCheck) == 0  # 任務記錄了 branch，不會被當成沒有對應任務的 branch
+
+
+def test_adding_a_task_whose_branch_already_has_an_open_pr_goes_to_in_review(db: Session, fake: FakeGitHub) -> None:
+    lh, _mh, _pid, _leader, _member, _code, _other = _setup(db, fake)
+    fake.prs = [_pr(41, BRANCH)]
+    new = add(lh, _sprint_id(lh), branch=BRANCH).json()["id"]
+    assert _state(db, new) == "IN_REVIEW"
+
+
+def test_adding_without_a_branch_does_not_sync(db: Session, fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> None:
+    """沒填 branch 時 branch 是系統產生的名稱、通常還不存在，不需要同步（省下對 GitHub 的呼叫）"""
+    lh, _mh, _pid, _leader, _member, _code, _other = _setup(db, fake)
+    calls: list[object] = []
+    monkeypatch.setattr("app.services.github_webhook.sync_now", lambda project_id: calls.append(project_id))
+    assert add(lh, _sprint_id(lh)).status_code == 200
+    assert calls == []
+
+
+def test_a_failing_sync_after_adding_never_undoes_the_new_task(
+    db: Session, fake: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lh, _mh, _pid, _leader, _member, _code, _other = _setup(db, fake)
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("GitHub 暫時有問題")
+
+    monkeypatch.setattr(github_sync.client, "list_branches", boom)
+    res = add(lh, _sprint_id(lh), branch=BRANCH)
+    assert res.status_code == 200, res.json()
+    new = res.json()["id"]
+    assert tasks_by_id(lh)[new]["branch"] == BRANCH and _state(db, new) == "TODO"  # 新增成功，只是這次沒有同步到
+
+
 @pytest.mark.skipif(not hasattr(github_sync, "reopening_pr"), reason="需要「完成之後開新的 PR 退回 In Review」（#92）")
 def test_done_branch_task_goes_back_to_in_review_on_a_new_pr(
     db: Session, fake: FakeGitHub, llm: FakeBranchLlm, draft: FakeDraftLlm
