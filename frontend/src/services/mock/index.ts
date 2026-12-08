@@ -25,4 +25,6 @@ export const mockServices: Services = {
   retros,
   github,
   activity,
+  // 模擬資料都在同一個瀏覽器裡，沒有別人會改資料，不需要即時更新
+  realtime: { subscribe: () => () => undefined },
 };

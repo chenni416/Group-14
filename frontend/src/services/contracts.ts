@@ -206,6 +206,22 @@ export interface NotificationService {
   markAllRead(): Promise<void>;
 }
 
+/** 即時更新的回呼：收到對應的變動時呼叫，畫面據此重新讀取資料 */
+export interface RealtimeHandlers {
+  /** 我的通知有變動 */
+  onNotifications?: () => void;
+  /** 目前專案的任務、Sprint、延續事項有變動 */
+  onProject?: () => void;
+}
+
+export interface RealtimeService {
+  /**
+   * 即時更新（S-242）：訂閱我的通知與目前專案（projectId）的變動，斷線會自動重連並補上錯過的變動。
+   * 回傳取消訂閱的函式；切換專案時要取消後重新訂閱。
+   */
+  subscribe(handlers: RealtimeHandlers, projectId: string | null): () => void;
+}
+
 export interface StudioService {
   getPrompt(taskId: string): Promise<PromptState>;
   setPromptVersion(taskId: string, version: number): Promise<PromptState>;
@@ -352,4 +368,5 @@ export interface Services {
   retros: RetroService;
   github: GithubService;
   activity: ActivityService;
+  realtime: RealtimeService;
 }

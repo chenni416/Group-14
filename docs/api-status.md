@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 127 個端點：**127 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 128 個端點：**128 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -156,6 +156,12 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | POST | `/api/proposals` | `proposals.create` | 已實作 | 資料庫 | 登入 |
 | POST | `/api/proposals/{id}/comments` | `proposals.comment` | 已實作 | 資料庫 | 登入 |
 | POST | `/api/proposals/{id}/decide` | `proposals.decide` | 已實作 | 資料庫 | Leader |
+
+## realtime（1／1 已實作）
+
+| 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
+|---|---|---|---|---|---|
+| GET | `/api/realtime` | `realtime.subscribe` | 已實作 | 資料庫＋記憶體（依身分） | 登入（帳號） |
 
 ## retros（6／6 已實作）
 

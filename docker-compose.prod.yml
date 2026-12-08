@@ -16,8 +16,9 @@ services:
       APP_ENV: production
       GITHUB_PRIVATE_KEY_PATH: /run/secrets/github-app.pem
     # 在 Caddy 後面：信任它送來的 X-Forwarded-*，讓重新導向等網址用正確的 https 與網域
+    # --timeout-graceful-shutdown：即時更新（/api/realtime）的長連線最多等 5 秒就關掉，重新部署不會卡住（前端會自動重連）
     command: ["uv", "run", "--no-dev", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
-              "--proxy-headers", "--forwarded-allow-ips", "*"]
+              "--proxy-headers", "--forwarded-allow-ips", "*", "--timeout-graceful-shutdown", "5"]
     volumes:
       - ${TASKLINE_CONFIG_DIR:-/srv/taskline}/github-app.pem:/run/secrets/github-app.pem:ro
       # AI 呼叫稽核紀錄（含使用者資料），留在伺服器上，重新部署不會消失

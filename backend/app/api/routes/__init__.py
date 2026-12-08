@@ -18,6 +18,7 @@ from app.api.routes import (
     notifications,
     planning,
     proposals,
+    realtime,
     retros,
     sprints,
     studio,
@@ -37,6 +38,7 @@ api_router.include_router(sprints.router)
 api_router.include_router(tasks.router)
 api_router.include_router(planning.router)
 api_router.include_router(notifications.router)
+api_router.include_router(realtime.router)
 api_router.include_router(studio.router)
 api_router.include_router(execution.router)
 api_router.include_router(comments.router)

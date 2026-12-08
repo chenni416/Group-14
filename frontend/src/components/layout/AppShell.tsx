@@ -4,6 +4,7 @@ import { Toaster } from '@/components/ui';
 import { CollabPanel } from '@/features/board/components/CollabPanel';
 import { TaskStudioDrawer } from '@/features/task-studio/TaskStudioDrawer';
 import { useDisclosure } from '@/hooks/useDisclosure';
+import { useRealtime } from '@/hooks/useRealtime';
 import { MAIN_SCROLL_ID, scrollMainToTop } from '@/lib/mainScroll';
 import { AiStatusBanner } from './AiStatusBanner';
 import { HelpModal } from './HelpModal';
@@ -18,6 +19,8 @@ import { TopBar } from './TopBar';
 export function AppShell() {
   const help = useDisclosure();
   const { pathname } = useLocation();
+  // 即時更新：通知鈴、看板、任務狀態不用重新整理就會更新
+  useRealtime();
 
   useEffect(() => scrollMainToTop(), [pathname]);
 
