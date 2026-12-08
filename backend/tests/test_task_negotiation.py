@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.repo.memory import MemoryStore
 from app.repo.seed import make_task
+from app.schemas.acceptance import AcceptanceItem, AcceptanceRecord
 from app.schemas.task import Negotiation, ReturnSnapshot, Task
 
 LEADER = {"X-Demo-User": "m1"}
@@ -297,59 +298,62 @@ def in_review(store: MemoryStore, id: str = "S-340") -> Task:
     return task
 
 
-ITEMS = [
-    {"reviewer": None, "note": "", "ai": "met", "evidence": "PR 有登入頁"},
-    {"reviewer": "unclear", "note": "沒看到錯誤訊息", "ai": "met", "evidence": "有 try/catch"},
-]
+def _record(store: MemoryStore, task_id: str, decision: str, reason: str, reviewer_id: str, at: str) -> None:
+    """驗收紀錄是看板審查留下的歷史資料（現在審查在 GitHub 上進行）：直接寫入，API 只讀取"""
+    task = store.tasks[task_id]
+    store.records.append(
+        AcceptanceRecord(
+            id=f"r-{at}",
+            task_id=task_id,
+            items=[
+                AcceptanceItem(ac=ac, ai="met", evidence=f"證據{i}", reviewer=None, note="")
+                for i, ac in enumerate(task.acceptance_criteria)
+            ],
+            decision=decision,  # type: ignore[arg-type]
+            reason=reason,
+            reviewer_id=reviewer_id,
+            at=at,
+        )
+    )
 
 
-def test_approve_and_request_changes_are_recorded_newest_first(store: MemoryStore) -> None:
+def test_acceptance_records_are_listed_newest_first(store: MemoryStore) -> None:
     in_review(store)
-    changes = post("/api/tasks/S-340/review/request-changes", LEADER, {"note": "缺錯誤訊息", "items": ITEMS})
-    assert changes.status_code == 200, changes.json()
-    store.tasks["S-340"].state = "IN_REVIEW"  # 成員修改後再次送審
-    store.tasks["S-340"].reviewer_id = "m1"
-    approved = post("/api/tasks/S-340/review/approve", LEADER, {"items": [ITEMS[0], {**ITEMS[1], "reviewer": "met"}]})
-    assert approved.status_code == 200, approved.json()
-
+    _record(store, "S-340", "changes", "缺錯誤訊息", "m1", "2026-12-01T10:00:00+00:00")
+    _record(store, "S-340", "approved", "", "m1", "2026-12-02T10:00:00+00:00")
     records = client.get("/api/tasks/S-340/acceptance/records", headers=M3).json()
     assert [r["decision"] for r in records] == ["approved", "changes"]
     assert records[1]["reason"] == "缺錯誤訊息"
     assert records[0]["reviewerId"] == "m1"
-    assert records[1]["items"] == [
-        {"ac": "可以登入", "ai": "met", "evidence": "PR 有登入頁", "ref": None, "reviewer": None, "note": ""},
-        {
-            "ac": "失敗有訊息",
-            "ai": "met",
-            "evidence": "有 try/catch",
-            "ref": None,
-            "reviewer": "unclear",
-            "note": "沒看到錯誤訊息",
-        },
-    ]
+    assert records[1]["items"][0] == {
+        "ac": "可以登入",
+        "ai": "met",
+        "evidence": "證據0",
+        "ref": None,
+        "reviewer": None,
+        "note": "",
+    }
 
 
-def test_record_without_items_keeps_the_criteria_with_unclear_ai(store: MemoryStore) -> None:
+def test_review_endpoints_are_gone(store: MemoryStore) -> None:
+    """狀態由 GitHub 決定：看板上沒有開始開發、送審、認領、核准、要求修改、補審查、勾選的 API"""
     in_review(store)
-    assert post("/api/tasks/S-340/review/approve", LEADER, {}).status_code == 200
-    (record,) = client.get("/api/tasks/S-340/acceptance/records", headers=LEADER).json()
-    assert [(i["ac"], i["ai"], i["reviewer"]) for i in record["items"]] == [
-        ("可以登入", "unclear", None),
-        ("失敗有訊息", "unclear", None),
-    ]
-
-
-def test_items_must_match_the_acceptance_criteria(store: MemoryStore) -> None:
-    in_review(store)
-    res = post("/api/tasks/S-340/review/approve", LEADER, {"items": [ITEMS[0]]})
-    assert res.status_code == 422
+    for method, url in [
+        ("post", "/api/tasks/S-340/start"),
+        ("post", "/api/tasks/S-340/review"),
+        ("post", "/api/tasks/S-340/review/claim"),
+        ("post", "/api/tasks/S-340/review/approve"),
+        ("post", "/api/tasks/S-340/review/request-changes"),
+        ("post", "/api/tasks/S-340/review/retroactive"),
+        ("put", "/api/tasks/S-340/acceptance/ticks/0"),
+    ]:
+        assert getattr(client, method)(url, headers=LEADER).status_code in (404, 405), url
     assert store.tasks["S-340"].state == "IN_REVIEW"
-    assert not store.records
 
 
 def test_records_of_unknown_task_and_other_tasks(store: MemoryStore) -> None:
     in_review(store)
-    post("/api/tasks/S-340/review/approve", LEADER, {})
+    _record(store, "S-340", "approved", "", "m1", "2026-12-02T10:00:00+00:00")
     assert client.get("/api/tasks/S-404/acceptance/records", headers=LEADER).status_code == 404
     in_review(store, "S-341")
     assert client.get("/api/tasks/S-341/acceptance/records", headers=LEADER).json() == []

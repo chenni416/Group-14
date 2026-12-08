@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.main import app
-from app.models import Project, ProjectMember, PromptThread
+from app.models import Project, ProjectMember, PromptThread, TaskAcceptanceItem
 from app.models import Task as TaskRow
 from tests.auth_helpers import bearer, make_token, use_fake_supabase
 
@@ -71,7 +71,9 @@ def _setup(db: Session) -> tuple[dict[str, str], str]:
 
 def test_generated_version_is_saved_and_reloaded(db: Session) -> None:
     mh, code = _setup(db)
-    client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=mh, json={"checked": True})
+    task_row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    db.add(TaskAcceptanceItem(task_id=task_row.id, position=0, ai_verdict="met", ai_reason="ok"))
+    db.commit()
     res = client.post(f"/api/tasks/{code}/prompt/generate", headers=mh, json={"criteria": [1, 2]})
     assert res.status_code == 200, res.json()
     state = client.get(f"/api/tasks/{code}/prompt", headers=mh).json()  # 新的請求：從資料庫重新載入

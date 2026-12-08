@@ -11,7 +11,6 @@ import { DemoMyTasksCard } from './components/DemoMyTasksCard';
 import { MyTasksCard } from './components/MyTasksCard';
 import { PlanningProgress } from './components/PlanningProgress';
 import { ProjectOverviewCard } from './components/ProjectOverviewCard';
-import { ReviewQueue } from './components/ReviewQueue';
 import { StatusDonut } from './components/StatusDonut';
 import { TeamLoad } from './components/TeamLoad';
 
@@ -97,7 +96,6 @@ export function DashboardPage() {
             {/* 示意專案沒有實際的規劃流程，不提供前往 Planning Studio 的按鈕 */}
             <PlanningProgress sprint={nextSprint.sprint} tasks={nextSprint.tasks} canPlan={isMain && lead} />
           </div>
-          <ReviewQueue tasks={board} />
           <TeamLoad members={shownMembers} tasks={board} sprint={isMain ? active : { name: demo.sprintName }} />
         </div>
       )}

@@ -16,7 +16,8 @@ from app.main import app
 from app.models import Task as TaskRow
 from app.services import burndown
 from tests.auth_helpers import use_fake_supabase
-from tests.db.test_journey import DELIVERY, LEADER_POLICY, Team, post
+from tests.db.helpers import force_state
+from tests.db.test_journey import LEADER_POLICY, Team, post
 
 client = TestClient(app)
 
@@ -45,11 +46,9 @@ def started_team() -> tuple[Team, str, str]:
     return team, a, b
 
 
-def finish(team: Team, task: str) -> None:
-    """成員做完並送審，Leader 審查通過"""
-    assert post(team.bot, f"/api/tasks/{task}/start").status_code == 200
-    assert post(team.bot, f"/api/tasks/{task}/review", DELIVERY).status_code == 200
-    assert post(team.lead, f"/api/tasks/{task}/review/approve", {}).status_code == 200
+def finish(db: Session, task: str) -> None:
+    """PR 合併：GitHub 同步把任務標成完成（沒有 API 可以手動完成）"""
+    force_state(db, task, "DONE", merged=True)
 
 
 def row(db: Session, code: str) -> TaskRow:
@@ -63,20 +62,20 @@ def actual(team: Team) -> list[float | None]:
     return [p["actual"] for p in res.json()]
 
 
-def test_completion_time_is_recorded_when_the_review_passes(db: Session) -> None:
+def test_completion_time_is_recorded_when_the_pr_merges(db: Session) -> None:
     team, a, b = started_team()
     assert (row(db, a).completed_at, row(db, a).completion_source) == (None, None)
     before = datetime.now(UTC)
-    finish(team, a)
+    finish(db, a)
     done = row(db, a)
-    assert done.completion_source == "review"
+    assert done.completion_source == "github_merge"
     assert done.completed_at is not None and before <= done.completed_at <= datetime.now(UTC)
     assert row(db, b).completed_at is None  # 其他任務不受影響
 
 
 def test_burndown_follows_the_completion_day(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     team, a, b = started_team()
-    finish(team, a)
+    finish(db, a)
     db.execute(update(TaskRow).where(TaskRow.code == a).values(completed_at=datetime(2026, 12, 3, 2, 0, tzinfo=UTC)))
     db.flush()
     today_is(monkeypatch, date(2026, 12, 8))
@@ -92,7 +91,7 @@ def test_burndown_follows_the_completion_day(db: Session, monkeypatch: pytest.Mo
 
 def test_completion_time_is_converted_to_local_dates(db: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     team, a, b = started_team()
-    finish(team, a)
+    finish(db, a)
     today_is(monkeypatch, date(2026, 12, 8))
     # UTC 12/03 17:30 = 台灣 12/04 01:30：算在 12/04，不是 12/03
     db.execute(update(TaskRow).where(TaskRow.code == a).values(completed_at=datetime(2026, 12, 3, 17, 30, tzinfo=UTC)))
@@ -104,7 +103,7 @@ def test_done_task_without_a_completion_time_falls_back_to_its_last_update(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     team, a, b = started_team()
-    finish(team, a)
+    finish(db, a)
     today_is(monkeypatch, date(2026, 12, 8))
     # 這個欄位上線前就完成的任務：沒有完成時間，用最後修改時間
     db.execute(

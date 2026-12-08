@@ -2,7 +2,7 @@
 
 > 這份文件由 `backend/scripts/route_status.py` 自動產生，**不要手動修改**。新增或修改路由後執行 `uv run python scripts/route_status.py` 更新；`tests/test_api_status_doc.py` 與 CI 會檢查它是不是最新。
 
-共 128 個端點：**128 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
+共 121 個端點：**121 個已實作或部分實作**、0 個尚未實作（呼叫時回 `501 NOT_IMPLEMENTED`）。
 
 | 欄位 | 說明 |
 |---|---|
@@ -11,12 +11,11 @@
 
 GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py` 內，所以這裡顯示為「登入」。`POST /api/github/webhook` 由 GitHub 呼叫，不需要登入，改以 `X-Hub-Signature-256` 簽章驗證。
 
-## acceptance（3／3 已實作）
+## acceptance（2／2 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
 | POST | `/api/tasks/{task_id}/acceptance/check` | `acceptance.check` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| PUT | `/api/tasks/{task_id}/acceptance/ticks/{index}` | `acceptance.setTick` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | GET | `/api/tasks/{task_id}/acceptance/records` | `acceptance.records` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 
 ## activity（1／1 已實作）
@@ -205,7 +204,7 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | GET | `/api/tasks/{task_id}/chat` | `studio.getChat` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks/{task_id}/chat` | `studio.ask` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 
-## tasks（23／23 已實作）
+## tasks（17／17 已實作）
 
 | 方法 | 路徑 | operationId | 狀態 | 資料來源 | 驗證 |
 |---|---|---|---|---|---|
@@ -224,12 +223,6 @@ GitHub 連結（`github` 群組）的 Leader 檢查在 `services/github_link.py`
 | PUT | `/api/tasks/{id}/revise` | `tasks.revise` | 已實作 | 資料庫＋記憶體（依身分） | Leader |
 | POST | `/api/tasks/{id}/accept` | `tasks.accept` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks/{id}/negotiate` | `tasks.negotiate` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| POST | `/api/tasks/{id}/review/claim` | `tasks.claimReview` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| POST | `/api/tasks/{id}/start` | `tasks.startDevelopment` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| POST | `/api/tasks/{id}/review` | `tasks.submitForReview` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| POST | `/api/tasks/{id}/review/approve` | `tasks.approveReview` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| POST | `/api/tasks/{id}/review/request-changes` | `tasks.requestChanges` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
-| POST | `/api/tasks/{id}/review/retroactive` | `tasks.retroactiveReview` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | POST | `/api/tasks/{id}/plan-confirm` | `tasks.confirmPlan` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 | PUT | `/api/tasks/{id}/policy` | `tasks.updatePolicy` | 已實作 | 資料庫＋記憶體（依身分） | 登入 |
 

@@ -1,4 +1,4 @@
-"""每條驗收條件的勾選與 AI 判斷（task_acceptance_items）：寫進資料庫、重新讀取還在。"""
+"""每條驗收條件的 AI 判斷（task_acceptance_items）：寫進資料庫、重新讀取還在（沒有人工勾選了）。"""
 
 import uuid
 from collections.abc import Iterator
@@ -14,8 +14,8 @@ from app.main import app
 from app.models import Task as TaskRow
 from app.models import TaskAcceptanceItem
 from app.repo import db_store
-from app.schemas.acceptance import Delivery
-from app.services import task_flow
+from app.schemas.acceptance import AcceptanceCheck, AcceptanceItem, Delivery
+from app.services import acceptance_state, task_flow
 from tests.auth_helpers import bearer, make_token, use_fake_supabase
 
 client = TestClient(app)
@@ -83,33 +83,16 @@ def _task(h: dict[str, str], code: str) -> dict:
     return next(t for t in client.get("/api/tasks", headers=h).json() if t["id"] == code)
 
 
-def test_tick_is_saved_and_survives_reload(db: Session) -> None:
-    h, _pid, code, me = _setup(db)
-    res = client.put(f"/api/tasks/{code}/acceptance/ticks/1", headers=h, json={"checked": True})
-    assert res.status_code == 200, res.json()
-    items = _task(h, code)["acceptanceItems"]
-    assert [i["checked"] for i in items] == [False, True]  # 後面沒有勾的不用存
-    assert items[1]["byId"] == me and items[1]["at"]
-    rows = db.scalars(select(TaskAcceptanceItem)).all()
-    assert [(r.position, r.checked) for r in rows] == [(1, True)]
-
-    client.put(f"/api/tasks/{code}/acceptance/ticks/1", headers=h, json={"checked": False})
-    assert _task(h, code)["acceptanceItems"] == []
+def test_tick_endpoint_is_gone(db: Session) -> None:
+    """沒有人工勾選：驗收以 GitHub 的 PR 為準，AI 判斷只是參考"""
+    h, _pid, code, _me = _setup(db, state="IN_PROGRESS")
+    res = client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=h, json={"checked": True})
+    assert res.status_code in (404, 405)
     assert db.scalars(select(TaskAcceptanceItem)).all() == []
+    assert "checked" not in (_task(h, code)["acceptanceItems"] or [{}])[0]
 
 
-def test_can_tick_before_delivery_but_not_after_done(db: Session) -> None:
-    h, _pid, code, _ = _setup(db, state="IN_PROGRESS")
-    assert _task(h, code)["delivery"] is None
-    assert client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=h, json={"checked": True}).status_code == 200
-    row = db.scalar(select(TaskRow).where(TaskRow.code == code))
-    row.state = "DONE"
-    db.commit()
-    res = client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=h, json={"checked": False})
-    assert res.status_code == 409 and res.json()["code"] == "INVALID_STATE"
-
-
-def test_ai_check_is_saved_without_touching_ticks(db: Session) -> None:
+def test_ai_check_is_saved_with_its_time(db: Session) -> None:
     h, pid, code, _ = _setup(db, state="IN_REVIEW")
     row = db.scalar(select(TaskRow).where(TaskRow.code == code))
     row.delivery = Delivery(
@@ -121,7 +104,6 @@ def test_ai_check_is_saved_without_touching_ticks(db: Session) -> None:
         submitted_at="2026-12-02T00:00:00+00:00",
     ).model_dump(mode="json", by_alias=True)
     db.commit()
-    client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=h, json={"checked": True})
 
     llm = FakeLlm(
         s.LlmAcceptance(
@@ -139,20 +121,41 @@ def test_ai_check_is_saved_without_touching_ticks(db: Session) -> None:
     db.commit()
 
     items = _task(h, code)["acceptanceItems"]
-    assert items[0]["checked"] and items[0]["ai"] == "met" and items[0]["aiReason"] == "auth.py 有 GitHub 登入"
-    assert not items[1]["checked"] and items[1]["ai"] == "mismatch"
+    assert items[0]["ai"] == "met" and items[0]["aiReason"] == "auth.py 有 GitHub 登入"
+    assert items[1]["ai"] == "mismatch"
     # 第 3 條 AI 沒有給判斷：程式把漏掉的標為「無法確認」，不會預設為通過
-    assert not items[2]["checked"] and items[2]["ai"] == "unclear"
+    assert items[2]["ai"] == "unclear"
+    # 檢查（同步）時間也存進資料庫，畫面顯示「AI 檢查同步時間」
+    assert all(i["aiAt"] for i in items)
+    assert all(r.ai_checked_at is not None for r in db.scalars(select(TaskAcceptanceItem)))
 
 
 def test_removed_criteria_drop_their_rows(db: Session) -> None:
-    h, _pid, code, _ = _setup(db)
-    client.put(f"/api/tasks/{code}/acceptance/ticks/2", headers=h, json={"checked": True})
-    assert len(db.scalars(select(TaskAcceptanceItem)).all()) == 1
+    h, pid, code, _ = _setup(db, state="IN_PROGRESS")
     row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    db.add(TaskAcceptanceItem(task_id=row.id, position=2, ai_verdict="met", ai_reason="x"))
+    db.commit()
+    assert len(db.scalars(select(TaskAcceptanceItem)).all()) == 1
     row.acceptance_criteria = ["可以用 GitHub 登入"]
     db.commit()
-    client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=h, json={"checked": True})
+    store, snap = db_store.load(db, pid, lock=True)
+    task = store.tasks[code]
+    check = AcceptanceCheck(
+        task_id=code,
+        items=[AcceptanceItem(ac="可以用 GitHub 登入", ai="met", evidence="ok", reviewer=None, note="")],
+        deliverables_complete=True,
+        missing_deliverables=[],
+        goal_match=[],
+        tests="none",
+        test_summary="",
+        unfinished=[],
+        questions=[],
+        changed_files=[],
+        summary="",
+    )
+    acceptance_state.record_ai_check(task, check)
+    db_store.save(db, store, snap)
+    db.commit()
     assert [r.position for r in db.scalars(select(TaskAcceptanceItem)).all()] == [0]
 
 

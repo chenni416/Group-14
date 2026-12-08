@@ -33,7 +33,7 @@ interface Props {
 export function NotificationItem({ notification: n, task, members, onNegotiate }: Props) {
   const navigate = useNavigate();
   const drawer = useTaskDrawer();
-  const { accept, claim, confirmPlan } = useTaskActions();
+  const { accept, confirmPlan } = useTaskActions();
   const setPanel = useUiStore((s) => s.setCollabPanel);
   const [note, setNote] = useState('');
   const pending = n.status === 'pending';
@@ -98,23 +98,17 @@ export function NotificationItem({ notification: n, task, members, onNegotiate }
       if (pending && task)
         actions = (
           <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'delivery')}>
-            開啟審查
+            查看交付
           </Button>
         );
       break;
     case 'pool':
-      head = <>Review 公共池：{ref}</>;
-      if (task && pending && !task.reviewerId && task.state === 'IN_REVIEW')
+      head = <>{ref}</>;
+      if (task)
         actions = (
-          <>
-            <Button variant="primary" size="sm" loading={claim.isPending} onClick={() => claim.mutate(task.id)}>
-              <Zap className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Claim Review
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => drawer.open(task.id)}>
-              查看
-            </Button>
-          </>
+          <Button variant="ghost" size="sm" onClick={() => drawer.open(task.id)}>
+            查看
+          </Button>
         );
       break;
     case 'returned':

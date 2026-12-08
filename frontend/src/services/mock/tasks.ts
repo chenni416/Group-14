@@ -24,9 +24,7 @@ import { buildPrompt } from '@/mocks/handlers/prompt';
 import { aiReply } from '@/mocks/handlers/chat';
 import { decompose } from '@/mocks/handlers/decompose';
 import { pickRank, plannedLoad, rankFor, reasonFor, suggestAll } from '@/mocks/handlers/assign';
-import { aiCheck } from '@/mocks/handlers/acceptance';
 import { generateDraft, generateTasks, storyAssistantReply, submitPlan } from '@/mocks/handlers/planning';
-import { canReview, sendToReview } from '@/mocks/handlers/review';
 import { analyzeDependencies, carryOverText, findQuestions, syncCarryBlock } from '@/mocks/handlers/sprint';
 import { formatSize } from '@/mocks/handlers/knowledge';
 import { SAMPLE_MINUTES } from '@/mocks/data/knowledge';
@@ -48,7 +46,6 @@ import {
 } from '@/lib/planning';
 import { ApiError, BOARD_STATES, EDITABLE_PLAN_STATES, type BurndownPoint, type ChatMessage, type SetCarryInput, type Sprint } from '@/types';
 import type {
-  ReviewItemsInput,
   NotificationService,
   PlanningService,
   SprintService,
@@ -114,20 +111,6 @@ const carryInviteText = (task: TaskRecord) =>
 function askPlanConfirm(task: TaskRecord, what: string) {
   if (!task.assigneeId || task.assigneeId === me().id) return;
   notify(task.assigneeId, 'plan', task.id, me().id, `${task.id} ${task.title} 將${what}，請同意或提出異議`);
-}
-
-/** G5：記錄驗收決策與逐條判斷（沿用 AI 的判斷與證據，Reviewer 調整的部分覆蓋） */
-function recordAcceptance(task: TaskRecord, decision: 'approved' | 'changes', reason: string, items: ReviewItemsInput | undefined) {
-  const check = aiCheck(toTask(task));
-  db.records.push({
-    id: `ar-${uid()}`,
-    taskId: task.id,
-    items: check.items.map((it, i) => ({ ...it, reviewer: items?.[i]?.reviewer ?? null, note: items?.[i]?.note ?? '' })),
-    decision,
-    reason,
-    reviewerId: me().id,
-    at: nowIso(),
-  });
 }
 
 export const tasks: TaskService = {
@@ -369,76 +352,6 @@ export const tasks: TaskService = {
       return toTask(task);
     }),
 
-  claimReview: (id) =>
-    respond(() => {
-      const task = findTask(id);
-      if (task.assigneeId === me().id) throw new ApiError('不能審查自己的任務', 403);
-      if (task.reviewerId) throw new ApiError('已被其他成員認領', 409, 'CONFLICT');
-      task.reviewerId = me().id;
-      task.claimedAt = nowIso();
-      resolveNotifications(id, ['pool']);
-      return toTask(task);
-    }),
-
-  startDevelopment: (id) =>
-    respond(() => {
-      const task = findTask(id);
-      if (task.assigneeId !== me().id) throw new ApiError('只有負責人可以開始開發', 403);
-      task.state = 'IN_PROGRESS';
-      return toTask(task);
-    }),
-
-  submitForReview: (id, delivery) =>
-    respond(() => {
-      const task = findTask(id);
-      if (task.assigneeId !== me().id) throw new ApiError('只有負責人可以送審', 403);
-      if (delivery && !delivery.prUrl.trim()) throw new ApiError('請填寫 PR 連結');
-      sendToReview(task, delivery?.prUrl);
-      if (delivery) task.delivery = { ...delivery, prUrl: delivery.prUrl.trim(), submittedAt: nowIso() };
-      return toTask(task);
-    }),
-
-  approveReview: (id, items) =>
-    respond(() => {
-      const task = findTask(id);
-      const user = me();
-      if (!canReview(task, user.id)) throw new ApiError('你目前不是這項任務的審查者', 403);
-      recordAcceptance(task, 'approved', '', items);
-      const { policy } = task;
-      if (policy.mode === 'target') {
-        task.approvals.push(user.id);
-        db.notifications.forEach((n) => {
-          if (n.taskId === id && n.toId === user.id && n.status === 'pending') n.status = 'done';
-        });
-        if (policy.rule === 'all' && task.approvals.length < policy.targets.length) {
-          return { completed: false, approvals: task.approvals.length, required: policy.targets.length };
-        }
-      }
-      task.state = 'DONE';
-      if (task.pr) task.pr.status = 'merged';
-      resolveNotifications(id, ['review', 'pool']);
-      notify(task.assigneeId, 'info', id, user.id, '審查通過，任務已完成');
-      return { completed: true, approvals: task.approvals.length, required: policy.targets.length };
-    }),
-
-  // 原型的 PR 合併會直接走審查流程，沒有「合併就完成」的任務，所以不會用到補審查
-  retroactiveReview: () =>
-    respond(() => {
-      throw new ApiError('原型沒有「合併就完成」的任務，不需要補審查');
-    }),
-
-  requestChanges: (id, note, items) =>
-    respond(() => {
-      if (!note.trim()) throw new ApiError('要求修改時請填寫意見');
-      const task = findTask(id);
-      if (!canReview(task, me().id)) throw new ApiError('你目前不是這項任務的審查者', 403);
-      recordAcceptance(task, 'changes', note.trim(), items);
-      Object.assign(task, { state: 'IN_PROGRESS', reviewerId: null, claimedAt: null, approvals: [] });
-      resolveNotifications(id, ['review', 'pool']);
-      notify(task.assigneeId, 'info', id, me().id, `要求修改：${note.trim()}`);
-      return toTask(task);
-    }),
-
   confirmPlan: (id, status, note) =>
     respond(() => {
       const task = findTask(id);
@@ -447,17 +360,6 @@ export const tasks: TaskService = {
       task.planConfirms.push({ memberId: me().id, status, note: note.trim(), at: nowIso() });
       resolveNotifications(id, ['plan']);
       notify(leader().id, 'info', id, me().id, status === 'agree' ? '同意延後或調整' : `對延後或調整提出異議：${note.trim()}`);
-      return toTask(task);
-    }),
-
-  updatePolicy: (id, policy) =>
-    respond(() => {
-      const task = findTask(id);
-      const user = me();
-      if (user.role !== 'Leader' && task.assigneeId !== user.id) throw new ApiError('只有 Leader 或負責人可以調整', 403);
-      if (task.state === 'IN_REVIEW' || task.state === 'DONE') throw new ApiError('審查中已鎖定');
-      task.policy = { ...policy, targets: policy.mode === 'target' ? [...policy.targets] : [] };
-      task.policyReason = '';
       return toTask(task);
     }),
 };
@@ -820,7 +722,7 @@ export const studio: StudioService = {
       const total = task.acceptanceCriteria.length;
       const chosen = criteria == null ? null : [...new Set(criteria)].sort((a, b) => a - b);
       if (chosen && (!chosen.length || chosen.some((i) => i < 0 || i >= total))) throw new ApiError('請至少選一條存在的驗收條件');
-      const done = task.acceptanceCriteria.map((_, i) => i).filter((i) => task.acceptanceItems?.[i]?.checked);
+      const done = task.acceptanceCriteria.map((_, i) => i).filter((i) => task.acceptanceItems?.[i]?.ai === 'met');
       const meta = task.clarifications.map((_, v) => task.promptMeta?.[v] ?? { scope: null, done: [] });
       const current = task.clarifications[task.promptCursor] ?? [];
       task.clarifications = [...task.clarifications.slice(0, task.promptCursor + 1), [...current]];

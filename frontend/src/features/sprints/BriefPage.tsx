@@ -25,32 +25,6 @@ function Field({ label, center = false, children }: { label: string; center?: bo
   );
 }
 
-/** 審查者：依審查方式顯示指定審查者、Leader，或開放認領中的認領人 */
-function Reviewers({ task, memberMap }: { task: Task; memberMap: Map<string, Member> }) {
-  const { policy } = task;
-  const ids =
-    policy.mode === 'target'
-      ? policy.targets
-      : policy.mode === 'leader'
-        ? [task.reviewerId ?? [...memberMap.values()].find((m) => m.role === 'Leader')?.id].filter((id): id is string => !!id)
-        : task.reviewerId
-          ? [task.reviewerId]
-          : [];
-  if (!ids.length) return <span className="text-gray-500">{policy.mode === 'pool' ? '開放認領（尚未有人認領）' : '尚未指定'}</span>;
-  return (
-    <div className="space-y-1">
-      {ids.map((id) => (
-        <div key={id} className="flex items-center gap-2">
-          <Avatar member={memberMap.get(id)} size="xs" />
-          {memberMap.get(id)?.name ?? '成員'}
-          {policy.mode === 'target' && task.approvals.includes(id) && <Badge tone="sky">已核准</Badge>}
-        </div>
-      ))}
-      {policy.mode === 'target' && ids.length > 1 && <div className="text-xs text-gray-500">{policy.rule === 'all' ? '需全員核准' : '需 1 人核准'}</div>}
-    </div>
-  );
-}
-
 /** 交付成果：和詳情「已提交的交付」同樣的 PR 卡片（標題、分支、狀態、增刪行數）；沒有 GitHub 同步的 PR 時顯示成員填的連結 */
 function DeliveredPr({ task }: { task: Task }) {
   const { pr, delivery } = task;
@@ -93,9 +67,6 @@ function BriefTask({ task, memberMap }: { task: Task; memberMap: Map<string, Mem
             {assignee?.name ?? '尚未指派'}
           </div>
           {task.responsibility}
-        </Field>
-        <Field label="審查者">
-          <Reviewers task={task} memberMap={memberMap} />
         </Field>
         <Field label="交付成果" center>
           {/* 點 PR 卡片直接開到「交付與驗收」的已提交交付，而不是規格 */}

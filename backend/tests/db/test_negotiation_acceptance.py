@@ -1,9 +1,11 @@
-"""驗收紀錄與協商退回改存資料庫：紀錄寫進 acceptance_records、重新載入還在、請求失敗時不寫。
+"""驗收紀錄（看板審查留下的歷史，只讀）與協商退回改存資料庫：紀錄存在 acceptance_records、API 讀得到。
 
 規則本身（各種錯誤情況）由 tests/test_task_negotiation.py 用記憶體假資料驗證；這裡只驗證和資料表的接線。
 """
 
+import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,11 +18,19 @@ from app.models import AcceptanceRecord as RecordRow
 from app.models import Notification as NotificationRow
 from app.models import Task as TaskRow
 from tests.auth_helpers import use_fake_supabase
-from tests.db.test_journey import DELIVERY, LEADER_POLICY, Team, post
+from tests.db.helpers import force_state
+from tests.db.test_journey import LEADER_POLICY, Team, post
 
 client = TestClient(app)
 
-ITEM = {"reviewer": "unclear", "note": "沒看到錯誤訊息", "ai": "met", "evidence": "有 try/catch"}
+ITEM = {
+    "ac": "符合需求",
+    "ai": "met",
+    "evidence": "有 try/catch",
+    "ref": None,
+    "reviewer": "unclear",
+    "note": "沒看到錯誤訊息",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -30,14 +40,13 @@ def fake_supabase(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     get_settings.cache_clear()
 
 
-def task_in_review(team: Team, policy: dict | None = None) -> str:
+def task_in_review(db: Session, team: Team, policy: dict | None = None) -> str:
     team.sprint("Sprint 1", "2026-12-01", "2026-12-14")
     task = team.task("登入 API", team.hubot_id, 3, policy or LEADER_POLICY)
     post(team.lead, "/api/tasks/drafts/approve")
     post(team.bot, f"/api/tasks/{task}/accept")
     assert post(team.lead, "/api/sprints/1/start").status_code == 200
-    post(team.bot, f"/api/tasks/{task}/start")
-    assert post(team.bot, f"/api/tasks/{task}/review", DELIVERY).status_code == 200
+    force_state(db, task, "IN_REVIEW")  # 狀態由 GitHub 同步決定，沒有 API 可以改
     return task
 
 
@@ -45,57 +54,52 @@ def count(db: Session, model) -> int:
     return db.scalar(select(func.count()).select_from(model)) or 0
 
 
-def test_acceptance_records_are_saved_and_reloaded(db: Session) -> None:
-    team = Team()
-    task = task_in_review(team)
-
-    changes = post(team.lead, f"/api/tasks/{task}/review/request-changes", {"note": "缺錯誤處理", "items": [ITEM]})
-    assert changes.status_code == 200, changes.json()
-    post(team.bot, f"/api/tasks/{task}/review", DELIVERY)
-    approved = post(
-        team.lead, f"/api/tasks/{task}/review/approve", {"items": [{**ITEM, "reviewer": "met", "note": ""}]}
+def add_record(
+    db: Session, team: Team, task: str, decision: str, reason: str, items: list[dict], at: str = "2026-12-01"
+) -> None:
+    task_id = db.scalar(select(TaskRow.id).where(TaskRow.code == task))
+    db.add(
+        RecordRow(
+            task_id=task_id,
+            items=items,
+            decision=decision,
+            reason=reason,
+            reviewer_member_id=uuid.UUID(team.lead_id),
+            created_at=datetime.fromisoformat(at).replace(tzinfo=UTC),
+        )
     )
-    assert approved.status_code == 200, approved.json()
+    db.flush()
 
-    # 新的請求：從資料表重新載入，新的在前，內容原樣保存
+
+def test_acceptance_records_are_read_from_the_table(db: Session) -> None:
+    team = Team()
+    task = task_in_review(db, team)
+    add_record(db, team, task, "changes", "缺錯誤處理", [ITEM])
+    add_record(db, team, task, "approved", "", [{**ITEM, "reviewer": "met", "note": ""}], at="2026-12-02")
+
+    # 新的在前，內容原樣讀出
     records = client.get(f"/api/tasks/{task}/acceptance/records", headers=team.bot).json()
     assert [(r["decision"], r["reason"], r["reviewerId"]) for r in records] == [
         ("approved", "", team.lead_id),
         ("changes", "缺錯誤處理", team.lead_id),
     ]
-    assert records[1]["items"] == [
-        {
-            "ac": "符合需求",
-            "ai": "met",
-            "evidence": "有 try/catch",
-            "ref": None,
-            "reviewer": "unclear",
-            "note": "沒看到錯誤訊息",
-        }
-    ]
+    assert records[1]["items"] == [ITEM]
     assert records[0]["items"][0]["reviewer"] == "met"
 
-    db.expire_all()
-    rows = db.scalars(select(RecordRow).order_by(RecordRow.created_at)).all()
-    assert [r.decision for r in rows] == ["changes", "approved"]
-    assert rows[0].task_id == db.scalar(select(TaskRow.id).where(TaskRow.code == task))
-    assert str(rows[0].reviewer_member_id) == team.lead_id
 
-
-def test_failed_review_writes_no_record(db: Session) -> None:
+def test_review_endpoints_are_gone_and_state_is_untouched(db: Session) -> None:
     team = Team()
-    task = task_in_review(team)
-    bad = post(team.lead, f"/api/tasks/{task}/review/approve", {"items": []})  # 驗收條件有 1 條，items 卻是 0 條
-    assert bad.status_code == 422
-    assert post(team.bot, f"/api/tasks/{task}/review/approve", {}).status_code == 403  # 負責人不能審查自己
+    task = task_in_review(db, team)
+    for url in ("review/approve", "review/request-changes", "review/claim", "review/retroactive"):
+        assert post(team.lead, f"/api/tasks/{task}/{url}", {}).status_code in (404, 405), url
     assert count(db, RecordRow) == 0
     assert team.state(task) == "IN_REVIEW"
 
 
 def test_records_are_isolated_between_projects(db: Session) -> None:
     team = Team()
-    task = task_in_review(team)
-    post(team.lead, f"/api/tasks/{task}/review/approve", {})
+    task = task_in_review(db, team)
+    add_record(db, team, task, "approved", "", [ITEM])
     other_id = client.post("/api/projects", headers=team.lead, json={"name": "Other", "prefix": "ot"}).json()["id"]
     other = {**team.lead, "X-Project-Id": other_id}  # 同一個 Leader 帳號的另一個專案
     # 另一個專案看不到這個任務，也就看不到它的紀錄

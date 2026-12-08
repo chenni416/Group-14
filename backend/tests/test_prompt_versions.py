@@ -28,7 +28,7 @@ def test_first_version_lists_every_criterion(setup) -> None:
 
 def test_generate_for_selected_criteria_remembers_progress(setup) -> None:
     store, task, owner, _ = setup
-    task.acceptance_items = [AcceptanceItemState(checked=True), AcceptanceItemState(), AcceptanceItemState()]
+    task.acceptance_items = [AcceptanceItemState(ai="met"), AcceptanceItemState(ai="unclear"), AcceptanceItemState()]
     state = task_flow.generate_prompt(store, task.id, [1, 2], owner)
     lines = state.versions[1]
     assert state.current == 1 and state.meta[1].scope == [1, 2] and state.meta[1].done == [0]

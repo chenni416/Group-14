@@ -1,7 +1,7 @@
 /** G5：交付與驗收 */
 export type AcVerdict = 'met' | 'unclear' | 'mismatch';
 
-/** 成員送審時提交的交付內容（PR 資料為 mock，不串 GitHub） */
+/** 交付內容：GitHub 同步偵測到 PR 時自動填入（mock 資料為示範用） */
 export interface Delivery {
   prUrl: string;
   /** 逐項對應 Deliverables */
@@ -10,19 +10,15 @@ export interface Delivery {
   unfinished: string;
   questions: string;
   submittedAt: string;
-  /** 由 GitHub 同步偵測到 PR 後自動送審（不是成員手動提交） */
+  /** 由 GitHub 同步偵測到 PR 後自動填入 */
   auto?: boolean;
 }
 
 /**
- * 一條驗收條件目前的狀態：人工勾選（負責人與審查者都可以勾）＋AI 最近一次的判斷。
- * 順序與 Task.acceptanceCriteria 相同；沒有的位置視為還沒勾、還沒檢查
+ * 一條驗收條件目前的狀態：AI 最近一次的判斷（任何成員都可以請 AI 檢查，結果存在資料庫）。
+ * 順序與 Task.acceptanceCriteria 相同；沒有的位置視為還沒檢查
  */
 export interface AcceptanceItemState {
-  checked: boolean;
-  /** 最後是誰勾的 */
-  byId: string | null;
-  at: string | null;
   /** AI 最近一次的判斷；還沒檢查過為 null */
   ai: AcVerdict | null;
   /** AI 給的一句理由 */
@@ -36,15 +32,7 @@ export interface AcceptanceItemState {
   aiPrev: AcVerdict | null;
 }
 
-export const EMPTY_ITEM: AcceptanceItemState = { checked: false, byId: null, at: null, ai: null, aiReason: '', aiAt: null, aiCommit: null, aiRef: null, aiPrev: null };
-
-export interface SubmitDeliveryInput {
-  prUrl: string;
-  deliverables: { text: string; provided: boolean }[];
-  testNote: string;
-  unfinished: string;
-  questions: string;
-}
+export const EMPTY_ITEM: AcceptanceItemState = { ai: null, aiReason: '', aiAt: null, aiCommit: null, aiRef: null, aiPrev: null };
 
 export interface AcceptanceItem {
   ac: string;

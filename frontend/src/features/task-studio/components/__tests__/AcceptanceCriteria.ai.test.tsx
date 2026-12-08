@@ -56,15 +56,12 @@ function Harness() {
       showDescription={false}
       review={{
         items: TASK.acceptanceItems!,
-        canTick: true,
-        onTick: () => {},
         canAsk: true,
         asking: run.isPending,
         onAsk: () => run.mutate(),
         askError: run.error,
         check: run.data,
         stale: false,
-        memberMap: new Map(),
       }}
     />
   );
@@ -131,5 +128,25 @@ describe('AI 驗收檢查（AcceptanceCriteria + useRunAcceptanceCheck）', () =
     expect(await screen.findByText('兩條驗收條件看起來都符合')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('AI 檢查沒有成功')).not.toBeInTheDocument());
     expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('顯示 AI 檢查同步時間與每條的判斷（資料來自資料庫，不必先按按鈕）', () => {
+    const task = {
+      ...TASK,
+      acceptanceItems: [
+        { ...EMPTY_ITEM, ai: 'met', aiReason: '測試檔已新增', aiAt: '2026-12-08T06:03:00Z' },
+        EMPTY_ITEM,
+      ],
+    } as unknown as Task;
+    renderWithQuery(
+      <AcceptanceCriteria
+        task={task}
+        showDescription={false}
+        review={{ items: task.acceptanceItems!, canAsk: true, asking: false, onAsk: () => {}, stale: false }}
+      />,
+    );
+    expect(screen.getByText('AI 檢查同步時間')).toBeInTheDocument();
+    expect(screen.getByText('測試檔已新增')).toBeInTheDocument();
+    expect(screen.getByText(/AI 判斷符合 1 \/ 2 條/)).toBeInTheDocument();
   });
 });

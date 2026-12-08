@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.main import app
 from app.models import BacklogItem as BacklogRow
-from app.models import Notification as NotificationRow
 from app.models import Sprint as SprintRow
 from app.models import Task as TaskRow
 from tests.auth_helpers import bearer, make_token, use_fake_supabase
+from tests.db.helpers import force_state
 
 client = TestClient(app)
 
@@ -26,13 +26,6 @@ HUBOT = {
     "github_id": 1002,
     "login": "Hubot",
     "email": "hubot@example.com",
-}
-DELIVERY = {
-    "prUrl": "https://github.com/acme/taskline/pull/12",
-    "deliverables": [{"text": "實作", "provided": True}],
-    "testNote": "單元測試通過",
-    "unfinished": "",
-    "questions": "",
 }
 POOL = {"mode": "pool", "targets": [], "rule": "any"}
 LEADER_POLICY = {"mode": "leader", "targets": [], "rule": "any"}
@@ -148,41 +141,13 @@ def test_full_flow_sprint_1_to_sprint_2(db: Session) -> None:
     assert {team.state(t) for t in (a, b, c, d)} == {"TODO"}
     assert post(team.lead, f"/api/sprints/{s1['id']}/start").status_code == 409  # 已經啟動
 
-    # ---- 開發 → 送審 → 要求修改 → 再送審 → 通過（A：Leader 審查）----
-    assert post(team.lead, f"/api/tasks/{a}/start").status_code == 403  # 不是負責人
-    assert post(team.bot, f"/api/tasks/{a}/start").json()["state"] == "IN_PROGRESS"
-    assert post(team.bot, f"/api/tasks/{a}/start").status_code == 409  # 已經在開發
-    sent = post(team.bot, f"/api/tasks/{a}/review", DELIVERY)
-    assert sent.status_code == 200, sent.json()
-    assert (sent.json()["state"], sent.json()["reviewerId"]) == ("IN_REVIEW", team.lead_id)
-    assert sent.json()["delivery"]["prUrl"] == DELIVERY["prUrl"]
-    assert post(team.bot, f"/api/tasks/{a}/review/approve", {}).status_code == 403  # 負責人不能審查自己
-    assert post(team.lead, f"/api/tasks/{a}/review/request-changes", {"note": " "}).status_code == 422
-    changes = post(team.lead, f"/api/tasks/{a}/review/request-changes", {"note": "缺少錯誤處理"})
-    assert (changes.json()["state"], changes.json()["reviewerId"]) == ("IN_PROGRESS", None)
-    assert any(n["text"] == "要求修改：缺少錯誤處理" for n in client.get("/api/notifications", headers=team.bot).json())
-    post(team.bot, f"/api/tasks/{a}/review", DELIVERY)
-    approved = post(team.lead, f"/api/tasks/{a}/review/approve", {})
-    assert approved.json() == {"completed": True, "approvals": 0, "required": 0}
-    assert team.state(a) == "DONE"
-
-    # ---- B：公共池，Leader 認領後通過；負責人不能認領 ----
-    post(team.bot, f"/api/tasks/{b}/start")
-    post(team.bot, f"/api/tasks/{b}/review", DELIVERY)
-    pool = [n for n in client.get("/api/notifications", headers=team.lead).json() if n["type"] == "pool"]
-    assert [n["taskId"] for n in pool] == [b]
-    assert post(team.bot, f"/api/tasks/{b}/review/claim").status_code == 403
-    assert post(team.lead, f"/api/tasks/{b}/review/approve", {}).status_code == 403  # 還沒認領
-    claimed = post(team.lead, f"/api/tasks/{b}/review/claim")
-    assert claimed.json()["reviewerId"] == team.lead_id
-    assert post(team.lead, f"/api/tasks/{b}/review/claim").status_code == 409  # 已被認領
-    assert post(team.lead, f"/api/tasks/{b}/review/approve", {}).json()["completed"] is True
-
-    # ---- C：Leader 自己的任務，指定 Hubot 審查 ----
-    post(team.lead, f"/api/tasks/{c}/start")
-    post(team.lead, f"/api/tasks/{c}/review", DELIVERY)
-    assert post(team.lead, f"/api/tasks/{c}/review/approve", {}).status_code == 403
-    assert post(team.bot, f"/api/tasks/{c}/review/approve", {}).json()["completed"] is True
+    # ---- 任務狀態由 GitHub 決定：看板上沒有開始開發、送審、審查的 API ----
+    for url in ("start", "review", "review/claim", "review/approve", "review/request-changes"):
+        assert post(team.bot, f"/api/tasks/{a}/{url}", {}).status_code in (404, 405), url
+    assert team.state(a) == "TODO"
+    # 模擬 GitHub 同步的結果：A、B、C 的 PR 合併，D 沒有進展
+    for task_id in (a, b, c):
+        force_state(db, task_id, "DONE", merged=True)
 
     # ---- 結束 Sprint 1：D 沒做完 ----
     assert post(team.bot, f"/api/sprints/{s1['id']}/end").status_code == 403
@@ -241,7 +206,6 @@ def test_full_flow_sprint_1_to_sprint_2(db: Session) -> None:
         d: "TODO",
         e: "TODO",
     }
-    assert db.scalar(select(NotificationRow).where(NotificationRow.text == "審查通過，任務已完成")) is not None
 
 
 def test_start_sprint_defers_unfinished_task_marked_defer(db: Session) -> None:
@@ -295,21 +259,6 @@ def test_negotiate_returns_task_to_leader(db: Session) -> None:
     assert db.scalar(select(TaskRow.negotiation).where(TaskRow.code == x))["reason"] == "點數太高，建議拆小"
 
 
-def test_target_review_by_named_member(db: Session) -> None:
-    team = Team()
-    s1 = team.sprint("Sprint 1", "2026-12-01", "2026-12-14")
-    # 只有指定的成員（Hubot）能審查；規則 all 要求每位指定的人都同意，這裡只指定一位
-    x = team.task("需要 Hubot 審查", team.lead_id, 3, {"mode": "target", "targets": [team.hubot_id], "rule": "all"})
-    post(team.lead, "/api/tasks/drafts/approve")
-    post(team.lead, f"/api/tasks/{x}/accept")
-    post(team.lead, f"/api/sprints/{s1['id']}/start")
-    post(team.lead, f"/api/tasks/{x}/start")
-    post(team.lead, f"/api/tasks/{x}/review", DELIVERY)
-    res = post(team.bot, f"/api/tasks/{x}/review/approve", {})
-    assert res.json() == {"completed": True, "approvals": 1, "required": 1}
-    assert team.state(x) == "DONE"
-
-
 def test_lifecycle_endpoints_need_membership(db: Session) -> None:
     team = Team()
     team.sprint("Sprint 1", "2026-12-01", "2026-12-14")
@@ -318,7 +267,7 @@ def test_lifecycle_endpoints_need_membership(db: Session) -> None:
         make_token(sub="5f0c6a8e-1d2b-4c3a-9e8f-000000000999", github_id=1999, login="x", email="x@e.com")
     )
     h = {**stranger, "X-Project-Id": team.lead["X-Project-Id"]}
-    for url in (f"/api/tasks/{x}/accept", f"/api/tasks/{x}/start", "/api/sprints/1/start", "/api/sprints/1/end"):
+    for url in (f"/api/tasks/{x}/accept", f"/api/tasks/{x}/negotiate", "/api/sprints/1/start", "/api/sprints/1/end"):
         assert post(h, url).status_code == 403, url
         assert post({}, url).status_code == 401, url
     assert db.scalar(select(TaskRow.state).where(TaskRow.code == x)) == "DRAFT"

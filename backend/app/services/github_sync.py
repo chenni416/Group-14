@@ -7,17 +7,19 @@
 1. 列出 repo 的 branch，依命名規則（feat/S221-xxx → S-221）對應到任務
 2. 每個任務 branch 用 compare 讀取相對於預設 branch 多出的 commit，寫入 github_commits
 3. 列出 PR，寫入 github_pull_requests；對應到任務的 PR 另外讀取變更檔案、審查結果、CI
-4. 推進任務狀態（每個任務只套用第一條符合的規則）：
-   - PR 合併到預設 branch → DONE（completion_source = github_merge），只觸發一次
-   - 有未關閉、不是草稿的 PR，任務在 TODO／IN_PROGRESS → 自動填入交付內容並送審（IN_REVIEW）
-     例外：審查者要求修改之後還沒有新的 commit，不會再自動送審
-   - branch 上有 commit，任務在 TODO → IN_PROGRESS
-   規劃中（還沒進入 Sprint 看板）與已延後的任務不會被移動
+4. 任務狀態完全由 GitHub 決定（derive_state，每次同步重新計算，可以往前也可以往回）：
+   - PR 合併到預設 branch → DONE（completion_source = github_merge），只觸發一次，之後不再變動
+   - 有未關閉、不是草稿的 PR → IN_REVIEW；但審查者在 GitHub 上要求修改（changes_requested）→ IN_PROGRESS，
+     推新的 commit 後 GitHub 的審查狀態會重新計算，有人再核准或新審查沒有要求修改時回到 IN_REVIEW
+   - branch 上有 commit，或有草稿 PR、被關閉沒合併的 PR → IN_PROGRESS
+   - 什麼都沒有 → TODO
+   規劃中（還沒進入 Sprint 看板）、已延後與已完成的任務不會被移動。看板上沒有手動改狀態的按鈕，Active Board 只顯示結果
 
 狀態變更改在 MemoryStore 上，由 ProjectStore 在請求結束時寫回，和成員手動操作走同一套規則與通知。
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -35,10 +37,9 @@ from app.repo.memory import MemoryStore
 from app.schemas.acceptance import DeliverableItem, Delivery
 from app.schemas.github import BranchCommit, SyncResult, TaskCommits, TaskTransition
 from app.schemas.task import Task
-from app.services.task_lifecycle import send_to_review
 
 BOARD_STATES = ("TODO", "IN_PROGRESS", "IN_REVIEW")
-"""會被同步推進的狀態；DONE、DEFERRED 與規劃中的狀態不動"""
+"""會依 GitHub 同步調整的狀態；DONE、DEFERRED 與規劃中的狀態不動"""
 
 _CHECKS_TEXT = {"passed": "CI 通過", "failed": "CI 失敗", "pending": "CI 執行中"}
 
@@ -220,40 +221,59 @@ def _fill_detail(row: PullRequestRow, detail: client.PullRequestDetail) -> None:
 # ---------- 任務狀態 ----------
 
 
+def _merged_pr(prs: Sequence[PullRequestRow], default_branch: str) -> PullRequestRow | None:
+    return next(
+        (p for p in prs if p.state == "merged" and p.base_branch == default_branch and not p.completed_task), None
+    )
+
+
+def derive_state(prs: Sequence[PullRequestRow], default_branch: str, *, has_commits: bool) -> tuple[str, str]:
+    """由 GitHub 上的事實決定任務該在哪個狀態，回傳（狀態，原因）。不讀寫資料庫，可以單獨測試
+
+    prs 是這個任務 branch 的 PR；has_commits 是 branch 相對預設 branch 有沒有多出 commit。
+    合併進預設 branch 的 PR 如果已經處理過（completed_task），不會再觸發一次完成。
+    """
+    merged = _merged_pr(prs, default_branch)
+    if merged is not None:
+        return "DONE", f"PR #{merged.number} 已合併到 {default_branch}"
+    open_pr = next((p for p in reversed(prs) if p.state == "open" and not p.draft), None)
+    if open_pr is not None:
+        if open_pr.review_state == "changes_requested":
+            return "IN_PROGRESS", f"PR #{open_pr.number} 在 GitHub 上被要求修改"
+        return "IN_REVIEW", f"偵測到 PR #{open_pr.number}"
+    if prs:
+        return "IN_PROGRESS", "branch 有草稿 PR 或沒有合併的 PR"
+    if has_commits:
+        return "IN_PROGRESS", "branch 上有 commit"
+    return "TODO", "branch 上還沒有 commit"
+
+
 def _advance_tasks(ctx: _Context, prs: list[PullRequestRow]) -> None:
     code_of = {v: k for k, v in ctx.task_ids.items()}
     prs_of: dict[str, list[PullRequestRow]] = {}
     for pr in sorted(prs, key=lambda r: r.opened_at):
         prs_of.setdefault(code_of[pr.task_id], []).append(pr)  # type: ignore[index]
-    latest_commit = dict(
-        ctx.db.execute(
-            select(CommitRow.task_id, func.max(CommitRow.committed_at))
+    has_commits = set(
+        ctx.db.scalars(
+            select(CommitRow.task_id)
             .where(CommitRow.project_id == ctx.project.id, CommitRow.task_id.is_not(None))
-            .group_by(CommitRow.task_id)
-        ).all()
+            .distinct()
+        )
     )
     for code, task in ctx.store.tasks.items():
         if task.state not in BOARD_STATES or code not in ctx.task_ids:
             continue
         task_prs = prs_of.get(code, [])
-        last_commit = latest_commit.get(ctx.task_ids[code])
-        merged = next(
-            (
-                p
-                for p in task_prs
-                if p.state == "merged" and p.base_branch == ctx.default_branch and not p.completed_task
-            ),
-            None,
-        )
+        target, reason = derive_state(task_prs, ctx.default_branch, has_commits=ctx.task_ids[code] in has_commits)
         open_pr = next((p for p in reversed(task_prs) if p.state == "open" and not p.draft), None)
-        if merged is not None:
+        merged = _merged_pr(task_prs, ctx.default_branch)
+        if target == "DONE" and merged is not None:
             _complete(ctx, task, merged)
-        elif open_pr is not None and task.state in ("TODO", "IN_PROGRESS"):
-            _submit(ctx, task, open_pr, last_commit)
-        elif open_pr is not None and task.state == "IN_REVIEW" and task.delivery and task.delivery.auto:
-            task.delivery = _delivery(task, open_pr, auto=True)  # 自動送審的交付內容跟著 PR 更新
-        elif last_commit is not None and task.state == "TODO":
-            _move(ctx, task, "IN_PROGRESS", "branch 上有新的 commit")
+            continue
+        if open_pr is not None and (task.delivery is None or task.delivery.auto):
+            task.delivery = _delivery(task, open_pr, auto=True)  # 交付內容跟著 PR 更新（AI 檢查與畫面用）
+        if target != task.state:
+            _transition(ctx, task, target, reason, open_pr)
 
 
 def _record(ctx: _Context, task: Task, from_state: str, reason: str) -> None:
@@ -262,61 +282,45 @@ def _record(ctx: _Context, task: Task, from_state: str, reason: str) -> None:
     )
 
 
-def _move(ctx: _Context, task: Task, to: str, reason: str) -> None:
+def _transition(ctx: _Context, task: Task, to: str, reason: str, pr: PullRequestRow | None) -> None:
     from_state = task.state
     task.state = to  # type: ignore[assignment]
     _record(ctx, task, from_state, reason)
+    if from_state == "IN_REVIEW":
+        ctx.store.resolve_notifications(task.id, ["review", "pool"])  # 舊版留下的審查通知
+    if task.assignee_id and (to == "IN_REVIEW" or (from_state == "IN_REVIEW" and to == "IN_PROGRESS")):
+        ctx.store.notify(task.assignee_id, "info", task.id, "", f"{reason}，任務移到 {_STATE_TEXT[to]}")
+        if to == "IN_REVIEW" and pr is not None and pr.checks_state == "failed":
+            ctx.store.notify(task.assignee_id, "info", task.id, "", f"PR #{pr.number} 的 CI 未通過")
+
+
+_STATE_TEXT = {"TODO": "To Do", "IN_PROGRESS": "In Progress", "IN_REVIEW": "In Review", "DONE": "Done"}
 
 
 def _delivery(task: Task, pr: PullRequestRow, *, auto: bool) -> Delivery:
-    """以 PR 內容填入交付欄位；成員之前填過的內容保留"""
+    """以 PR 內容填入交付欄位；之前記錄的內容保留"""
     prev = task.delivery
     provided = {d.text: d.provided for d in prev.deliverables} if prev else {}
     checks = _CHECKS_TEXT.get(pr.checks_state, "")
+    same_pr = prev is not None and prev.auto and prev.pr_url == pr.url
     return Delivery(
         pr_url=pr.url,
         deliverables=[DeliverableItem(text=t, provided=provided.get(t, False)) for t in task.deliverables],
         test_note=(prev.test_note if prev and prev.test_note and not prev.auto else checks),
         unfinished=prev.unfinished if prev else "",
         questions=prev.questions if prev else "",
-        submitted_at=_now().isoformat(timespec="seconds"),
+        # 同一個 PR 只是重新同步時保留第一次偵測到的時間，不讓每次同步都改動這筆資料
+        submitted_at=prev.submitted_at if same_pr and prev else _now().isoformat(timespec="seconds"),
         auto=auto,
     )
-
-
-def _changes_requested_since(ctx: _Context, task: Task, last_commit: datetime | None) -> bool:
-    """審查者要求修改之後，branch 還沒有新的 commit"""
-    asked = [r.at for r in ctx.store.records if r.task_id == task.id and r.decision == "changes"]
-    if not asked:
-        return False
-    latest = max(datetime.fromisoformat(a) for a in asked)
-    return last_commit is None or last_commit <= latest
-
-
-def _submit(ctx: _Context, task: Task, pr: PullRequestRow, last_commit: datetime | None) -> None:
-    if _changes_requested_since(ctx, task, last_commit):
-        return
-    if task.state == "TODO":
-        _move(ctx, task, "IN_PROGRESS", f"偵測到 PR #{pr.number}")
-    previous = task.delivery
-    task.delivery = _delivery(task, pr, auto=True)
-    try:
-        # 和成員手動送審相同：依 Review 策略通知審查者；CI 沒過時仍然送審，但通知裡要讓審查者先知道
-        send_to_review(ctx.store, task, extra="，CI 未通過" if pr.checks_state == "failed" else "")
-    except ApiError as exc:
-        # 找不到審查者等情況：停在 IN_PROGRESS，讓負責人處理
-        task.delivery = previous
-        ctx.result.warnings.append(f"{task.id}：偵測到 PR #{pr.number}，但無法自動送審（{exc.message}）")
-        return
-    _record(ctx, task, "IN_PROGRESS", f"偵測到 PR #{pr.number}，已自動送審")
-    if task.assignee_id:
-        ctx.store.notify(task.assignee_id, "info", task.id, "", f"偵測到 PR #{pr.number}，已自動送審")
 
 
 def _complete(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
     if task.delivery is None:
         task.delivery = _delivery(task, pr, auto=True)
-    _move(ctx, task, "DONE", f"PR #{pr.number} 已合併到 {ctx.default_branch}")
+    from_state = task.state
+    task.state = "DONE"
+    _record(ctx, task, from_state, f"PR #{pr.number} 已合併到 {ctx.default_branch}")
     task.completion_source = "github_merge"
     pr.completed_task = True
     row = ctx.db.get(TaskRow, ctx.task_ids[task.id])
@@ -327,14 +331,8 @@ def _complete(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
         row.completion_source = "github_merge"
         row.completed_by_pull_request_id = pr.id
     ctx.store.resolve_notifications(task.id, ["review", "pool"])
-    # 合併就完成，沒有經過審查：負責人收到一般通知，Leader 另外被提醒可以補審查（任務頁的「補審查」按鈕）
     if task.assignee_id:
         ctx.store.notify(task.assignee_id, "info", task.id, "", f"PR #{pr.number} 已合併，任務自動完成")
-    for m in ctx.store.members:
-        if m.role == "Leader" and m.id != task.assignee_id:  # 負責人自己是 Leader 時只收一則（也不能審查自己的任務）
-            ctx.store.notify(
-                m.id, "info", task.id, "", f"PR #{pr.number} 已合併，任務自動完成，但還沒有經過審查。可以到任務頁補審查"
-            )
 
 
 # ---------- 查詢 ----------
