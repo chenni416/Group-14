@@ -21,6 +21,8 @@ SCHEMA_FIELDS: dict[str, list[type]] = {
     "context_chat": [s.LlmChat],
     "acceptance_check": [s.LlmAcItem],
     "branch_match": [s.LlmBranchMatch],
+    "task_overlap_check": [s.LlmOverlap, s.LlmOverlapFinding, s.LlmPrerequisite],
+    "branch_task_draft": [s.LlmBranchTask, s.LlmOverlapFinding, s.LlmPrerequisite],
     "sprint_goal": [s.LlmSprintGoal],
 }
 

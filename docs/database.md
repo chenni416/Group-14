@@ -389,7 +389,7 @@ AI 指派時會計算「上一輪帶入的工作量」：上一輪 `carry = true
 | `completed_at` | timestamptz | | | 任務變成完成的那一刻由 `db_store` 寫入；燃盡圖用它算每天完成的點數。這個欄位上線前就完成的任務是空的，燃盡圖改用 `updated_at` |
 | `completion_source` | text | | | `review`（系統內審查通過）、`github_merge`（PR 合併自動完成） |
 | `completed_by_pull_request_id` | uuid | | | 觸發自動完成的 PR → `github_pull_requests.id`（SET NULL） |
-| `created_at`、`updated_at` | timestamptz | ✓ | `now()` | |
+| `created_at`、`updated_at` | timestamptz | ✓ | `now()` | `created_at`：燃盡圖用它的當地日期判斷任務哪一天加入 Sprint（中途新增不改寫過去）；新增任務的「15 秒內重複送出」保護也用它（`services/task_guard.py`） |
 
 前端的 `Task.pr` 由這個任務最新的一筆 `github_pull_requests` 組成，不另外存。
 
@@ -547,7 +547,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `ai_reason` | text | ✓ | `''` | AI 給的一句理由 |
 | `ai_checked_at` | timestamptz | | | AI 檢查（同步）時間，畫面顯示用 |
 | `ai_commit_sha` | text | | | AI 檢查時 PR 的 head commit，用來判斷結果是否過期 |
-| `ai_added` | boolean | ✓ | `false` | 這條條件是新 branch 的 AI 檢查加的（畫面標示「AI 新增」，`Task.aiAddedCriteria`）；這種條件還沒有 AI 驗收判斷時 `ai_verdict` 為 NULL；有人改寫這一條後歸零 |
+| `ai_added` | boolean | ✓ | `false` | 這條條件是新 branch 的 AI 檢查加的，或新增任務時使用者收下了 AI 依 branch 整理的條件（`aiAddedCriteria`）（畫面標示「AI 新增」，`Task.aiAddedCriteria`）；這種條件還沒有 AI 驗收判斷時 `ai_verdict` 為 NULL；有人改寫這一條後歸零 |
 | `updated_at` | timestamptz | ✓ | `now()` | |
 
 目前用位置對應驗收條件；之後 Leader 可以修改驗收條件時，會再加上穩定的條件 id 與版本紀錄。
@@ -625,7 +625,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 
 ### GitHub 相關資料表
 
-`github_installations`、`github_pull_requests`、`github_commits`、`github_webhook_events`、`github_branch_checks` 的欄位與用途，依 [docs/github.md](github.md) 第 3 節的規格建立，這裡不重複列出。`github_pull_requests.task_id` 指向 `tasks.id`（SET NULL），由後端依 `task_code` 對應。
+`github_installations`、`github_pull_requests`、`github_commits`、`github_webhook_events`、`github_branch_checks` 的欄位與用途，依 [docs/github.md](github.md) 第 3 節的規格建立，這裡不重複列出（`status` 含 `task_created`：已依這個 branch 建立任務，見 github.md 9.7）。`github_pull_requests.task_id` 指向 `tasks.id`（SET NULL），由後端依 `task_code` 對應。
 
 ---
 
@@ -647,7 +647,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | 回顧 | `retros`、`retro_entries`、`retro_actions` | ✅ 已接上：第一次寫入時才建立，結束後唯讀 |
 | 問題回報（Blocker） | `issues`、`issue_responses` | ✅ 已接上：回報時推薦處理人並通知 |
 | 提案、留言 | `proposals`、`proposal_comments`、`task_comments` | ✅ 已接上：提案決策可寫入延續事項，留言 @ 會通知 |
-| 燃盡圖 | `tasks.completed_at` | ✅ 已接上：以當地工作日計算 |
+| 燃盡圖 | `tasks.completed_at`、`tasks.created_at` | ✅ 已接上：以當地工作日計算；Sprint 進行中新增的任務（`created_at` 在第一天之後）從新增那天起才算進範圍，不會改寫過去的日子 |
 | repo 綁定 | `projects.github_*`、`github_installations` | ✅ 已接上 |
 | PR、commit 同步與 webhook | `github_pull_requests`、`github_commits`、`github_webhook_events` | ✅ 手動同步已接上（`POST /github/sync`）；⏳ webhook 尚未實作；`Task.pr` 只讀 |
 
@@ -666,6 +666,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 |---|---|
 | Story 審核階段的草稿 | 目前只存在前端，重新整理會消失；如果需要保存，再新增資料表 |
 | Supabase Storage | 文件的 bucket（`documents`）尚未建立，實作上傳時設定；刪除文件、Sprint 或專案時也要另外清檔案 |
+| 燃盡圖的範圍 | 系統沒有記錄「Sprint 實際啟動的時間」，在 Sprint 第一天之後、啟動之前（還在規劃）建立的任務也會被當成中途新增 |
 | 燃盡圖的歷史 | 任務延續到下一個 Sprint 時 `sprint_id` 會改成新的 Sprint，之後再看舊 Sprint 的燃盡圖，總點數會少了延續出去的任務；要保持當時的樣子需要另外保存每日快照 |
 | GitHub 合併 PR 自動完成任務 | 尚未實作；實作時要一併寫入 `completed_at` 與 `completion_source = github_merge` |
 | 專案沒有 Leader | Leader 的帳號被刪除時，專案會沒有 Leader；需要決定如何處理（例如自動指派最早加入的成員） |

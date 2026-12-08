@@ -70,6 +70,7 @@ export const httpServices: Services = {
     dependencies: (id) => data(http.get(`/sprints/${id}/dependencies`)),
     generateGoal: (id) => data(http.post(`/sprints/${id}/goal/generate`, undefined, AI_REQUEST)),
     addTask: (id, input) => data(http.post(`/sprints/${id}/tasks`, input)),
+    checkNewTask: (id, input) => data(http.post(`/sprints/${id}/tasks/check`, input)),
   },
   tasks: {
     list: () => data(http.get('/tasks')),
@@ -173,5 +174,6 @@ export const httpServices: Services = {
     taskCommits: (taskId) => data(http.get(`/tasks/${taskId}/commits`)),
     branchChecks: () => data(http.get('/github/branch-checks')),
     recheckBranchCheck: (id) => data(http.post(`/github/branch-checks/${id}/recheck`)),
+    createTaskFromBranch: (id) => data(http.post(`/github/branch-checks/${id}/create-task`)),
   },
 };

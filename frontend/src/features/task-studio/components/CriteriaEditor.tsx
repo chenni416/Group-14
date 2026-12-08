@@ -107,7 +107,7 @@ export function CriteriaHistory({ changes, memberMap }: { changes: CriteriaChang
   if (!changes.length) return null;
   return (
     <Card className="p-5">
-      <details open>
+      <details>
         <summary className="cursor-pointer text-sm font-medium text-gray-700">驗收條件的修改紀錄（{changes.length}）</summary>
         <ul className="mt-4 space-y-3">
           {changes.map((c) => (

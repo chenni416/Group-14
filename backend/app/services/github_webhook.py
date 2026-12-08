@@ -85,6 +85,32 @@ def _sync(db: Session, project_id: uuid.UUID) -> github_sync.SyncResult:
     return result
 
 
+def sync_now(project_id: uuid.UUID) -> None:
+    """新增任務（填了 branch）之後立刻同步一次，不用等下一次 push 或 PR 事件。
+
+    成員填的是「已經存在、已經有 commit 或 PR」的 branch 時，GitHub 不會再送事件，沒有這一步任務會一直停在 To Do。
+    和 webhook、「同步 GitHub」按鈕走同一套（同步後續一樣會請 AI 檢查新 branch）。背景工作：專案沒有連結 GitHub、
+    GitHub 或資料庫暫時有問題都只記錄，不影響已經成功的新增
+    """
+    session = get_sessionmaker()
+    try:
+        with session() as db:
+            try:
+                result = _sync(db, project_id)
+            except Exception:
+                db.rollback()
+                raise
+    except ApiError as exc:
+        log.info("新增任務後同步 %s 沒有執行：%s", project_id, exc.message)
+        return
+    except Exception:  # noqa: BLE001 - 背景工作：任何錯誤都只記錄
+        log.exception("新增任務後同步專案 %s 失敗", project_id)
+        return
+    if result.new_commit_tasks:
+        auto_check.run(project_id, list(result.new_commit_tasks))
+    branch_check.run(project_id)
+
+
 def _error_text(exc: Exception) -> str:
     return exc.message if isinstance(exc, ApiError) else f"{type(exc).__name__}: {exc}"
 

@@ -2,11 +2,15 @@ import { Sparkles, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, IconButton, SegmentedControl, StatusBadge } from '@/components/ui';
+import { AddedTaskMark } from '@/components/domain/AddedTaskMark';
 import { AiAddedMark } from '@/components/domain/AiAddedMark';
+import { DeleteAddedTask } from '@/components/domain/DeleteAddedTask';
+import { ExtensionTaskMark } from '@/components/domain/ExtensionTaskMark';
 import { TaskBranchLink } from '@/components/domain/TaskBranchLink';
 import { useCurrentUser, useMemberMap, useProject, useSprints, useTasks } from '@/hooks/queries';
 import { useIssues } from '@/hooks/useCollab';
 import { defaultTab, useTaskDrawer, type DrawerTab } from '@/hooks/useTaskDrawer';
+import { canDeleteAddedTask } from '@/lib/addedTask';
 import { cn } from '@/lib/cn';
 import { isOpenIssue } from '@/lib/collab';
 import { SpecCriteria } from './components/SpecCriteria';
@@ -81,6 +85,8 @@ export function TaskStudioDrawer() {
                     被阻礙
                   </Badge>
                 )}
+                <ExtensionTaskMark epic={task.epic} />
+                <AddedTaskMark epic={task.epic} story={task.story} added={task.added} />
                 <AiAddedMark count={task.aiAddedCriteria?.length} />
                 {task.origin === 'ai' && (
                   <Badge tone="violet">
@@ -129,6 +135,11 @@ export function TaskStudioDrawer() {
 
         <footer className="border-t border-gray-100 bg-canvas px-4 py-3 sm:px-6">
           <TaskActionBar task={task} userId={me.id} members={members} />
+          {canDeleteAddedTask(task, me, sprint) && (
+            <div className="mt-2 flex justify-end">
+              <DeleteAddedTask task={task} onDeleted={close} />
+            </div>
+          )}
         </footer>
       </section>
     </div>,

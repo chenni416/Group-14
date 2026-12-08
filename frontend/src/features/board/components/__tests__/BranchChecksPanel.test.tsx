@@ -9,16 +9,17 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/services';
 import { deferred } from '@/test/deferred';
-import { ApiError, type BranchCheck, type BranchCheckStatus } from '@/types';
+import { ApiError, type BranchCheck, type BranchCheckStatus, type CreateTaskFromBranchResult, type Task } from '@/types';
 import { BranchChecksPanel } from '../BranchChecksPanel';
 
 vi.mock('@/services', () => ({
   USE_MOCK: false,
-  api: { github: { branchChecks: vi.fn(), recheckBranchCheck: vi.fn() } },
+  api: { github: { branchChecks: vi.fn(), recheckBranchCheck: vi.fn(), createTaskFromBranch: vi.fn() } },
 }));
 
 const list = vi.mocked(api.github.branchChecks);
 const recheck = vi.mocked(api.github.recheckBranchCheck);
+const createTask = vi.mocked(api.github.createTaskFromBranch);
 
 const make = (status: BranchCheckStatus, over: Partial<BranchCheck> = {}): BranchCheck => ({
   id: `bc-${status}`,
@@ -47,6 +48,7 @@ const ALL: [BranchCheckStatus, string][] = [
   ['unassigned', '找不到對應成員'],
   ['failed', '檢查失敗'],
   ['unclear', '無法判斷'],
+  ['task_created', '已建立任務'],
 ];
 
 function renderPanel(ui: ReactNode = <BranchChecksPanel onOpenTask={() => {}} />) {
@@ -58,6 +60,7 @@ describe('BranchChecksPanel（新 branch 檢查）', () => {
   beforeEach(() => {
     list.mockReset();
     recheck.mockReset();
+    createTask.mockReset();
   });
 
   it('每種狀態都顯示文字標籤（不只靠顏色）、branch 連結與理由', async () => {
@@ -156,6 +159,17 @@ describe('BranchChecksPanel（新 branch 檢查）', () => {
     expect(recheck).toHaveBeenCalledTimes(2);
   });
 
+  it('重新檢查被限制次數（429）：顯示「太頻繁、請等一分鐘」，仍然可以再試', async () => {
+    list.mockResolvedValue([make('failed')]);
+    recheck.mockRejectedValueOnce(new ApiError('AI 服務目前較忙碌，請稍後再試', 429, 'AI_RATE_LIMITED'));
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /重新檢查/ }));
+    expect(await screen.findByText(/AI 服務目前較忙碌/)).toBeInTheDocument();
+    expect(screen.getByText('AI 檢查太頻繁了，請等一分鐘再試')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /再試一次/ })).toBeEnabled();
+  });
+
   it('讀取列表失敗：顯示錯誤，按「再試一次」重新讀取', async () => {
     list.mockRejectedValueOnce(new ApiError('讀取失敗', 500, 'INTERNAL')).mockResolvedValueOnce([make('linked')]);
     const user = userEvent.setup();
@@ -164,5 +178,143 @@ describe('BranchChecksPanel（新 branch 檢查）', () => {
     expect(await screen.findByText('讀取檢查結果失敗')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '再試一次' }));
     expect(await screen.findByText('已連結任務')).toBeInTheDocument();
+  });
+
+  describe('從 branch 建立任務', () => {
+    const created = (over: Partial<CreateTaskFromBranchResult> = {}): CreateTaskFromBranchResult => ({
+      task: { id: 'S-301', title: '登入頁改版', epic: '延伸任務' } as Task,
+      check: make('task_created', { matchedTaskId: 'S-301' }),
+      overlaps: [],
+      usedFallback: false,
+      ...over,
+    });
+
+    it('只有找不到對應成員（unassigned）與無法判斷（unclear）的 branch 有「建立任務」', async () => {
+      list.mockResolvedValue(ALL.map(([st]) => make(st)));
+      renderPanel();
+      await screen.findByText('已建立任務');
+      expect(screen.getAllByRole('button', { name: /^建立任務：/ })).toHaveLength(2);
+      expect(screen.getByRole('button', { name: '建立任務：feat/unassigned-branch' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '建立任務：feat/unclear-branch' })).toBeInTheDocument();
+      for (const st of ['pending', 'linked', 'criteria_added', 'conflict', 'needs_attention', 'failed', 'task_created']) {
+        expect(screen.queryByRole('button', { name: `建立任務：feat/${st}-branch` })).toBeNull();
+      }
+    });
+
+    it('建立成功：呼叫 API、顯示新任務連結，點任務會開啟詳情，並重新讀取列表', async () => {
+      list.mockResolvedValue([make('unassigned')]);
+      createTask.mockResolvedValueOnce(created());
+      const onOpenTask = vi.fn();
+      const user = userEvent.setup();
+      renderPanel(<BranchChecksPanel onOpenTask={onOpenTask} />);
+
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unassigned-branch' }));
+      expect(createTask).toHaveBeenCalledWith('bc-unassigned');
+      expect(await screen.findByText(/已建立延伸任務/)).toBeInTheDocument();
+      expect(screen.getByText(/沒有更改 branch 名稱/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'S-301' }));
+      expect(onOpenTask).toHaveBeenCalledWith('S-301');
+      await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
+    });
+
+    it('建立中：只有那一筆停用，不能重複送出', async () => {
+      list.mockResolvedValue([make('unassigned'), make('unclear')]);
+      const pending = deferred<CreateTaskFromBranchResult>();
+      createTask.mockReturnValueOnce(pending.promise);
+      const user = userEvent.setup();
+      renderPanel();
+
+      const button = await screen.findByRole('button', { name: '建立任務：feat/unassigned-branch' });
+      await user.click(button);
+      expect(button).toBeDisabled();
+      expect(screen.getByRole('button', { name: '建立任務：feat/unclear-branch' })).toBeEnabled();
+      await user.click(button);
+      expect(createTask).toHaveBeenCalledTimes(1);
+
+      pending.resolve(created());
+      await waitFor(() => expect(button).toBeEnabled());
+    });
+
+    it('建立時 AI 發現重疊的任務：列出關係與理由，並說明不會修改別人的任務；AI 草擬不可用時說明改用 PR／commit', async () => {
+      list.mockResolvedValue([make('unclear')]);
+      createTask.mockResolvedValueOnce(
+        created({
+          usedFallback: true,
+          overlaps: [{ taskId: 'S-221', title: '雙欄介面', assigneeId: 'm2', relation: 'overlap', reason: '都在改規劃頁排版' }],
+        }),
+      );
+      const user = userEvent.setup();
+      renderPanel();
+
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unclear-branch' }));
+      expect(await screen.findByText('範圍重疊')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'S-221' })).toBeInTheDocument();
+      expect(screen.getByText('都在改規劃頁排版')).toBeInTheDocument();
+      expect(screen.getByText(/不會修改別人的任務/)).toBeInTheDocument();
+      expect(screen.getByText(/AI 草擬暫時無法使用/)).toBeInTheDocument();
+    });
+
+    it('AI 建議的前置任務已存成依賴：列出並說明只記在新任務上；舊版後端沒有這個欄位時不顯示', async () => {
+      list.mockResolvedValue([make('unassigned'), make('unclear')]);
+      createTask
+        .mockResolvedValueOnce(
+          created({
+            suggestedPrerequisites: [{ taskId: 'S-215', title: '登入 API', assigneeId: 'm2', state: 'IN_PROGRESS', reason: 'AI 建議' }],
+          }),
+        )
+        .mockResolvedValueOnce(created());
+      const onOpenTask = vi.fn();
+      const user = userEvent.setup();
+      renderPanel(<BranchChecksPanel onOpenTask={onOpenTask} />);
+
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unassigned-branch' }));
+      expect(await screen.findByText(/AI 建議的前置任務已加入/)).toBeInTheDocument();
+      expect(screen.getByText('登入 API')).toBeInTheDocument();
+      expect(screen.getByText(/不會修改別人的任務/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'S-215' }));
+      expect(onOpenTask).toHaveBeenCalledWith('S-215');
+
+      await user.click(screen.getByRole('button', { name: '建立任務：feat/unclear-branch' }));
+      await waitFor(() => expect(createTask).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getAllByText(/已建立延伸任務/)).toHaveLength(2));
+      expect(screen.getAllByText(/AI 建議的前置任務已加入/)).toHaveLength(1);
+    });
+
+    it('AI 檢查次數已達上限而改用 PR／commit 草擬：顯示說明與後端記錄的原因', async () => {
+      list.mockResolvedValue([make('unclear')]);
+      createTask.mockResolvedValueOnce(
+        created({ usedFallback: true, check: make('task_created', { matchedTaskId: 'S-301', reason: 'AI 檢查次數已達上限，標題改用 PR 標題。' }) }),
+      );
+      const user = userEvent.setup();
+      renderPanel();
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unclear-branch' }));
+      expect(await screen.findByText(/AI 檢查次數已達上限，標題改用 PR 標題。/)).toBeInTheDocument();
+      expect(screen.getByText(/AI 草擬暫時無法使用/)).toBeInTheDocument();
+    });
+
+    it('失敗（例如 403）：顯示後端的原因與「再試一次」，按下後成功', async () => {
+      list.mockResolvedValue([make('unassigned', { authorMemberId: 'm9' })]);
+      createTask
+        .mockRejectedValueOnce(new ApiError('只有 branch 的作者或 Leader 可以從這個 branch 建立任務', 403, 'FORBIDDEN'))
+        .mockResolvedValueOnce(created());
+      const user = userEvent.setup();
+      renderPanel();
+
+      await user.click(await screen.findByRole('button', { name: '建立任務：feat/unassigned-branch' }));
+      expect(await screen.findByText('建立任務沒有成功')).toBeInTheDocument();
+      expect(screen.getByText(/只有 branch 的作者或 Leader/)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: '再試一次建立任務：feat/unassigned-branch' }));
+      expect(await screen.findByText(/已建立延伸任務/)).toBeInTheDocument();
+      expect(screen.queryByText('建立任務沒有成功')).toBeNull();
+      expect(createTask).toHaveBeenCalledTimes(2);
+    });
+
+    it('已建立任務的 branch：顯示「新建立的任務」與任務連結', async () => {
+      list.mockResolvedValue([make('task_created', { matchedTaskId: 'S-301' })]);
+      renderPanel();
+      expect(await screen.findByText('新建立的任務：')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'S-301' })).toBeInTheDocument();
+    });
   });
 });

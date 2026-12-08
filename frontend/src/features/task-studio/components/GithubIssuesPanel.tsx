@@ -18,6 +18,7 @@ function Cell({
   title,
   taskId,
   viewHref,
+  branch,
   newHref,
   blockerHref,
   items,
@@ -27,6 +28,7 @@ function Cell({
   title: string;
   taskId: string;
   viewHref: string;
+  branch?: string;
   newHref: string;
   /** 只有 Issue 有：回報阻礙（自動加 blocked 標籤） */
   blockerHref?: string;
@@ -36,9 +38,9 @@ function Cell({
 }) {
   return (
     <Card className="flex flex-col gap-4 p-5" aria-label={title}>
-      <CardHeader title={title} description={`在 GitHub 的 ${title}，標題或內容寫上任務編號 ${taskId}`} className="mb-0" />
+      <CardHeader title={title} description={`在 GitHub 的 ${title}，標題或內容寫上任務編號 ${taskId}${branch ? ` 或 branch ${branch}` : ''}`} className="mb-0" />
       <div className="flex flex-wrap gap-2">
-        <a href={viewHref} target="_blank" rel="noreferrer" aria-label={`在 GitHub 查看 ${taskId} 的 ${title}`} className={button}>
+        <a href={viewHref} target="_blank" rel="noreferrer" aria-label={`在 GitHub 查看 ${taskId}${branch ? ` 或 branch ${branch}` : ''} 的 ${title}`} className={button}>
           <ExternalLink className="h-4 w-4" strokeWidth={1.75} aria-hidden />
           查看
         </a>
@@ -92,7 +94,7 @@ export function GithubIssuesPanel({
   issues?: GithubThread[];
   discussions?: GithubThread[];
 }) {
-  const links = taskGithubLinks(repoUrl, task.id);
+  const links = taskGithubLinks(repoUrl, task.id, task.branch);
   if (!links) {
     return (
       <Card>
@@ -105,6 +107,7 @@ export function GithubIssuesPanel({
       title="Issue"
       taskId={task.id}
       viewHref={links.issues}
+      branch={task.branch}
       newHref={links.newIssue}
       blockerHref={links.newBlocker}
       items={issues}
@@ -116,6 +119,7 @@ export function GithubIssuesPanel({
       title="Discussion"
       taskId={task.id}
       viewHref={links.discussions}
+      branch={task.branch}
       newHref={links.newDiscussion}
       items={discussions}
       icon={MessageSquare}

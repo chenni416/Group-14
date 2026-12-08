@@ -54,7 +54,7 @@ from app.repo.memory import MemoryStore
 from app.schemas.github import BranchCheck
 from app.schemas.member import Member
 from app.schemas.task import Task
-from app.services import criteria_change, github_sync
+from app.services import criteria_change, github_sync, task_overlap
 from app.services._render import block, task_text
 
 log = logging.getLogger(__name__)
@@ -247,11 +247,15 @@ class Facts:
 
 def _task_line(store: MemoryStore, t: Task) -> str:
     criteria = "；".join(t.acceptance_criteria[:3])
-    return f"{t.id} | {_name(store, t.assignee_id)} | {t.title} | 條件：{criteria or '（無）'}"
+    return (
+        f"{t.id} | {_name(store, t.assignee_id)} | {t.title} | 條件：{criteria or '（無）'}"
+        f" | 前置：{task_overlap.prerequisites_text(store, t)}"
+    )
 
 
-def render_user(store: MemoryStore, facts: Facts, author: Member | None) -> str:
-    branch = (
+def branch_text(facts: Facts) -> str:
+    """`<branch>` 區塊的內容：branch、作者、PR、commit 訊息與變更的檔案（依 branch 建立任務時也用同一份）"""
+    return (
         f"branch：{facts.branch}\n作者：{facts.author_login or '（不明）'}\n"
         f"PR：{('#' + str(facts.pr_number) + ' ' + (facts.pr_title or '')) if facts.pr_number else '（沒有 PR）'}\n"
         f"PR 說明：{facts.pr_body[:MAX_BODY] or '（無）'}\n"
@@ -260,6 +264,10 @@ def render_user(store: MemoryStore, facts: Facts, author: Member | None) -> str:
         + "\n變更的檔案：\n"
         + "\n".join(f"- {f}" for f in facts.files[:MAX_FILES])
     )
+
+
+def render_user(store: MemoryStore, facts: Facts, author: Member | None) -> str:
+    branch = branch_text(facts)
     tasks = active_tasks(store)
     own = [t for t in tasks.values() if author is not None and t.assignee_id == author.id]
     others = [t for t in tasks.values() if t not in own][:MAX_OTHER_TASKS]
@@ -297,20 +305,30 @@ def _busy_tasks(db: Session, project_id: uuid.UUID) -> set[str]:
 
 def _gather(db: Session, project: ProjectRow, row: CheckRow) -> Facts | None:
     """向 GitHub 讀 branch 的 commit 與變更檔案（一次 compare）；沒有 commit 回傳 None"""
+    return gather_facts(db, project, row.branch, row.repo_id)
+
+
+def gather_facts(db: Session, project: ProjectRow, branch: str, repo_id: int | None = None) -> Facts | None:
+    """向 GitHub 讀這個 branch 的 commit 與變更檔案（一次 compare），再從資料庫找它的 PR；沒有 commit 回傳 None。
+    GitHub 上找不到這個 branch 時會丟 ApiError（GITHUB_NOT_FOUND）。
+    新 branch 的 AI 檢查與「新增任務時填了 branch」的檢查（services/new_task_branch.py）共用"""
     token = client.installation_token(project.github_installation_id)  # type: ignore[arg-type]
     default = project.github_default_branch or "main"
-    commits, files = client.branch_compare(token, project.github_repo_full_name, default, row.branch)  # type: ignore[arg-type]
+    commits, files = client.branch_compare(token, project.github_repo_full_name, default, branch)  # type: ignore[arg-type]
     if not commits:
         return None
     pr = db.scalars(
         select(PullRequestRow)
-        .where(PullRequestRow.repo_id == row.repo_id, PullRequestRow.head_branch == row.branch)
+        .where(
+            PullRequestRow.repo_id == (repo_id if repo_id is not None else project.github_repo_id),
+            PullRequestRow.head_branch == branch,
+        )
         .order_by(PullRequestRow.opened_at.desc())
     ).first()
     logins = Counter(c.author_login for c in commits if c.author_login)
     author = pr.author_login if pr else (logins.most_common(1)[0][0] if logins else None)
     return Facts(
-        branch=row.branch,
+        branch=branch,
         author_login=author,
         pr_number=pr.number if pr else None,
         pr_title=pr.title if pr else None,
@@ -359,6 +377,8 @@ def check_branch(
             row = db.get(CheckRow, check_id)
             if row is None:
                 return None
+            if row.status == "task_created":  # 已經依這個 branch 建立任務了（services/branch_task.py）：不再檢查
+                return check_id
             project = github_sync._linked_project(db, project_id)  # noqa: SLF001
             linked = db.scalar(
                 select(TaskRow.code).where(TaskRow.project_id == project_id, TaskRow.branch == row.branch)

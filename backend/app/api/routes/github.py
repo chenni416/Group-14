@@ -19,13 +19,23 @@ from app.schemas.github import (
     BranchCheck,
     ChooseRepositoryInput,
     CompleteInstallationInput,
+    CreateTaskFromBranchResult,
     InstallUrl,
     LinkResult,
     SyncResult,
     TaskCommits,
     WebhookAck,
 )
-from app.services import auto_check, branch_check, github_link, github_sync, github_webhook, projects
+from app.services import (
+    ai_limits,
+    auto_check,
+    branch_check,
+    branch_task,
+    github_link,
+    github_sync,
+    github_webhook,
+    projects,
+)
 
 router = APIRouter(tags=["GitHub 整合"])
 
@@ -134,10 +144,29 @@ def recheck_branch_check(check_id: str, me: CurrentMember, db: Db, project_id: P
     cid = projects.parse_uuid(check_id)
     if cid is None:
         raise ApiError("找不到這個 branch 的檢查紀錄", status=404, code="NOT_FOUND")
-    branch_check.get_check(db, current, cid)  # 不是這個專案的 → 404
+    existing = branch_check.get_check(db, current, cid)  # 不是這個專案的 → 404
+    # 頻率限制：已經建立任務的 branch 不會再呼叫 AI，不算次數；其他每位成員每分鐘最多 ai_limits.AI_CALLS_PER_MINUTE 次
+    if existing.status != "task_created" and not ai_limits.allow_ai(me.id):
+        raise ApiError(ai_limits.LIMIT_TEXT, status=429, code="AI_RATE_LIMITED")
     branch_check.recheck(current, cid)
     db.expire_all()  # 檢查在另一個連線寫入結果，這個連線要重新讀取
     return branch_check.get_check(db, current, cid)
+
+
+@router.post(
+    "/github/branch-checks/{check_id}/create-task",
+    operation_id="github.createTaskFromBranch",
+    summary="依這個沒有對應任務的 branch 建立任務（專案成員都可以；AI 草擬標題與驗收條件，不會修改別人的任務）",
+    response_model=CreateTaskFromBranchResult,
+)
+def create_task_from_branch(
+    check_id: str, me: CurrentMember, db: Db, project_id: ProjectId = None
+) -> CreateTaskFromBranchResult:
+    current = projects.require_current_project_id(db, _member_id(me), project_id)
+    cid = projects.parse_uuid(check_id)
+    if cid is None:
+        raise ApiError("找不到這個 branch 的檢查紀錄", status=404, code="NOT_FOUND")
+    return branch_task.create_task(db, me, current, cid)
 
 
 # ---------- webhook ----------

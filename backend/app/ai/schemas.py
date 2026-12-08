@@ -165,6 +165,41 @@ class LlmBranchMatch(BaseModel):
     reason: str
 
 
+class LlmOverlapFinding(BaseModel):
+    """新任務與既有任務的關係（prompts/task_overlap_check.md、prompts/branch_task_draft.md 共用）"""
+
+    task_id: str
+    relation: Literal["duplicate", "overlap", "conflict"]
+    reason: str
+
+
+class LlmPrerequisite(BaseModel):
+    """新任務可能要等它先完成的任務（prompts/task_overlap_check.md、prompts/branch_task_draft.md 共用）"""
+
+    task_id: str
+    reason: str
+
+
+class LlmOverlap(BaseModel):
+    """新增任務前的重複檢查（prompts/task_overlap_check.md）"""
+
+    summary: str
+    findings: list[LlmOverlapFinding]
+    suggested_prerequisites: list[LlmPrerequisite]
+    suggested_criteria: list[str] = []
+    """依 `<branch>`（使用者填了 branch、讀得到它的 commit 與檔案時才有）整理的驗收條件；沒有 `<branch>` 時給空陣列"""
+
+
+class LlmBranchTask(BaseModel):
+    """依 branch 草擬的新任務（prompts/branch_task_draft.md）"""
+
+    title: str
+    description: str
+    criteria: list[str]
+    overlaps: list[LlmOverlapFinding]
+    suggested_prerequisites: list[LlmPrerequisite]
+
+
 class LlmChat(BaseModel):
     answer: str
     sources: list[str]

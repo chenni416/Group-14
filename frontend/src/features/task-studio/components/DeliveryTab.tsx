@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Badge, Callout, Card, CardHeader, EmptyState } from '@/components/ui';
 import { useProject } from '@/hooks/queries';
 import { useAcceptanceCheck, useAcceptanceRecords, useRunAcceptanceCheck } from '@/hooks/useCollab';
+import { useTaskCommits } from '@/hooks/useGithubSync';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { AC_VERDICT, TEST_STATUS } from '@/lib/collab';
 import { mention, relativeTime } from '@/lib/format';
@@ -169,16 +170,37 @@ function RecordsCard({ task, memberMap }: { task: Task; memberMap: Map<string, M
   );
 }
 
-/** 一行說明 CI 有沒有過、AI 目前判斷幾條符合 */
-function StatusStrip({ task, items }: { task: Task; items: AcceptanceItemState[] }) {
+const PR_STATE_LABEL = { open: '開啟中', merged: '已合併', closed: '已關閉' } as const;
+const REVIEW_LABEL = { approved: '已核准', changes_requested: '被要求修改', commented: '有留言', none: '' } as const;
+
+/**
+ * 驗收概況：一排小標籤，不用往下捲就知道 GitHub 上的進度（PR、CI、審查、commit 數）與 AI 目前判斷幾條符合。
+ * 放在驗收條件上方，詳細內容在下面的 Commits 與 Pull Request
+ */
+function Overview({ task, items, commits }: { task: Task; items: AcceptanceItemState[]; commits: number | null }) {
   const total = task.acceptanceCriteria.length;
   const met = items.filter((i) => i.ai === 'met').length;
   const mismatch = items.filter((i) => i.ai === 'mismatch').length;
   const checked = items.some((i) => i.ai);
-  const ci = task.pr?.tests;
-  if (!ci && !checked) return null;
+  const pr = task.pr;
+  const ci = pr?.tests;
+  const review = pr?.reviewState ? REVIEW_LABEL[pr.reviewState] : '';
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 text-sm text-gray-700" role="status">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-3 text-sm text-gray-700" role="status" aria-label="驗收概況">
+      {pr ? (
+        <Badge tone={pr.status === 'merged' ? 'violet' : pr.status === 'closed' ? 'neutral' : 'sky'} dot>
+          {pr.url ? (
+            <a href={pr.url} target="_blank" rel="noreferrer" className="hover:underline">
+              PR #{pr.number}
+            </a>
+          ) : (
+            <>PR #{pr.number}</>
+          )}
+          ・{pr.draft ? '草稿' : PR_STATE_LABEL[pr.status]}
+        </Badge>
+      ) : (
+        <Badge tone="neutral">還沒有 PR</Badge>
+      )}
       {ci === 'failed' && (
         <Badge tone="red">
           <XCircle className="h-3 w-3" strokeWidth={2} aria-hidden />
@@ -191,8 +213,14 @@ function StatusStrip({ task, items }: { task: Task; items: AcceptanceItemState[]
           CI 通過
         </Badge>
       )}
-      {checked && <span>AI 判斷 {met} / {total} 條符合</span>}
-      {mismatch > 0 && <span className="text-red-700">其中 {mismatch} 條可能不符</span>}
+      {review && (
+        <Badge tone={pr?.reviewState === 'changes_requested' ? 'orange' : 'neutral'}>審查：{review}</Badge>
+      )}
+      {commits !== null && <span className="text-xs text-gray-500">{commits} 個 commit</span>}
+      <span className="ml-auto flex flex-wrap items-center gap-x-3">
+        {checked ? <span>AI 判斷 {met} / {total} 條符合</span> : <span className="text-xs text-gray-500">AI 還沒有檢查</span>}
+        {mismatch > 0 && <span className="text-red-700">其中 {mismatch} 條可能不符</span>}
+      </span>
     </div>
   );
 }
@@ -205,6 +233,7 @@ export function DeliveryTab({ task, memberMap }: Props) {
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
   const showGithub = githubLinked && (BOARD_STATES as readonly string[]).includes(task.state);
+  const { data: commitData } = useTaskCommits(task.id, showGithub);
 
   // 團隊每位成員都可以請 AI 幫忙看（任何看板狀態）；有 PR 或交付內容 AI 才有東西可以看
   const board = (BOARD_STATES as readonly string[]).includes(task.state);
@@ -227,14 +256,14 @@ export function DeliveryTab({ task, memberMap }: Props) {
 
   return (
     <div className="space-y-6">
-      {/* 最上方：驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
+      {/* 1. 概況：一排標籤看完 GitHub 進度與 AI 判斷 */}
+      {board && <Overview task={task} items={items} commits={showGithub && commitData ? commitData.commits.length : null} />}
+      {/* 2. 驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
       <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
-      {board && <StatusStrip task={task} items={items} />}
-      <CriteriaHistory changes={criteriaChanges} memberMap={memberMap} />
       <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
-      {/* GitHub 的兩個區塊上下排列：上面 Commits（branch 上的提交，列表太長時在卡片內捲動），下面 Pull Request */}
+      {/* 3. GitHub 的兩個區塊上下排列：上面 Commits（branch 上的提交，列表太長時在卡片內捲動），下面 Pull Request */}
       <div className="space-y-6">
-        {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[24rem]" />}
+        {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[18rem]" />}
         {task.delivery ? (
           <DeliverySummary task={task} />
         ) : task.pr ? (
@@ -256,7 +285,9 @@ export function DeliveryTab({ task, memberMap }: Props) {
           </Card>
         )}
       </div>
+      {/* 4. 參考資料放最後，預設收合：AI 檢查細節、驗收條件的修改紀錄、驗收紀錄 */}
       {check && <CheckDetails check={check} />}
+      <CriteriaHistory changes={criteriaChanges} memberMap={memberMap} />
       <RecordsCard task={task} memberMap={memberMap} />
     </div>
   );
