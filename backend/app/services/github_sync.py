@@ -259,6 +259,9 @@ def _fill_detail(row: PullRequestRow, detail: client.PullRequestDetail) -> None:
 def _register_unmapped_branches(ctx: _Context) -> None:
     """第一次看到的 branch 記一筆待檢查（services/branch_check.py 在背景請 AI 檢查，每個 branch 只自動檢查一次）
 
+    不記錄的 branch：預設 branch、dependabot／renovate，以及最近一個 PR 已經合併的舊 branch
+    （第一次同步時 repo 裡已完成的 branch，不需要檢查）
+
     例外：原本對應到任務（已連結、已依它建立任務），但那個任務後來被刪除（`matched_task_id` 因為 ON DELETE SET NULL
     變成空）的 branch，現在又沒有任何任務對得上了：把那筆紀錄重設為待檢查，
     不然它會永遠停在「已建立任務」，這個 branch 的工作又看不到"""
@@ -296,6 +299,10 @@ def _register_unmapped_branches(ctx: _Context) -> None:
         if name in known:
             continue
         pr = prs.get(name)
+        if pr is not None and pr.state == "merged":
+            # 最近一個 PR 已經合併的舊 branch（第一次同步時 repo 裡一堆已完成的 branch）：工作已經完成，
+            # 不需要檢查它屬於哪個任務，也避免對舊 branch 花 AI 費用、對任務加條件或發出無意義的通知
+            continue
         inserted = ctx.db.execute(
             insert(BranchCheckRow)
             .values(

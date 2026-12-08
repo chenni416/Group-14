@@ -22,7 +22,7 @@ from app.models import Sprint as SprintRow
 from app.models import Task as TaskRow
 from app.services import branch_check
 from tests.auth_helpers import use_fake_supabase
-from tests.db.test_github_sync import T0, FakeGitHub, _commit, _count, _get, _linked_project, _state, _sync, _task
+from tests.db.test_github_sync import T0, FakeGitHub, _commit, _count, _get, _linked_project, _pr, _state, _sync, _task
 
 client = TestClient(app)
 
@@ -111,6 +111,26 @@ def test_sync_records_each_unmapped_branch_once(db: Session, fake: FakeGitHub, l
     second = _sync(db, pid)
     assert second.new_branches == []
     assert _count(db, GithubBranchCheck) == 1
+
+
+def test_branches_whose_last_pr_is_merged_are_not_recorded(db: Session, fake: FakeGitHub, llm: FakeBranchLlm) -> None:
+    """第一次同步時 repo 裡一堆已經完成（PR 已合併）的舊 branch：不記錄、不請 AI 檢查；還開著 PR 的 branch 照常記錄"""
+    from dataclasses import replace
+
+    _lh, _mh, pid, *_ = _setup(db, fake)
+    merged_at = T0
+    fake.branches["feat/old-login"] = [_login_commit("o1")]
+    fake.branches["feat/still-open"] = [_login_commit("p1")]
+    fake.prs = [
+        replace(_pr(50, "feat/old-login"), state="merged", merged_at=merged_at, closed_at=merged_at),
+        _pr(51, "feat/still-open"),
+    ]
+    result = _sync(db, pid)
+    assert sorted(result.new_branches) == sorted([BRANCH, "feat/still-open"])
+    assert {r.branch for r in _checks(db)} == {BRANCH, "feat/still-open"}
+    # 之後再同步也不會補記
+    assert _sync(db, pid).new_branches == []
+    assert "feat/old-login" not in {r.branch for r in _checks(db)}
 
 
 def test_mapped_branches_and_default_branch_are_not_recorded(db: Session, fake: FakeGitHub) -> None:
