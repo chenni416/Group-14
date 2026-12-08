@@ -73,7 +73,7 @@ describe('AddTaskDialog', () => {
   it('Leader 可以指派給別人，並提示負責人會收到通知', async () => {
     const user = userEvent.setup();
     renderDialog(LEAD);
-    expect(screen.getByText(/直接放進看板的 To Do/)).toBeInTheDocument();
+    expect(screen.getByText(/新增後會直接放進看板的 To Do，不需要負責人確認；之後狀態會依這個任務 branch 在 GitHub 上的 commit 與 PR 自動更新/)).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('負責人'), 'm2');
     expect(screen.getByText(/負責人會收到通知/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('標題'), '補錯誤訊息');
@@ -84,7 +84,7 @@ describe('AddTaskDialog', () => {
 
   it('規劃中的 Sprint：說明會直接算已接受', () => {
     renderDialog(LEAD, PLANNING);
-    expect(screen.getByText(/直接算已接受，啟動 Sprint 時一起進 To Do/)).toBeInTheDocument();
+    expect(screen.getByText(/直接算已接受，不需要負責人確認；啟動 Sprint 時一起進 To Do，之後狀態會依 GitHub 上的 commit 與 PR 自動更新/)).toBeInTheDocument();
   });
 
   describe('branch 名稱（選填）', () => {

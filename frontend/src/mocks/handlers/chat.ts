@@ -9,7 +9,7 @@ interface Reply {
 
 const strip = (q: string) => q.replace(/[？?。]/g, '');
 
-/** 規則式模擬專案脈絡助理的回覆 */
+/** 規則式模擬 Prompt AI 助理的回覆 */
 export function aiReply(task: TaskRecord, question: string): Reply {
   const d = task.domain;
   const testTool = d === 'FE' ? 'Vitest' : d === 'QA' ? 'Playwright' : 'pytest';

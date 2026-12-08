@@ -59,7 +59,7 @@ class PromptThread(Base):
 
 
 class TaskChatMessage(Base):
-    """task_chat_messages：Prompt Studio 裡與專案脈絡助理的對話"""
+    """task_chat_messages：Prompt Studio 裡與 Prompt AI 助理的對話"""
 
     __tablename__ = "task_chat_messages"
 

@@ -63,7 +63,7 @@ class PromptVersion:
 
 @dataclass
 class PromptThread:
-    """任務的 Living Prompt 版本紀錄與專案脈絡助理對話"""
+    """任務的 Living Prompt 版本紀錄與 Prompt AI 助理對話"""
 
     clarifications: list[PromptVersion] = field(default_factory=lambda: [PromptVersion()])
     """每個版本的內容；第 0 版沒有釐清結論，只有任務規格與全部驗收條件"""

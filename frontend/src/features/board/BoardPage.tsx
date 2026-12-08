@@ -109,17 +109,17 @@ export function BoardPage() {
             {view === 'board' && (
               <SegmentedControl<BoardFilter> options={FILTERS} value={boardFilter} onChange={setBoardFilter} aria-label="篩選" />
             )}
-            <BranchChecksButton />
-            <Button size="sm" onClick={() => navigate(`/sprints/${active.id}/brief`)}>
-              <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
-              Sprint 總覽
-            </Button>
             {active.status === 'active' && (
               <Button size="sm" onClick={addDialog.open}>
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                 新增任務
               </Button>
             )}
+            <BranchChecksButton />
+            <Button size="sm" onClick={() => navigate(`/sprints/${active.id}/brief`)}>
+              <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Sprint 總覽
+            </Button>
             {isLead(me) && active.status === 'active' && (
               <Button size="sm" variant="primary" onClick={endDialog.open}>
                 <Flag className="h-3.5 w-3.5" strokeWidth={1.75} />

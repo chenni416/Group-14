@@ -213,7 +213,7 @@ class Notification(ApiModel):
     """前往前要切換到的專案"""
 
 
-# ---------- Living Prompt 與專案脈絡助理 ----------
+# ---------- Living Prompt 與 Prompt AI 助理 ----------
 
 
 class ChatMessage(ApiModel):
