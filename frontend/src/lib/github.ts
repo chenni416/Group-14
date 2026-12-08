@@ -1,17 +1,30 @@
-/** 任務在 GitHub 上對應的 Issue 與 Discussion 搜尋頁（只瀏覽；問題與討論都在 GitHub 上進行） */
+/** 任務在 GitHub 上對應的 Issue 與 Discussion 連結（問題與討論都在 GitHub 上進行） */
 export interface TaskGithubLinks {
+  /** Issue：以任務編號搜尋 */
   issues: string;
+  /** Issue：開啟新增頁，標題預填任務編號 */
+  newIssue: string;
+  /** Discussion：以任務編號搜尋 */
   discussions: string;
+  /** Discussion：開啟新增頁，標題預填任務編號 */
+  newDiscussion: string;
 }
 
 /**
- * 以專案連結的 repo 網址與任務編號（例如 S-221）組出搜尋連結。
- * repo 網址不是 https://github.com/owner/name（尚未連結 repo、或格式不對）時回傳 null，畫面上就不顯示連結
+ * 以專案連結的 repo 網址與任務編號（例如 S-221）組出連結。
+ * repo 網址不是 https://github.com/owner/name（尚未連結 repo、或格式不對）時回傳 null，畫面上就不顯示
  */
 export function taskGithubLinks(repoUrl: string | null | undefined, taskId: string): TaskGithubLinks | null {
   const match = repoUrl?.trim().match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
   if (!match) return null;
   const base = `https://github.com/${match[1]}/${match[2]}`;
   const q = encodeURIComponent(taskId);
-  return { issues: `${base}/issues?q=${q}`, discussions: `${base}/discussions?discussions_q=${q}` };
+  const title = encodeURIComponent(`${taskId} `);
+  return {
+    issues: `${base}/issues?q=${q}`,
+    newIssue: `${base}/issues/new?title=${title}`,
+    discussions: `${base}/discussions?discussions_q=${q}`,
+    // Discussion 一定要選分類；General 是 GitHub 啟用 Discussions 時預設就有的分類
+    newDiscussion: `${base}/discussions/new?category=general&title=${title}`,
+  };
 }

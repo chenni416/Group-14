@@ -1,11 +1,9 @@
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import { Avatar, ProgressBar } from '@/components/ui';
-import { TaskGithubLinks } from '@/components/domain/TaskGithubLinks';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
 import { BOARD_STATES, type BoardState, type Member, type Task } from '@/types';
-import { AcceptanceProgress } from './AcceptanceProgress';
 
 /** 四個執行狀態欄的色彩層次（低飽和度，與 Dashboard 任務狀態圖一致） */
 const STATE_STYLE: Record<BoardState, { dot: string; header: string; count: string; card: string; cell: string }> = {
@@ -54,8 +52,6 @@ interface Props {
   /** 「全部」時每位成員都顯示；其他篩選只顯示有符合任務的成員 */
   showEmptyRows: boolean;
   issueCount: Map<string, number>;
-  /** 專案連結的 GitHub repo 網址；卡片上的 Issues / Discussions 連結由它組成，沒有連結 repo 時不顯示 */
-  repoUrl?: string;
   waitingOf: (task: Task) => Task[];
   behindOf: (task: Task) => boolean;
   onOpen: (taskId: string) => void;
@@ -66,22 +62,18 @@ function LaneCard({
   openIssues,
   waitingOn,
   behind,
-  repoUrl,
   onOpen,
 }: {
   task: Task;
   openIssues: number;
   waitingOn: Task[];
   behind: boolean;
-  repoUrl?: string;
   onOpen: () => void;
 }) {
   const state = task.state as BoardState;
-  const showAcceptance = (state === 'IN_PROGRESS' || state === 'IN_REVIEW') && task.acceptanceCriteria.length > 0;
   const tag = 'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px]';
   const unreviewed = state === 'DONE' && task.completionSource === 'github_merge';
   return (
-    // 外層是卡片；按鈕只包住卡片內容，Issues / Discussions 連結放在按鈕外面（連結不能放在按鈕裡面）
     <div
       className={cn(
         'w-full rounded-xl border transition-colors duration-150',
@@ -99,7 +91,7 @@ function LaneCard({
         <span className="text-[11px] font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
       </span>
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
-      {(openIssues > 0 || waitingOn.length > 0 || behind || showAcceptance || state === 'IN_REVIEW' || unreviewed) && (
+      {(openIssues > 0 || waitingOn.length > 0 || behind || state === 'IN_REVIEW' || unreviewed) && (
         <span className="mt-2 flex flex-wrap gap-1">
           {openIssues > 0 && (
             <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>
@@ -118,18 +110,16 @@ function LaneCard({
           {state === 'IN_REVIEW' && (
             <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>GitHub PR 審查中</span>
           )}
-          {showAcceptance && <AcceptanceProgress task={task} />}
         </span>
       )}
     </button>
-    <TaskGithubLinks repoUrl={repoUrl} taskId={task.id} className="px-3 pb-2.5" />
     </div>
   );
 }
 
 /**
  * Active Board 的泳道：成員為橫向泳道，貫穿 To Do／In Progress／In Review／Done 四個狀態直欄。
- * 卡片只列重點標籤與 GitHub Issues / Discussions 連結，複製 Prompt 等操作在點開任務後進行。
+ * 卡片只列重點標籤，Issue / Discussion、複製 Prompt 等操作在點開任務後進行。
  */
 export function BoardSwimlanes({
   tasks,
@@ -139,7 +129,6 @@ export function BoardSwimlanes({
   isLeader,
   showEmptyRows,
   issueCount,
-  repoUrl,
   waitingOf,
   behindOf,
   onOpen,
@@ -227,7 +216,6 @@ export function BoardSwimlanes({
                         openIssues={issueCount.get(t.id) ?? 0}
                         waitingOn={waitingOf(t)}
                         behind={behindOf(t)}
-                        repoUrl={repoUrl}
                         onOpen={() => onOpen(t.id)}
                       />
                     ))}

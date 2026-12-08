@@ -2,7 +2,6 @@ import { Sparkles, X } from 'lucide-react';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, IconButton, SegmentedControl, StatusBadge } from '@/components/ui';
-import { TaskGithubLinks } from '@/components/domain/TaskGithubLinks';
 import { useCurrentUser, useMemberMap, useProject, useSprints, useTasks } from '@/hooks/queries';
 import { useIssues } from '@/hooks/useCollab';
 import { defaultTab, useTaskDrawer, type DrawerTab } from '@/hooks/useTaskDrawer';
@@ -13,9 +12,10 @@ import { ChatPanel } from './components/ChatPanel';
 import { DeliveryTab } from './components/DeliveryTab';
 import { GithubIssuesPanel } from './components/GithubIssuesPanel';
 import { LivingPrompt } from './components/LivingPrompt';
+import { TaskMeta } from './components/TaskMeta';
 import { TaskActionBar } from './components/TaskActionBar';
 
-/** 任務詳情：規格、Issues 與討論（GitHub 連結）、驗收、Prompt 與對話；操作列固定在底部 */
+/** 任務詳情：規格、Issue 與討論（GitHub）、驗收、Prompt 與對話；操作列固定在底部 */
 export function TaskStudioDrawer() {
   const { taskId, tab, setTab, close } = useTaskDrawer();
   const { data: tasks } = useTasks();
@@ -48,7 +48,7 @@ export function TaskStudioDrawer() {
   const current: DrawerTab = tab && (tab !== 'prompt' || isAssignee) ? tab : defaultTab(task.state);
   const tabs: { value: DrawerTab; label: string }[] = [
     { value: 'spec', label: '規格' },
-    { value: 'issues', label: 'Issues 與討論' },
+    { value: 'issues', label: 'Issue 與討論' },
     { value: 'delivery', label: '驗收' },
     ...(isAssignee ? [{ value: 'prompt' as const, label: 'Prompt 與對話' }] : []),
   ];
@@ -86,7 +86,6 @@ export function TaskStudioDrawer() {
                 )}
               </div>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight text-gray-900">{task.title}</h2>
-              <TaskGithubLinks repoUrl={project?.githubRepoUrl} taskId={task.id} className="mt-2" />
             </div>
             <IconButton aria-label="關閉" onClick={close}>
               <X className="h-4 w-4" strokeWidth={1.75} />
@@ -101,6 +100,7 @@ export function TaskStudioDrawer() {
         <div className={cn('flex-1 overflow-y-auto p-4 sm:p-6', current === 'prompt' && 'lg:flex lg:flex-col')}>
           {current === 'spec' && (
             <div className="space-y-6">
+              <TaskMeta task={task} assignee={members.get(task.assigneeId)} />
               <SpecCriteria task={task} memberMap={members} />
             </div>
           )}

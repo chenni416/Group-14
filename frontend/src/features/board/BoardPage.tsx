@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Callout, Card, EmptyState, PageHeader, PageSkeleton, ProgressBar, SegmentedControl } from '@/components/ui';
 import { AddTaskDialog } from '@/components/domain/AddTaskDialog';
-import { useCurrentUser, useDependencies, useMemberMap, useMembers, useProject, useSprintContext } from '@/hooks/queries';
+import { useCurrentUser, useDependencies, useMemberMap, useMembers, useSprintContext } from '@/hooks/queries';
 import { useExecutionPlans, useIssues } from '@/hooks/useCollab';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
@@ -31,7 +31,6 @@ export function BoardPage() {
   const { data: memberList } = useMembers();
   const { data: plans = [] } = useExecutionPlans();
   const { data: issues = [] } = useIssues();
-  const { data: project } = useProject();
   const members = useMemberMap();
   const drawer = useTaskDrawer();
   const { boardFilter, setBoardFilter } = useUiStore();
@@ -182,7 +181,6 @@ export function BoardPage() {
           isLeader={isLead(me)}
           showEmptyRows={boardFilter === 'all'}
           issueCount={issueCount}
-          repoUrl={project?.githubRepoUrl}
           waitingOf={(t) => blockedBy(t, taskMap)}
           behindOf={(t) => isBehind(planMap.get(t.id), today)}
           onOpen={drawer.open}

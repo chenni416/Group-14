@@ -32,7 +32,7 @@ function CommitRow({ commit, author }: { commit: BranchCommit; author: Member | 
 }
 
 /**
- * 驗收：任務 branch 上的 commit（push 後由 GitHub webhook 自動更新）。PR 顯示在「已提交的交付」。
+ * 驗收：「Commits」——任務 branch 上的 commit（push 後由 GitHub webhook 自動更新）。PR 另外顯示在「Pull Request」。
  * 放在固定高度的容器時傳入 h-full：commit 列表在卡片內捲動。
  */
 export function GithubActivityCard({ task, memberMap, className }: { task: Task; memberMap: Map<string, Member>; className?: string }) {
@@ -43,7 +43,7 @@ export function GithubActivityCard({ task, memberMap, className }: { task: Task;
 
   return (
     <Card className={cn('flex min-h-0 flex-col gap-4 p-5', className)}>
-      <CardHeader title="GitHub" description={`${commits.length} 個 commit · ${synced}`} className="mb-0 shrink-0" />
+      <CardHeader title="Commits" description={`${commits.length} 個 commit · ${synced}`} className="mb-0 shrink-0" />
       <div className="-mt-2 shrink-0 truncate font-mono text-xs text-gray-500" title={data?.branch || task.branch}>
         {data?.branch || task.branch}
       </div>
@@ -57,7 +57,9 @@ export function GithubActivityCard({ task, memberMap, className }: { task: Task;
         </ul>
       ) : (
         <p className="text-sm text-gray-500">
-          {data?.syncedAt ? '這個 branch 還沒有 commit。' : '還沒有收到 GitHub 的同步，push 到任務 branch 後會自動出現。'}
+          {data?.syncedAt
+            ? '這個 branch 還沒有 commit。任務狀態會跟著 GitHub：有 commit 就進入 In Progress。'
+            : '還沒有收到 GitHub 的同步，push 到任務 branch 後會自動出現。'}
         </p>
       )}
     </Card>
