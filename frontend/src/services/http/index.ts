@@ -1,5 +1,6 @@
 import type { Services } from '../contracts';
 import { AI_REQUEST, SYNC_REQUEST, data, http } from './client';
+import { subscribeRealtime } from './realtimeStream';
 
 /**
  * 真實後端實作。端點為預留的 REST 設計，串接時依後端 OpenAPI 調整即可，
@@ -160,6 +161,9 @@ export const httpServices: Services = {
   },
   activity: {
     list: () => data(http.get('/activity')),
+  },
+  realtime: {
+    subscribe: (handlers, projectId) => subscribeRealtime(handlers, { projectId }),
   },
   retros: {
     get: (sprintId) => data(http.get(`/sprints/${sprintId}/retro`)),

@@ -5,11 +5,16 @@
 }
 
 :80 {
-	encode zstd gzip
+	# 即時更新（/api/realtime，Server-Sent Events）不能壓縮：壓縮會把事件累積起來才送出，畫面就不即時了
+	@compressible not path /api/realtime
+	encode @compressible zstd gzip
 
 	# 後端 API（同網域，所以不需要 CORS）。AI 呼叫最長約 120 秒，Caddy 預設不會提早切斷
 	handle /api/* {
-		reverse_proxy backend:8000
+		# flush_interval -1：收到就馬上轉送（即時更新的事件不等緩衝區滿）
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
 	}
 
 	# 前端：打包後的檔名含雜湊，可以長期快取；其他路徑（含 index.html）每次都要重新確認

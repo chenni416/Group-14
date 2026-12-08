@@ -200,6 +200,12 @@
 |---|---|---|
 | `activity.list` | GET | `/api/activity` |
 
+## realtime
+
+| 方法 | HTTP | 路徑 |
+|---|---|---|
+| `realtime.subscribe` | GET | `/api/realtime`（SSE：我的通知與目前專案的任務、Sprint 變動，S-242） |
+
 ## github
 
 GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與同步 PR、commit（專案成員都可以觸發；規則見 `backend/app/services/github_sync.py`）
