@@ -15,7 +15,7 @@ import { LivingPrompt } from './components/LivingPrompt';
 import { TaskMeta } from './components/TaskMeta';
 import { TaskActionBar } from './components/TaskActionBar';
 
-/** 任務詳情：規格、Issue 與討論（GitHub）、驗收、Prompt 與對話；操作列固定在底部 */
+/** 任務詳情：任務總覽（規格）、Prompt Studio、Issue、Discussion（GitHub）、AI 驗收；操作列固定在底部 */
 export function TaskStudioDrawer() {
   const { taskId, tab, setTab, close } = useTaskDrawer();
   const { data: tasks } = useTasks();
@@ -43,14 +43,15 @@ export function TaskStudioDrawer() {
   if (!taskId || !task || !me) return null;
   const sprint = sprints?.find((s) => s.id === task.sprintId);
   const openIssues = issues.filter((i) => i.taskId === task.id && isOpenIssue(i)).length;
-  // Prompt 與對話只給任務負責人，其他人看不到這個分頁
+  // Prompt Studio（Prompt 與對話）只給任務負責人，其他人看不到這個分頁
   const isAssignee = task.assigneeId === me.id;
   const current: DrawerTab = tab && (tab !== 'prompt' || isAssignee) ? tab : defaultTab(task.state);
   const tabs: { value: DrawerTab; label: string }[] = [
-    { value: 'spec', label: '規格' },
-    { value: 'issues', label: 'Issue 與討論' },
-    { value: 'delivery', label: '驗收' },
-    ...(isAssignee ? [{ value: 'prompt' as const, label: 'Prompt 與對話' }] : []),
+    { value: 'spec', label: '任務總覽' },
+    ...(isAssignee ? [{ value: 'prompt' as const, label: 'Prompt Studio' }] : []),
+    { value: 'issue', label: 'Issue' },
+    { value: 'discussion', label: 'Discussion' },
+    { value: 'delivery', label: 'AI 驗收' },
   ];
 
   return createPortal(
@@ -96,7 +97,7 @@ export function TaskStudioDrawer() {
           </div>
         </header>
 
-        {/* Prompt 與對話在桌機版撐滿到底部操作列 */}
+        {/* Prompt Studio 在桌機版撐滿到底部操作列 */}
         <div className={cn('flex-1 overflow-y-auto p-4 sm:p-6', current === 'prompt' && 'lg:flex lg:flex-col')}>
           {current === 'spec' && (
             <div className="space-y-6">
@@ -104,7 +105,8 @@ export function TaskStudioDrawer() {
               <SpecCriteria task={task} memberMap={members} />
             </div>
           )}
-          {current === 'issues' && <GithubIssuesPanel task={task} repoUrl={project?.githubRepoUrl} />}
+          {current === 'issue' && <GithubIssuesPanel kind="issue" task={task} repoUrl={project?.githubRepoUrl} />}
+          {current === 'discussion' && <GithubIssuesPanel kind="discussion" task={task} repoUrl={project?.githubRepoUrl} />}
           {current === 'delivery' && <DeliveryTab task={task} memberMap={members} />}
           {current === 'prompt' && (
             <div className="grid gap-6 lg:min-h-[480px] lg:flex-1 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">

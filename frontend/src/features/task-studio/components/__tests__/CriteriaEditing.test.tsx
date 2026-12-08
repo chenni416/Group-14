@@ -59,7 +59,7 @@ function renderSpec(ui: ReactNode) {
 describe('驗收條件：每位成員都可以直接修改', () => {
   beforeEach(() => {
     list.mockReset().mockResolvedValue(HISTORY);
-    propose.mockReset().mockResolvedValue({ ...HISTORY[0], id: 'cc-2', op: 'add', position: null, oldText: '', newText: '新的條件', status: 'applied' });
+    propose.mockReset().mockResolvedValue({ ...(HISTORY[0] as CriteriaChange), id: 'cc-2', op: 'add', position: null, oldText: '', newText: '新的條件', status: 'applied' });
   });
 
   it('一般成員看得到修改與新增按鈕，沒有「建議」字樣，也沒有任務目標以外的規格區塊', async () => {

@@ -166,7 +166,7 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
             <p className="mt-1 text-sm text-gray-500">
               {confirmedAc}/{totalAc} 條驗收條件 AI 判斷符合・
               <button type="button" onClick={() => drawer.setTab('delivery')} className="ml-1 text-gray-700 underline underline-offset-2 hover:text-gray-900">
-                到「驗收」請 AI 檢查
+                到「AI 驗收」請 AI 檢查
               </button>
             </p>
           </div>

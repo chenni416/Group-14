@@ -6,6 +6,7 @@ describe('taskGithubLinks', () => {
     expect(taskGithubLinks('https://github.com/chenni416/Group-14', 'S-221')).toEqual({
       issues: 'https://github.com/chenni416/Group-14/issues?q=S-221',
       newIssue: 'https://github.com/chenni416/Group-14/issues/new?title=S-221%20',
+      newBlocker: 'https://github.com/chenni416/Group-14/issues/new?title=%5BBlocked%5D%20S-221%20&labels=blocked',
       discussions: 'https://github.com/chenni416/Group-14/discussions?discussions_q=S-221',
       newDiscussion: 'https://github.com/chenni416/Group-14/discussions/new?category=general&title=S-221%20',
     });

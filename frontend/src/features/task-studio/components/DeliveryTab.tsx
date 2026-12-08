@@ -232,9 +232,9 @@ export function DeliveryTab({ task, memberMap }: Props) {
       {board && <StatusStrip task={task} items={items} />}
       <CriteriaHistory changes={criteriaChanges} memberMap={memberMap} />
       <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
-      {/* GitHub 的兩個區塊：左邊 Commits（branch 上的提交），右邊 Pull Request；窄螢幕上下排列 */}
-      <div className={showGithub ? 'grid items-start gap-6 lg:grid-cols-2' : undefined}>
-        {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="lg:max-h-[32rem]" />}
+      {/* GitHub 的兩個區塊上下排列：上面 Commits（branch 上的提交，列表太長時在卡片內捲動），下面 Pull Request */}
+      <div className="space-y-6">
+        {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[24rem]" />}
         {task.delivery ? (
           <DeliverySummary task={task} />
         ) : task.pr ? (

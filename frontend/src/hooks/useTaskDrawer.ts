@@ -2,10 +2,10 @@ import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { TaskState } from '@/types';
 
-/** issues 分頁只提供 GitHub Issues / Discussions 連結；舊連結的 ?tab=plan（執行計畫已移除）會退回預設分頁 */
-export type DrawerTab = 'spec' | 'issues' | 'delivery' | 'prompt';
+/** issue、discussion 分頁各自只提供 GitHub 連結；舊連結的 ?tab=issues 轉成 issue，?tab=plan（執行計畫已移除）退回預設分頁 */
+export type DrawerTab = 'spec' | 'issue' | 'discussion' | 'delivery' | 'prompt';
 
-export const DRAWER_TABS: DrawerTab[] = ['spec', 'issues', 'delivery', 'prompt'];
+export const DRAWER_TABS: DrawerTab[] = ['spec', 'issue', 'discussion', 'delivery', 'prompt'];
 
 /** 開啟任務時預設顯示的分頁：開 PR 之後看驗收，其他狀態看規格 */
 export function defaultTab(state: TaskState): DrawerTab {
@@ -13,7 +13,7 @@ export function defaultTab(state: TaskState): DrawerTab {
   return 'spec';
 }
 
-/** 分頁內要捲動到的區塊（?section=）：pr 是「驗收」的「已提交的交付」 */
+/** 分頁內要捲動到的區塊（?section=）：pr 是「AI 驗收」的「已提交的交付」 */
 export type DrawerSection = 'pr';
 
 /** 任務詳情以 ?task=ID（與 ?tab=、?section=）開啟，任何頁面都能疊加顯示，連結可以直接分享 */
@@ -21,7 +21,7 @@ export function useTaskDrawer() {
   const [params, setParams] = useSearchParams();
   const taskId = params.get('task');
   const raw = params.get('tab');
-  const tab = DRAWER_TABS.find((t) => t === raw) ?? null;
+  const tab = DRAWER_TABS.find((t) => t === (raw === 'issues' ? 'issue' : raw)) ?? null;
   const section = params.get('section') as DrawerSection | null;
 
   const open = useCallback(

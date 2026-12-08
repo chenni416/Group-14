@@ -1,9 +1,14 @@
+/** GitHub 上表示「被阻礙」的標籤（最常見的慣例名稱） */
+export const BLOCKED_LABEL = 'blocked';
+
 /** 任務在 GitHub 上對應的 Issue 與 Discussion 連結（問題與討論都在 GitHub 上進行） */
 export interface TaskGithubLinks {
   /** Issue：以任務編號搜尋 */
   issues: string;
   /** Issue：開啟新增頁，標題預填任務編號 */
   newIssue: string;
+  /** 回報阻礙：開啟新增 Issue 頁，標題預填 [Blocked] 與任務編號，並加上 blocked 標籤（repo 要有這個標籤；沒有寫入權限的人 GitHub 不會套用標籤） */
+  newBlocker: string;
   /** Discussion：以任務編號搜尋 */
   discussions: string;
   /** Discussion：開啟新增頁，標題預填任務編號 */
@@ -23,6 +28,7 @@ export function taskGithubLinks(repoUrl: string | null | undefined, taskId: stri
   return {
     issues: `${base}/issues?q=${q}`,
     newIssue: `${base}/issues/new?title=${title}`,
+    newBlocker: `${base}/issues/new?title=${encodeURIComponent(`[Blocked] ${taskId} `)}&labels=${BLOCKED_LABEL}`,
     discussions: `${base}/discussions?discussions_q=${q}`,
     // Discussion 一定要選分類；General 是 GitHub 啟用 Discussions 時預設就有的分類
     newDiscussion: `${base}/discussions/new?category=general&title=${title}`,

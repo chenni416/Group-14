@@ -126,7 +126,7 @@ export function NotificationItem({ notification: n, task, members, onNegotiate, 
       head = <>{from} 回報了問題 · {ref}</>;
       if (pending && task)
         actions = (
-          <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issues')}>
+          <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issue')}>
             在 GitHub 查看
           </Button>
         );
@@ -138,7 +138,7 @@ export function NotificationItem({ notification: n, task, members, onNegotiate, 
       head = <>{from} 在 {ref} 的留言提到你</>;
       if (pending && task)
         actions = (
-          <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issues')}>
+          <Button variant="primary" size="sm" onClick={() => drawer.open(task.id, 'issue')}>
             在 GitHub 查看
           </Button>
         );

@@ -1,4 +1,4 @@
-import { ExternalLink, MessageCircle, MessageSquare, Plus } from 'lucide-react';
+import { ExternalLink, MessageCircle, MessageSquare, OctagonAlert, Plus } from 'lucide-react';
 import { Card, CardHeader, EmptyState } from '@/components/ui';
 import { taskGithubLinks } from '@/lib/github';
 import type { Task } from '@/types';
@@ -19,6 +19,7 @@ function Cell({
   taskId,
   viewHref,
   newHref,
+  blockerHref,
   items,
   note,
   icon: Icon,
@@ -27,6 +28,8 @@ function Cell({
   taskId: string;
   viewHref: string;
   newHref: string;
+  /** 只有 Issue 有：回報阻礙（自動加 blocked 標籤） */
+  blockerHref?: string;
   items?: GithubThread[];
   note: string;
   icon: typeof MessageSquare;
@@ -43,6 +46,12 @@ function Cell({
           <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden />
           新增
         </a>
+        {blockerHref && (
+          <a href={blockerHref} target="_blank" rel="noreferrer" aria-label={`在 GitHub 回報 ${taskId} 的阻礙（自動加上 blocked 標籤）`} className={button}>
+            <OctagonAlert className="h-4 w-4 text-red-600" strokeWidth={1.75} aria-hidden />
+            回報阻礙
+          </a>
+        )}
       </div>
       {items && items.length > 0 ? (
         <ul className="divide-y divide-gray-100 text-sm">
@@ -64,17 +73,20 @@ function Cell({
 }
 
 /**
- * 任務詳情的「Issue 與討論」：Issue 一格、Discussion 一格。
+ * 任務詳情的「Issue」與「Discussion」兩個分頁，各自一格（用 kind 區分）。
  * 問題與討論都在 GitHub 上進行，系統目前不會讀取 GitHub 上有沒有、有幾個（GitHub App 還沒有讀取權限），
  * 所以兩格都只提供「查看」（搜尋這個任務編號）與「新增」（開啟新增頁並預填任務編號）。
  * 之後讀得到資料時，傳入 issues / discussions 就會列在格子裡
  */
 export function GithubIssuesPanel({
+  kind,
   task,
   repoUrl,
   issues,
   discussions,
 }: {
+  /** 這個分頁是 Issue 還是 Discussion */
+  kind: 'issue' | 'discussion';
   task: Task;
   repoUrl: string | null | undefined;
   issues?: GithubThread[];
@@ -84,30 +96,30 @@ export function GithubIssuesPanel({
   if (!links) {
     return (
       <Card>
-        <EmptyState icon={MessageSquare} title="還沒有連結 GitHub repo" description="Leader 在團隊設定連結 repo 之後，這裡會出現這項任務的 Issue 與 Discussion。" />
+        <EmptyState icon={MessageSquare} title="還沒有連結 GitHub repo" description={`Leader 在團隊設定連結 repo 之後，這裡會出現這項任務的 ${kind === 'issue' ? 'Issue' : 'Discussion'}。`} />
       </Card>
     );
   }
-  return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Cell
-        title="Issue"
-        taskId={task.id}
-        viewHref={links.issues}
-        newHref={links.newIssue}
-        items={issues}
-        icon={MessageCircle}
-        note="目前不會顯示 GitHub 上有幾個 Issue：按「查看」會在 GitHub 搜尋這個任務編號；遇到阻礙或問題時，按「新增」開一個。"
-      />
-      <Cell
-        title="Discussion"
-        taskId={task.id}
-        viewHref={links.discussions}
-        newHref={links.newDiscussion}
-        items={discussions}
-        icon={MessageSquare}
-        note="目前不會顯示 GitHub 上有幾個 Discussion：按「查看」會在 GitHub 搜尋這個任務編號；想討論時，按「新增」開一個（repo 需要啟用 Discussions）。"
-      />
-    </div>
+  return kind === 'issue' ? (
+    <Cell
+      title="Issue"
+      taskId={task.id}
+      viewHref={links.issues}
+      newHref={links.newIssue}
+      blockerHref={links.newBlocker}
+      items={issues}
+      icon={MessageCircle}
+      note="目前不會顯示 GitHub 上有幾個 Issue：按「查看」會在 GitHub 搜尋這個任務編號；一般問題按「新增」；被卡住時按「回報阻礙」，會自動加上 blocked 標籤。"
+    />
+  ) : (
+    <Cell
+      title="Discussion"
+      taskId={task.id}
+      viewHref={links.discussions}
+      newHref={links.newDiscussion}
+      items={discussions}
+      icon={MessageSquare}
+      note="目前不會顯示 GitHub 上有幾個 Discussion：按「查看」會在 GitHub 搜尋這個任務編號；想討論時，按「新增」開一個（repo 需要啟用 Discussions）。"
+    />
   );
 }
