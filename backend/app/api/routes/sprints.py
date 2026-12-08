@@ -36,8 +36,9 @@ from app.schemas.sprint import (
     StartSprintResult,
     UpdateSprintInput,
 )
+from app.schemas.task import AddSprintTaskInput, Task
 from app.services import burndown as burndown_service
-from app.services import planning_flow, projects, sprint_flow, sprint_goal, sprints, task_lifecycle
+from app.services import planning_flow, projects, sprint_flow, sprint_goal, sprints, task_edit_flow, task_lifecycle
 
 router = APIRouter(tags=["Sprint"])
 
@@ -214,6 +215,12 @@ def decide_backlog(
     if scope is None:
         return sprint_flow.decide_backlog(store, id, body.decision)
     return sprints.decide_backlog(db, scope[1], id, body.decision)
+
+
+@router.post("/sprints/{sprint_id}/tasks", operation_id="sprints.addTask", summary="手動新增任務", response_model=Task)
+def add_task(sprint_id: int, body: AddSprintTaskInput, store: ProjectStore, me: CurrentMember) -> Task:
+    # 所有成員都可以新增；成員只能指派給自己（在 service 檢查）
+    return task_edit_flow.add_sprint_task(store, me, sprint_id, body)
 
 
 @router.delete("/backlog/{id}", operation_id="sprints.removeBacklog", summary="移除延續事項", status_code=204)

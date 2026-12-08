@@ -17,6 +17,7 @@ import type {
   CreateProjectInput,
   CreateProposalInput,
   CreateSprintInput,
+  AddSprintTaskInput,
   CreateTaskInput,
   DecideProposalInput,
   Dependency,
@@ -128,6 +129,8 @@ export interface SprintService {
   dependencies(id: number): Promise<Dependency[]>;
   /** S-251：Sprint Goal 未填寫時，AI 依本輪 Story 與 Task 產生一句並寫回；已填寫時不覆蓋（409 GOAL_ALREADY_SET） */
   generateGoal(id: number): Promise<Sprint>;
+  /** 手動新增任務：所有成員都可以（成員只能指派給自己）；進行中的 Sprint 直接進 To Do，規劃中的直接算已接受 */
+  addTask(id: number, input: AddSprintTaskInput): Promise<Task>;
 }
 
 /**

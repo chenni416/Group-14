@@ -20,6 +20,7 @@ import {
   uid,
   type TaskRecord,
 } from '@/mocks/db';
+import { STORY_POINT_OPTIONS } from '@/lib/constants';
 import { buildPrompt } from '@/mocks/handlers/prompt';
 import { aiReply } from '@/mocks/handlers/chat';
 import { decompose } from '@/mocks/handlers/decompose';
@@ -689,6 +690,42 @@ export const sprints: SprintService = {
       sprint.goal = second ? `完成「${first}」並上線「${second}」` : `完成「${first}」`;
       return sprint;
     }, 800),
+
+  // 手動新增任務（規則同後端 task_edit_flow.add_sprint_task）
+  addTask: (id, input) =>
+    respond(() => {
+      const sprint = findSprint(id);
+      if (sprint.status === 'closed') throw new ApiError('這個 Sprint 已結束，不能再新增任務');
+      const title = input.title.trim();
+      if (!title) throw new ApiError('請輸入標題');
+      if (!STORY_POINT_OPTIONS.includes(input.storyPoints as (typeof STORY_POINT_OPTIONS)[number]))
+        throw new ApiError(`點數只能是 ${STORY_POINT_OPTIONS.join('、')}`);
+      const user = me();
+      const assigneeId = input.assigneeId || user.id;
+      if (user.role !== 'Leader' && assigneeId !== user.id) throw new ApiError('成員只能新增指派給自己的任務', 403, 'FORBIDDEN');
+      findMember(assigneeId);
+      const state = sprint.status === 'active' ? 'TODO' : 'ASSIGNED';
+      const record = createTaskRecord(db.project, {
+        id: looseTaskId(sprint.id),
+        sprintId: sprint.id,
+        title,
+        domain: input.domain,
+        storyPoints: input.storyPoints,
+        storyPointsReason: '手動新增時估計',
+        assigneeId,
+        state,
+        origin: 'human',
+        epic: '手動任務',
+        story: `${user.name} 新增`,
+        description: input.description.trim() || `${title}。`,
+        // 全部空白時 createTaskRecord 依領域補預設驗收條件
+        acceptanceCriteria: input.acceptanceCriteria.map((c) => c.trim()).filter(Boolean),
+      });
+      db.tasks.push(record);
+      if (assigneeId !== user.id)
+        notify(assigneeId, 'info', record.id, user.id, `新增了任務 ${record.id}「${title}」給你，${state === 'TODO' ? '已放進看板的 To Do' : '已列入這一輪'}`);
+      return toTask(record);
+    }),
 };
 
 /** 規劃步驟只前進不倒退（1 上輪統整、2 設定、3 Story、4 Task、5 發送） */
