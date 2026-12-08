@@ -1,6 +1,7 @@
 import { CalendarDays, Plus } from 'lucide-react';
 import { AvatarStack, Badge, Card, CardHeader, IconButton, ProgressBar } from '@/components/ui';
 import { sum } from '@/lib/format';
+import { daysLeftInfo } from '@/lib/sprintDays';
 import { DEMO_PROJECTS, useProjectStore } from '@/stores/project.store';
 import { toast } from '@/stores/toast.store';
 import type { Member, Project, Sprint, Task } from '@/types';
@@ -10,12 +11,6 @@ interface Props {
   sprint: Sprint | undefined;
   tasks: Task[];
   members: Member[];
-}
-
-/** 計算距離截止日還有幾天（負數代表已逾期） */
-function daysLeft(endDate: string): number {
-  const end = new Date(`${endDate}T23:59:59`);
-  return Math.ceil((end.getTime() - Date.now()) / 86_400_000);
 }
 
 export function ProjectOverviewCard({ project, sprint, tasks, members }: Props) {
@@ -34,7 +29,8 @@ export function ProjectOverviewCard({ project, sprint, tasks, members }: Props) 
   const progressLabel = isMain ? `${sprint?.name ?? 'Sprint'} 進度` : '目前進度';
 
   const percent = total ? Math.round((done / total) * 100) : 0;
-  const left = endDate ? daysLeft(endDate) : null;
+  // 示範專案沒有 Sprint 狀態，一律當作進行中
+  const left = endDate ? daysLeftInfo({ endDate, status: isMain ? (sprint?.status ?? 'active') : 'active' }) : null;
 
   return (
     <Card>
@@ -77,9 +73,7 @@ export function ProjectOverviewCard({ project, sprint, tasks, members }: Props) 
           <div className="flex items-center gap-2 text-sm">
             <CalendarDays className="h-4 w-4 text-gray-400" strokeWidth={1.75} />
             <span className="tabular-nums text-gray-900">{endDate}</span>
-            <Badge tone={left < 0 ? 'orange' : 'sky'}>
-              {left < 0 ? `已逾期 ${-left} 天` : left === 0 ? '今天截止' : `還剩 ${left} 天`}
-            </Badge>
+            <Badge tone={left.tone}>{left.text}</Badge>
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ import { useExecutionActions } from '@/hooks/useCollab';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { cn } from '@/lib/cn';
 import { demoToday, formatDay, isBehind, planOverrun } from '@/lib/execution';
+import { daysLeftInfo } from '@/lib/sprintDays';
 import type { ExecutionPlan, Member, SaveExecutionPlanInput, Sprint, Task } from '@/types';
 
 const PLAN_STATES = ['ASSIGNED', 'TODO', 'IN_PROGRESS'];
@@ -131,7 +132,7 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
   const totalAc = task.acceptanceCriteria.length;
   const confirmedAc = task.acceptanceCriteria.filter((_, i) => task.acceptanceItems?.[i]?.checked).length;
   const nextAc = task.acceptanceCriteria.findIndex((_, i) => !task.acceptanceItems?.[i]?.checked);
-  const daysLeft = sprint ? `${Math.max(0, Math.ceil((time(sprint.endDate) - time(today)) / 86_400_000))} 天` : '—';
+  const daysLeft = sprint ? daysLeftInfo(sprint).text : '—';
   const behind = isBehind(plan, today);
   const overrun = sprint ? planOverrun(plan, sprint.endDate) : false;
 
