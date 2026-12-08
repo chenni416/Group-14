@@ -4,17 +4,15 @@ import { Avatar, Badge, Button, Card, CardHeader, EmptyState, Input, ProgressBar
 import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
 import { BOARD_STATES, type BacklogDecision, type BacklogItem, type Member, type Task } from '@/types';
-import { CARRY_POINTS_MAX, capOf, carryLoad, carryOwner, carrySP } from '@/lib/planning';
+import { CARRY_CHOICE_LABELS, CARRY_POINTS_MAX, capOf, carryChoiceOf, carryInputOf, carryLoad, carryOwner, carrySP, type CarryChoice } from '@/lib/planning';
 import { useCarryReview } from '../hooks/useCarryReview';
 import { usePlanningMutations } from '../hooks/usePlanning';
 import { usePlanningStore } from '../store';
 
-type CarryChoice = 'carry' | 'defer' | '';
-
-const CARRY_OPTIONS: Array<{ value: CarryChoice; label: string }> = [
-  { value: 'carry', label: '帶入本輪' },
-  { value: 'defer', label: '延後' },
-];
+const CARRY_OPTIONS: Array<{ value: CarryChoice | ''; label: string }> = (['carry', 'defer', 'remove'] as const).map((value) => ({
+  value,
+  label: CARRY_CHOICE_LABELS[value],
+}));
 
 const BACKLOG_OPTIONS: Array<{ value: BacklogDecision | ''; label: string }> = [
   { value: 'include', label: '納入本輪' },
@@ -22,11 +20,10 @@ const BACKLOG_OPTIONS: Array<{ value: BacklogDecision | ''; label: string }> = [
   { value: 'remove', label: '移除' },
 ];
 
-const choiceOf = (t: Task): CarryChoice => (t.carry === true ? 'carry' : t.carry === false ? 'defer' : '');
 
 
 /**
- * 階段 1「上輪 Sprint 統整」：檢視上一輪的完成狀況，決定未完成任務帶入或延後（帶入可改派），
+ * 階段 1「上輪 Sprint 統整」：檢視上一輪的完成狀況，決定未完成任務帶入、延後或移除（帶入可改派），
  * 並處理較早累積的延續事項。全部決定後才能前往「開啟 Sprint 與設定」。
  * 決定在啟動 Sprint 時才生效；送出派工後鎖定，只有成員協商退回時才能修改。
  */
@@ -55,7 +52,8 @@ export function CarryReviewStep({ members }: { members: Member[] }) {
   const load = carryLoad(members, carryTasks);
   const cap = (m: Member) => capOf(planning, m);
   const carried = carryTasks.filter((t) => t.carry === true);
-  const deferred = carryTasks.filter((t) => t.carry === false);
+  const deferred = carryTasks.filter((t) => carryChoiceOf(t) === 'defer');
+  const removed = carryTasks.filter((t) => carryChoiceOf(t) === 'remove');
   // 只在「全部帶入／全部延後」執行時鎖定，單項選擇不閃爍整頁
   const busy = setCarryMany.isPending;
   const count = (d: BacklogDecision) => backlogItems.filter((b) => b.decision === d).length;
@@ -111,7 +109,7 @@ export function CarryReviewStep({ members }: { members: Member[] }) {
         <Card>
           <CardHeader
             title="未完成任務"
-            description="逐項決定帶入本輪或延後；帶入時評估本輪還需要多少點數才能完成（預設為原點數），也可以改派給其他成員。決定在啟動 Sprint 時才生效，屆時仍未完成的任務才會依決定處理。"
+            description="逐項決定帶入本輪、延後或移除；帶入時評估本輪還需要多少點數才能完成（預設為原點數），也可以改派給其他成員。不再需要的任務選「移除」。決定在啟動 Sprint 時才生效，屆時仍未完成的任務才會依決定處理（移除的任務會被刪除）。"
             action={
               carryTasks.length > 0 && (
                 <>
@@ -135,7 +133,7 @@ export function CarryReviewStep({ members }: { members: Member[] }) {
                   load={load}
                   cap={cap}
                   disabled={busy || (setCarry.isPending && setCarry.variables?.id === t.id)}
-                  onChoose={(c) => setCarry.mutate({ id: t.id, input: { carry: c === 'carry' } })}
+                  onChoose={(c) => setCarry.mutate({ id: t.id, input: carryInputOf(c) })}
                   onAssign={(id) => setCarry.mutate({ id: t.id, input: { carry: true, assigneeId: id } })}
                   onPoints={(points) => setCarry.mutate({ id: t.id, input: { carry: true, points } })}
                 />
@@ -216,6 +214,10 @@ export function CarryReviewStep({ members }: { members: Member[] }) {
             <dd className="tabular-nums">{deferred.length} 項</dd>
           </div>
           <div className="flex items-center justify-between">
+            <dt className="text-gray-500">移除</dt>
+            <dd className="tabular-nums">{removed.length} 項</dd>
+          </div>
+          <div className="flex items-center justify-between">
             <dt className="text-gray-500">延續事項</dt>
             <dd className="tabular-nums">
               納入 {count('include')} · 保留 {count('keep')} · 移除 {count('remove')}
@@ -242,13 +244,13 @@ interface CarryRowProps {
   load: Record<string, number>;
   cap: (m: Member) => number;
   disabled: boolean;
-  onChoose: (c: Exclude<CarryChoice, ''>) => void;
+  onChoose: (c: CarryChoice) => void;
   onAssign: (memberId: string) => void;
   onPoints: (points: number) => void;
 }
 
 function CarryRow({ task, members, load, cap, disabled, onChoose, onAssign, onPoints }: CarryRowProps) {
-  const choice = choiceOf(task);
+  const choice = carryChoiceOf(task);
   const owner = carryOwner(task);
   const original = members.find((m) => m.id === task.assigneeId);
   // 選單顯示改派到該成員後的負載（不含這張任務原本算在誰身上）
@@ -271,13 +273,14 @@ function CarryRow({ task, members, load, cap, disabled, onChoose, onAssign, onPo
         {!choice && <span className="text-orange-700">尚未決定</span>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <SegmentedControl<CarryChoice>
+        <SegmentedControl<CarryChoice | ''>
           size="sm"
-          aria-label={`${task.id} 帶入或延後`}
+          aria-label={`${task.id} 帶入、延後或移除`}
           value={choice}
           onChange={(c) => c && c !== choice && onChoose(c)}
           options={CARRY_OPTIONS.map((o) => ({ ...o, disabled }))}
         />
+        {choice === 'remove' && <span className="text-xs text-red-600">啟動 Sprint 時刪除這個任務</span>}
         {choice === 'carry' && (
           <CarryPointsInput task={task} disabled={disabled} onCommit={onPoints} />
         )}

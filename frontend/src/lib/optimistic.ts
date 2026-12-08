@@ -35,8 +35,9 @@ export const updateTasks = (ids: string[], update: (t: Task) => Task) => (list: 
 
 /** 前端版的「帶入／延後」決定，規則和後端 task_edit_flow.apply_carry 相同（以後端回傳為準） */
 export function applyCarry(t: Task, input: SetCarryInput): Task {
-  if (input.carry !== true) return { ...t, carry: input.carry, carryAssigneeId: null, carryPoints: null };
-  const next: Task = { ...t, carry: true };
+  const carryRemove = Boolean(input.remove);
+  if (input.carry !== true) return { ...t, carry: input.carry, carryRemove, carryAssigneeId: null, carryPoints: null };
+  const next: Task = { ...t, carry: true, carryRemove };
   if (input.assigneeId !== undefined) {
     next.carryAssigneeId = input.assigneeId && input.assigneeId !== t.assigneeId ? input.assigneeId : null;
   }

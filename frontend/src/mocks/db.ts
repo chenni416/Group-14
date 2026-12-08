@@ -115,6 +115,7 @@ export function createTaskRecord(project: Project, init: TaskInit): TaskRecord {
     multiSprint: false,
     clarified: false,
     carry: null,
+    carryRemove: false,
     carryAssigneeId: null,
     carryPoints: null,
     carryStatus: null,

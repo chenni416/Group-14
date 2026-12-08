@@ -1,6 +1,6 @@
 import { ChevronDown, GripVertical, Plus, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, IconButton, Input, Label, SegmentedControl, Select, Tag } from '@/components/ui';
+import { Badge, Button, ConfirmDialog, IconButton, Input, Label, SegmentedControl, Select, Tag } from '@/components/ui';
 import { DOMAINS, STORY_POINT_OPTIONS } from '@/lib/constants';
 import { cn } from '@/lib/cn';
 import { REVIEWER_LABELS, suggestAssignee, toSlug } from '@/lib/planning';
@@ -43,6 +43,39 @@ function DragHandle({ taskId, className }: { taskId: string; className?: string 
       )}
     >
       <GripVertical className="h-4 w-4" strokeWidth={1.75} />
+    </span>
+  );
+}
+
+/** 刪除 Task（AI 產生或手動新增的都可以）：先確認，避免誤刪；收合、展開、已延後的卡片都有 */
+function RemoveButton({ task, onRemove }: { task: TaskDraft; onRemove: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    // 卡片本身點擊會展開或選取：對話框裡的點擊不要冒泡到卡片
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
+      <IconButton
+        aria-label={`移除 ${task.code}`}
+        title="刪除這個 Task"
+        size="sm"
+        variant="ghost"
+        onClick={(e) => {
+          e.stopPropagation();
+          setConfirm(true);
+        }}
+      >
+        <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+      </IconButton>
+      <ConfirmDialog
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false);
+          onRemove();
+        }}
+        title={`移除 ${task.code}？`}
+        description={`「${task.title}」會從本輪規劃中刪除，依賴它的項目會一併移除這個相依。`}
+        confirmLabel="移除"
+      />
     </span>
   );
 }
@@ -131,6 +164,7 @@ export function TaskDraftCard({
           <Undo2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           取消延後
         </Button>
+        <RemoveButton task={task} onRemove={onRemove} />
       </article>
     );
   }
@@ -152,6 +186,7 @@ export function TaskDraftCard({
         <span className="shrink-0 text-xs font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
         <DependencyChips itemId={task.id} size="xs" className="hidden shrink-0 sm:flex" />
         <AssigneePill name={assigneeName} />
+        <RemoveButton task={task} onRemove={onRemove} />
         <ToggleButton code={task.code} collapsed onToggle={onToggle} />
       </article>
     );
@@ -172,9 +207,7 @@ export function TaskDraftCard({
           <Input value={task.title} aria-label="任務標題" onChange={(e) => onChange({ title: e.target.value })} className="font-medium" />
         </div>
         <div className="flex shrink-0 items-center">
-          <IconButton aria-label={`移除 ${task.code}`} size="sm" variant="ghost" onClick={onRemove}>
-            <Trash2 className="h-4 w-4" strokeWidth={1.75} />
-          </IconButton>
+          <RemoveButton task={task} onRemove={onRemove} />
           <ToggleButton code={task.code} collapsed={false} onToggle={onToggle} />
         </div>
       </div>

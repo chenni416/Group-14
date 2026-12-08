@@ -18,7 +18,7 @@ from app.repo.memory import MemoryStore
 from app.schemas.member import Member
 from app.schemas.sprint import EndSprintResult, Sprint, SprintSummary, StartSprintResult
 from app.schemas.task import NegotiateInput, Negotiation, ReturnSnapshot, Task
-from app.services.task_edit_flow import defer_task
+from app.services.task_edit_flow import defer_task, delete_task
 
 BOARD_STATES = ("TODO", "IN_PROGRESS", "IN_REVIEW", "DONE")
 """上看板的狀態（Sprint 啟動後）"""
@@ -39,6 +39,12 @@ def carry_points(task: Task) -> int:
 def carry_confirmer(task: Task) -> str:
     """需要確認帶入／延後決定的成員：帶入給新負責人確認，延後給目前負責人確認"""
     return task.assignee_id if task.carry is False else carry_owner(task)
+
+
+def carry_answer(task: Task) -> str:
+    if task.carry:
+        return "已接受帶入下個 Sprint"
+    return "已確認移除" if task.carry_remove else "已確認延後"
 
 
 def _leaders(store: MemoryStore) -> list[Member]:
@@ -71,7 +77,7 @@ def accept(store: MemoryStore, me: Member, task_id: str) -> Task:
             raise ApiError("只有被指派的成員可以確認", status=403, code="FORBIDDEN")
         task.carry_status = "accepted"
         store.resolve_notifications(task.id, ["invite"])
-        _notify_leaders(store, "info", task, me.id, "已接受帶入下個 Sprint" if task.carry else "已確認延後")
+        _notify_leaders(store, "info", task, me.id, carry_answer(task))
         return task
     _assignee_only(task, me, "接受")
     _expect_state(task, ("PENDING_MEMBER",), "接受")
@@ -145,12 +151,16 @@ def start_sprint(store: MemoryStore, sprint_id: int) -> StartSprintResult:
             f"仍有上輪任務的帶入或延後決定未被成員確認：{'、'.join(unconfirmed)}", status=409, code="SPRINT_NOT_READY"
         )
 
-    carried = deferred = 0
+    carried = deferred = removed = 0
     if prev_id is not None:
         prev = store.find_sprint(prev_id)
         prev.summary = _summary(store, prev_id)
         for t in prev_tasks:
             if not is_unfinished(t):
+                continue
+            if t.carry_remove:  # 決定移除：刪除任務（含指向它的相依與通知）
+                delete_task(store, t.id)
+                removed += 1
                 continue
             if t.carry is not False:  # 尚未決定的任務視為帶入
                 t.assignee_id = carry_owner(t)
@@ -161,6 +171,7 @@ def start_sprint(store: MemoryStore, sprint_id: int) -> StartSprintResult:
                 defer_task(store, t, prev.name, f"{t.id} {t.title}")
                 deferred += 1
             t.carry = None
+            t.carry_remove = False
             t.carry_assignee_id = None
             t.carry_points = None
             t.carry_status = None
@@ -181,7 +192,7 @@ def start_sprint(store: MemoryStore, sprint_id: int) -> StartSprintResult:
     sprint.step = 5
     store.active_sprint_id = sprint_id
     store.planning_sprint_id = None
-    return StartSprintResult(carried_over=carried, deferred=deferred)
+    return StartSprintResult(carried_over=carried, deferred=deferred, removed=removed)
 
 
 def end_sprint(store: MemoryStore, sprint_id: int) -> EndSprintResult:

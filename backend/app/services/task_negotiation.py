@@ -144,6 +144,8 @@ def revise(store: MemoryStore, me: Member, task_id: str, body: ReviseTaskInput) 
 def _carry_invite_text(task: Task) -> str:
     if task.carry:
         return f"上輪未完成，Leader 評估本輪需要 {carry_points(task)} 點完成，將帶入下個 Sprint，請確認是否接受"
+    if task.carry_remove:
+        return "上輪未完成，Leader 決定不再進行，啟動下個 Sprint 時刪除這個任務，請確認"
     return "上輪未完成，Leader 決定延後到之後的 Sprint，請確認"
 
 
@@ -153,12 +155,12 @@ def resend_carry(store: MemoryStore, me: Member, task_id: str, body: SetCarryInp
     _expect(task.carry_status == "returned", "這個任務的決定沒有被協商退回")
     _invalid(body.carry is not None, "請選擇帶入本輪或延後")
 
-    def signature() -> tuple[bool | None, str, int | None]:
-        return task.carry, carry_confirmer(task), carry_points(task) if task.carry else None
+    def signature() -> tuple[bool | None, bool, str, int | None]:
+        return task.carry, task.carry_remove, carry_confirmer(task), carry_points(task) if task.carry else None
 
     before = signature()
     apply_carry(store, task, body)
-    _invalid(signature() != before, "請先改為延後、改派其他成員或調整點數，再重新發送")
+    _invalid(signature() != before, "請先改為延後或移除、改派其他成員或調整點數，再重新發送")
     store.resolve_notifications(task.id, ["returned"])
     task.carry_status = "pending"
     task.negotiation = None

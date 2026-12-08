@@ -125,7 +125,9 @@ class Task(Base):
     multi_sprint: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     """需要延續一個 Sprint 以上"""
     carry: Mapped[bool | None] = mapped_column(Boolean)
-    """上輪未完成任務的決定：true 帶入下一個 Sprint、false 延後、空值尚未決定"""
+    """上輪未完成任務的決定：true 帶入下一個 Sprint、false 延後（或移除，見 carry_remove）、空值尚未決定"""
+    carry_remove: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    """上輪未完成任務決定移除：啟動 Sprint 時刪除（此時 carry 為 false）"""
     carry_assignee_member_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("members.id", ondelete="SET NULL")
     )

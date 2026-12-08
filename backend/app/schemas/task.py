@@ -113,6 +113,8 @@ class Task(ApiModel):
     clarified: bool
     carry: bool | None
     """上輪未完成任務：true 帶入、false 延後、null 尚未決定"""
+    carry_remove: bool = False
+    """上輪未完成任務決定移除（carry 為 false）：啟動 Sprint 時刪除"""
     carry_assignee_id: str | None
     carry_points: int | None
     carry_status: CarryStatus | None
@@ -190,9 +192,11 @@ class ReviseTaskInput(ApiModel):
 
 
 class SetCarryInput(ApiModel):
-    """上輪未完成任務：帶入或延後（省略的欄位表示不變）"""
+    """上輪未完成任務：帶入、延後或移除（assignee_id、points 省略表示不變）"""
 
     carry: bool | None
+    remove: bool = False
+    """true：移除，啟動 Sprint 時刪除（carry 需為 false）"""
     assignee_id: str | None = None
     points: int | None = None
 
