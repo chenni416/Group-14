@@ -593,6 +593,31 @@ export const sprints: SprintService = {
       return sprint;
     }, 800),
 
+  // 新增前的重複檢查（示範：標題有 3 個字以上相同就提醒；只提醒，不修改任何任務）
+  checkNewTask: (id, input) =>
+    respond(() => {
+      const others = sprintTasks(findSprint(id).id).filter((t) => t.state !== 'DEFERRED');
+      if (!others.length) return { checked: false, summary: '', findings: [] };
+      const findings = others
+        .filter((t) => sharedKeyword(input.title, t.title) !== null)
+        .slice(0, 3)
+        .map((t) => {
+          const same = t.title.trim() === input.title.trim();
+          return {
+            taskId: t.id,
+            title: t.title,
+            assigneeId: t.assigneeId,
+            relation: same ? ('duplicate' as const) : ('overlap' as const),
+            reason: `標題都提到「${sharedKeyword(input.title, t.title)}」，${same ? '兩個任務的標題一模一樣' : '範圍可能重疊'}；系統不會修改別人的任務，請先和負責人確認分工。`,
+          };
+        });
+      return {
+        checked: true,
+        summary: findings.length ? `和 ${findings.length} 個任務可能重疊` : '沒有發現重複或衝突的任務',
+        findings,
+      };
+    }, 700),
+
   // 手動新增任務（規則同後端 task_edit_flow.add_sprint_task）
   addTask: (id, input) =>
     respond(() => {
@@ -623,12 +648,34 @@ export const sprints: SprintService = {
         // 全部空白時 createTaskRecord 依領域補預設驗收條件
         acceptanceCriteria: input.acceptanceCriteria.map((c) => c.trim()).filter(Boolean),
       });
+      // 選填的 branch：用實際的名稱追蹤（不會更改 GitHub 上的任何 branch）
+      const branch = input.branch?.trim();
+      if (branch) {
+        if (/\s/.test(branch) || branch.length > 200) throw new ApiError('branch 名稱不能有空白，長度最多 200 字', 422, 'VALIDATION_ERROR');
+        if (['main', 'master'].includes(branch)) throw new ApiError(`${branch} 是預設 branch，不能指定給任務`, 422, 'VALIDATION_ERROR');
+        const used = db.tasks.find((t) => t.branch === branch);
+        if (used) throw new ApiError(`branch「${branch}」已經是 ${used.id} 的 branch`, 409, 'CONFLICT');
+        record.branch = branch;
+      }
       db.tasks.push(record);
       if (assigneeId !== user.id)
         notify(assigneeId, 'info', record.id, user.id, `新增了任務 ${record.id}「${title}」給你，${state === 'TODO' ? '已放進看板的 To Do' : '已列入這一輪'}`);
       return toTask(record);
     }),
 };
+
+/** 兩個標題共有的 3 個字以上的片段（示範用的重複判斷）；沒有則回傳 null */
+export function sharedKeyword(a: string, b: string): string | null {
+  const x = a.trim();
+  const y = b.trim();
+  for (let len = Math.min(x.length, y.length, 6); len >= 3; len--) {
+    for (let i = 0; i + len <= x.length; i++) {
+      const piece = x.slice(i, i + len);
+      if (y.includes(piece)) return piece;
+    }
+  }
+  return null;
+}
 
 /** 規劃步驟只前進不倒退（1 上輪統整、2 設定、3 Story、4 Task、5 發送） */
 const advanceStep = (sprint: Sprint, step: Sprint['step']) => {

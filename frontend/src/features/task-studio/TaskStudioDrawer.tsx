@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Badge, IconButton, SegmentedControl, StatusBadge } from '@/components/ui';
 import { AiAddedMark } from '@/components/domain/AiAddedMark';
+import { ExtensionTaskMark } from '@/components/domain/ExtensionTaskMark';
 import { TaskBranchLink } from '@/components/domain/TaskBranchLink';
 import { useCurrentUser, useMemberMap, useProject, useSprints, useTasks } from '@/hooks/queries';
 import { useIssues } from '@/hooks/useCollab';
@@ -81,6 +82,7 @@ export function TaskStudioDrawer() {
                     被阻礙
                   </Badge>
                 )}
+                <ExtensionTaskMark epic={task.epic} />
                 <AiAddedMark count={task.aiAddedCriteria?.length} />
                 {task.origin === 'ai' && (
                   <Badge tone="violet">

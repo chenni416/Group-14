@@ -4,6 +4,8 @@
 AI 產生草稿的部分在 planning_flow.py，這裡處理 Leader 之後的人工調整與送出。
 """
 
+import re
+
 from app.core.errors import ApiError
 from app.repo.memory import MemoryStore
 from app.repo.seed import make_task
@@ -145,12 +147,91 @@ def create_task(store: MemoryStore, body: CreateTaskInput) -> Task:
 
 
 ADD_TASK_POINTS = (1, 2, 3, 5, 8)
-"""跟 task_planning.TASK_POINT_OPTIONS 相同（避免循環匯入，這裡另外列出）"""
+BRANCH_MAX = 200
+_BAD_BRANCH_CHARS = re.compile(r"[\s\x00-\x1f\x7f~^:?*\[\\]")
 
 
-def add_sprint_task(store: MemoryStore, me: Member, sprint_id: int, body: AddSprintTaskInput) -> Task:
+def validate_branch_name(store: MemoryStore, branch: str, *, default_branch: str | None = None) -> str:
+    """成員自己填的 branch 名稱：要是安全的 git 分支名稱、不是預設 branch、也不能和其他任務的 branch 相同。
+    回傳去掉前後空白的名稱"""
+    name = branch.strip()
+
+    def bad(why: str) -> ApiError:
+        return ApiError(f"branch 名稱不正確：{why}", status=422, code="VALIDATION_ERROR")
+
+    if not name:
+        raise bad("不能是空的")
+    if len(name) > BRANCH_MAX:
+        raise bad(f"最多 {BRANCH_MAX} 個字元")
+    if _BAD_BRANCH_CHARS.search(name):
+        raise bad("不能有空白、控制字元，或 ~ ^ : ? * [ \\")
+    if ".." in name or "//" in name or "@{" in name or name == "@":
+        raise bad("不能有 `..`、`//`、`@{`")
+    parts = name.split("/")
+    bad_part = any(p.startswith(".") or p.endswith(".lock") for p in parts)
+    if name.startswith("-") or name.endswith(("/", ".")) or bad_part:
+        raise bad("不能以 `-`、`/`、`.` 開頭或結尾，每一段也不能以 `.` 開頭或以 `.lock` 結尾")
+    if name.lower() in {b.lower() for b in ("main", "master", default_branch or "") if b}:
+        raise bad("不能使用預設 branch，請用任務自己的 branch")
+    owner = next((t.id for t in store.tasks.values() if t.branch == name), None)
+    if owner:
+        raise ApiError(f"{owner} 已經使用 branch「{name}」，請換一個名稱", status=409, code="CONFLICT")
+    return name
+
+
+def build_manual_task(
+    store: MemoryStore,
+    sprint: Sprint,
+    *,
+    title: str,
+    domain: str,
+    story_points: int,
+    assignee_id: str,
+    criteria: list[str],
+    description: str,
+    branch: str | None,
+    epic: str,
+    story: str,
+    story_points_reason: str,
+    state: str,
+) -> Task:
+    """手動新增任務（add_sprint_task）與依 branch 建立任務（branch_task）共用：組出任務並放進 store"""
+    task = make_task(
+        _loose_task_id(store, sprint.id),
+        sprint.id,
+        title,
+        domain,
+        story_points,
+        assignee_id,
+        state,
+        story_points_reason=story_points_reason,
+        origin="human",
+        epic=epic,
+        story=story,
+        description=description or f"{title}。",
+        tags=list(DOMAIN_TAGS[domain]),
+        acceptance_criteria=criteria,
+        scope=f"完成「{title}」，並通過上列驗收條件。",
+        out_of_scope="不包含規格以外的新需求；有新想法請走提案。",
+        responsibility="負責實作、更新執行計畫進度，遇到阻礙時回報問題。",
+        deliverables=[f"{title} 的實作（PR）", "對應的測試或驗證紀錄"],
+    )
+    task.branch = branch or f"{'test' if domain == 'QA' else 'feat'}/S{task.id.removeprefix('S-')}-task"
+    store.tasks[task.id] = task
+    return task
+
+
+def default_criteria(domain: str) -> list[str]:
+    return ["成果與會議決議一致", *GENERIC_AC[domain]]
+
+
+def add_sprint_task(
+    store: MemoryStore, me: Member, sprint_id: int, body: AddSprintTaskInput, *, default_branch: str | None = None
+) -> Task:
     """派工後或 Sprint 進行中手動新增任務：所有成員都可以新增，成員只能指派給自己，Leader 可以指派給任何人。
-    不經過成員確認：進行中的 Sprint 直接進 To Do；規劃中的 Sprint 直接算已接受（ASSIGNED），啟動時一起變成 To Do。"""
+    不經過成員確認：進行中的 Sprint 直接進 To Do；規劃中的 Sprint 直接算已接受（ASSIGNED），啟動時一起變成 To Do。
+    已經有 branch 的話可以直接填實際的名稱（`body.branch`），之後的 commit 與 PR 就用它追蹤；
+    不填則產生 feat/S301-task"""
     sprint = store.find_sprint(sprint_id)
     if sprint.status == "closed":
         raise ApiError("這個 Sprint 已結束，不能再新增任務")
@@ -163,33 +244,28 @@ def add_sprint_task(store: MemoryStore, me: Member, sprint_id: int, body: AddSpr
     if me.role != "Leader" and assignee_id != me.id:
         raise ApiError("成員只能新增指派給自己的任務", status=403, code="FORBIDDEN")
     store.find_member(assignee_id)
-    criteria = [c.strip() for c in body.acceptance_criteria if c.strip()] or [
-        "成果與會議決議一致",
-        *GENERIC_AC[body.domain],
-    ]
+    branch = (
+        validate_branch_name(store, body.branch, default_branch=default_branch)
+        if body.branch and body.branch.strip()
+        else None
+    )
+    criteria = [c.strip() for c in body.acceptance_criteria if c.strip()] or default_criteria(body.domain)
     state = "TODO" if sprint.status == "active" else "ASSIGNED"
-    task = make_task(
-        _loose_task_id(store, sprint.id),
-        sprint.id,
-        title,
-        body.domain,
-        body.story_points,
-        assignee_id,
-        state,
-        story_points_reason="手動新增時估計",
-        origin="human",
+    task = build_manual_task(
+        store,
+        sprint,
+        title=title,
+        domain=body.domain,
+        story_points=body.story_points,
+        assignee_id=assignee_id,
+        criteria=criteria,
+        description=body.description.strip(),
+        branch=branch,
         epic="手動任務",
         story=f"{me.name} 新增",
-        description=body.description.strip() or f"{title}。",
-        tags=list(DOMAIN_TAGS[body.domain]),
-        acceptance_criteria=criteria,
-        scope=f"完成「{title}」，並通過上列驗收條件。",
-        out_of_scope="不包含規格以外的新需求；有新想法請走提案。",
-        responsibility="負責實作、更新執行計畫進度，遇到阻礙時回報問題。",
-        deliverables=[f"{title} 的實作（PR）", "對應的測試或驗證紀錄"],
+        story_points_reason="手動新增時估計",
+        state=state,
     )
-    task.branch = f"{'test' if body.domain == 'QA' else 'feat'}/S{task.id.removeprefix('S-')}-task"
-    store.tasks[task.id] = task
     if assignee_id != me.id:  # Leader 加給別人：通知負責人（不用接受，所以是資訊通知）
         where = "已放進看板的 To Do" if state == "TODO" else "已列入這一輪"
         store.notify(assignee_id, "info", task.id, me.id, f"新增了任務 {task.id}「{title}」給你，{where}")

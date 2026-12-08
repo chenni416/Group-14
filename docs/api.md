@@ -203,7 +203,7 @@
 
 ## github
 
-GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與同步 PR、commit（專案成員都可以觸發；規則見 `backend/app/services/github_sync.py`）。沒有對應任務的新 branch 由 AI 檢查，結果用 `github.branchChecks` 查詢（規則見 `docs/github.md` 9.6、`backend/app/services/branch_check.py`）
+GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與同步 PR、commit（專案成員都可以觸發；規則見 `backend/app/services/github_sync.py`）。沒有對應任務的新 branch 由 AI 檢查，結果用 `github.branchChecks` 查詢（規則見 `docs/github.md` 9.6、`backend/app/services/branch_check.py`）；判斷不出屬於哪個任務的 branch 可以用 `github.createTaskFromBranch` 補一張任務（`docs/github.md` 9.7、`backend/app/services/branch_task.py`）
 
 | 方法 | HTTP | 路徑 |
 |---|---|---|
@@ -215,3 +215,4 @@ GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與�
 | `github.taskCommits` | GET | `/api/tasks/{id}/commits` |
 | `github.branchChecks` | GET | `/api/github/branch-checks` |
 | `github.recheckBranchCheck` | POST | `/api/github/branch-checks/{check_id}/recheck` |
+| `github.createTaskFromBranch` | POST | `/api/github/branch-checks/{check_id}/create-task` |

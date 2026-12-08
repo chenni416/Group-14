@@ -355,9 +355,9 @@ GitHub 每次通知都先寫入這張表再處理：可以用 `delivery_id` 避�
 | `author_login` | text | | | branch 作者的 GitHub 帳號：PR 作者，沒有 PR 時取 commit 最多的作者 |
 | `author_member_id` | uuid | | | 對應到的專案成員；找不到時為空；→ `members.id`（SET NULL） |
 | `pr_number`、`pr_title` | integer、text | | | 這個 branch 的 PR（沒有就空） |
-| `status` | text | ✓ | `pending` | `pending`、`linked`、`criteria_added`、`conflict`、`needs_attention`、`unassigned`、`failed`、`unclear`（CHECK） |
-| `matched_task_id` | uuid | | | `linked` 對應的任務、`criteria_added` 加了條件的任務；→ `tasks.id`（SET NULL） |
-| `added_criteria` | jsonb | ✓ | `[]` | 這次加進任務的驗收條件 |
+| `status` | text | ✓ | `pending` | `pending`、`linked`、`criteria_added`、`conflict`、`needs_attention`、`unassigned`、`failed`、`unclear`、`task_created`（CHECK） |
+| `matched_task_id` | uuid | | | `linked` 對應的任務、`criteria_added` 加了條件的任務、`task_created` 新建立的任務；→ `tasks.id`（SET NULL） |
+| `added_criteria` | jsonb | ✓ | `[]` | 這次加進任務的驗收條件（`task_created` 是新任務的驗收條件） |
 | `conflict_task_ids` | jsonb | ✓ | `[]` | 衝突或重複的任務編號（例如 `S-221`） |
 | `ai_verdict` | text | | | AI 原本的判斷；`status` 是程式依規則處理後的結果，兩者可以不同（例如 AI 說 `same_as_task`，但那是別人的任務 → `needs_attention`） |
 | `reason` | text | ✓ | `''` | 給成員看的說明 |
@@ -630,11 +630,34 @@ branch 與任務的對應原本只看名稱（`feat/S221-xxx` → `S-221`），�
 | 端點 | 說明 |
 |---|---|
 | `GET /api/github/branch-checks` | 目前專案的 branch 檢查，新的在前（示範資料與沒有連結 GitHub 時回傳 `[]`） |
-| `POST /api/github/branch-checks/{id}/recheck` | 請 AI 重新檢查這個 branch，規則與第一次相同，回傳更新後的紀錄；不是這個專案的 id 回 404 |
+| `POST /api/github/branch-checks/{id}/recheck` | 請 AI 重新檢查這個 branch，規則與第一次相同，回傳更新後的紀錄；不是這個專案的 id 回 404；已經建立任務（`task_created`）的不會再檢查 |
+| `POST /api/github/branch-checks/{id}/create-task` | 依這個 branch 建立任務（見 9.7）；回傳 `{task, check, overlaps, usedFallback}` |
 
 `BranchCheck`：`{id, branch, branchUrl, authorLogin, authorMemberId, prNumber, prTitle, status, matchedTaskId, addedCriteria, conflictTaskIds, reason, checkedAt, createdAt}`。
 
 **限制**：`linked` 之後，這個 branch 的 commit 與 PR 要等**下一次同步**才會讀進來；AI 的判斷來自 commit 訊息、PR 說明與檔案路徑，不讀程式碼內容；第一次部署時，repo 裡原本就有的舊 branch 也會被記錄，但最後 commit 超過 30 天的不會花費 AI。
+
+### 9.7 手動新增任務與新 branch 的結合
+
+手動新增任務（Active Board 的「新增任務」，`sprints.addTask`）與 9.6 的新 branch 檢查配合：成員實際開的 branch 名稱常常和系統產生的不同，這三件事讓兩邊接得上。
+
+**A. 新增任務時填實際的 branch**（`AddSprintTaskInput.branch`，選填）：已經有 branch 的人直接填，任務就記錄這個名稱（不填則產生 `feat/S301-task`），之後的 commit、PR 與狀態推導用 `tasks.branch` 追蹤（9.6），不需要等 AI。名稱必須是安全的 git 分支名稱（不能有空白、控制字元、`~ ^ : ? * [`、反斜線，不能有 `..`、`//`、`@{`，不能以 `-`、`/`、`.` 開頭或結尾，每一段不能以 `.` 開頭或以 `.lock` 結尾，最長 200 字元）、不能是專案的預設 branch（含 `main`、`master`），也不能和其他任務的 branch 相同（409）。權限與以前相同：成員只能新增給自己的任務。
+
+**B. 從 branch 建立任務**（`POST /api/github/branch-checks/{id}/create-task`，專案成員都可以）：9.6 判斷不出屬於哪個任務的 branch（狀態 `unassigned`、`unclear`）可以補一張任務來追蹤。其他狀態回 409 `INVALID_STATE`；沒有進行中的 Sprint 回 409 `NO_ACTIVE_SPRINT`；找不到檢查紀錄（或不是這個專案的）回 404；示範帳號回 400。
+
+| 欄位 | 內容 |
+|---|---|
+| Sprint、狀態 | 進行中的 Sprint、`TODO`（下次同步依 commit 變成 `IN_PROGRESS`） |
+| 負責人 | branch 作者（GitHub 帳號對應到的專案成員）；找不到作者時是按下按鈕的人。**成員只能建立自己的任務**，作者是別人時 403，Leader 可以建立給別人（和手動新增任務相同） |
+| 標題、說明、驗收條件 | AI 草擬（`prompts/branch_task_draft.md`）：標題 40 字內、驗收條件 1–5 條（2–200 字、不重複）。AI 失敗或沒有可用的條件時用 PR 標題（沒有就用 commit 訊息，去掉 `feat:` 之類的前綴）與領域的預設驗收條件，回應的 `usedFallback` 為 `true` |
+| 其他 | 點數 2、領域是負責人的領域、`epic = 延伸任務`、`story = 由 branch 建立`、`origin = human`；任務的 `branch` 記錄這個 branch（**不改 GitHub 上的 branch 名稱**） |
+| 檢查紀錄 | 狀態改為 `task_created`，`matched_task_id` 指向新任務；之後不會再被重新檢查 |
+
+AI 同時指出這個 branch 和 Sprint 裡哪些任務重複、重疊或衝突（`overlaps`）：**只通知那些任務的負責人，絕不修改別人的任務**，建立仍然會進行。AI 的輸出不被信任：任務編號必須真的在這個 Sprint 裡、同一個編號只留一個、最多 5 項。AI 呼叫期間不持有專案的鎖與資料庫連線（先讀取、結束交易、呼叫 AI、再上鎖寫回，和 9.6 相同）；GitHub 暫時讀不到 commit 時只用已經記錄的 branch 名稱、作者與 PR 標題。
+
+**C. 新增前的重複檢查**（`POST /api/sprints/{sprintId}/tasks/check`，任何成員，body 與新增任務相同，**不會新增任何東西**）：AI（`prompts/task_overlap_check.md`）比對準備新增的任務和這個 Sprint 的任務（不含已延後與還沒確認派工的草稿，最多 40 個），回傳 `{checked, summary, findings: [{taskId, title, assigneeId, relation, reason}]}`，`relation` 是 `duplicate`（幾乎一樣）、`overlap`（部分重疊）或 `conflict`（互相衝突）。只是提醒，由使用者決定要不要照樣新增，不修改、也不通知任何任務。`checked = false`（不是錯誤）的情況：Sprint 沒有其他任務、AI 無法使用或失敗、示範帳號；這時仍然可以新增。標題空白或 branch 名稱不正確時和新增任務相同，回 422。
+
+**限制**：AI 的判斷來自標題、說明、驗收條件與 commit 訊息、PR 說明、檔案路徑，不讀程式碼內容；從 branch 建立的任務預設 2 點，需要時到任務修改。
 
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 

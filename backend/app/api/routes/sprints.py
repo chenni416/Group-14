@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 from app.ai.llm import Llm
 from app.api.deps import Db, ProjectId, ProjectStore
 from app.core.auth import CurrentMember, require_leader
-from app.repo import Store
+from app.models import Project as ProjectRow
+from app.repo import Store, db_store
 from app.schemas.member import Member
 from app.schemas.sprint import (
     AddSprintDocsBody,
@@ -36,9 +37,18 @@ from app.schemas.sprint import (
     StartSprintResult,
     UpdateSprintInput,
 )
-from app.schemas.task import AddSprintTaskInput, Task
+from app.schemas.task import AddSprintTaskInput, Task, TaskOverlapCheck
 from app.services import burndown as burndown_service
-from app.services import planning_flow, projects, sprint_flow, sprint_goal, sprints, task_edit_flow, task_lifecycle
+from app.services import (
+    planning_flow,
+    projects,
+    sprint_flow,
+    sprint_goal,
+    sprints,
+    task_edit_flow,
+    task_lifecycle,
+    task_overlap,
+)
 
 router = APIRouter(tags=["Sprint"])
 
@@ -217,10 +227,43 @@ def decide_backlog(
     return sprints.decide_backlog(db, scope[1], id, body.decision)
 
 
+def _default_branch(db: Session, project_id: uuid.UUID) -> str | None:
+    project = db.get(ProjectRow, project_id)
+    return project.github_default_branch if project else None
+
+
 @router.post("/sprints/{sprint_id}/tasks", operation_id="sprints.addTask", summary="手動新增任務", response_model=Task)
-def add_task(sprint_id: int, body: AddSprintTaskInput, store: ProjectStore, me: CurrentMember) -> Task:
-    # 所有成員都可以新增；成員只能指派給自己（在 service 檢查）
-    return task_edit_flow.add_sprint_task(store, me, sprint_id, body)
+def add_task(
+    sprint_id: int,
+    body: AddSprintTaskInput,
+    store: ProjectStore,
+    me: CurrentMember,
+    db: Db,
+    project_id: ProjectId = None,
+) -> Task:
+    # 所有成員都可以新增；成員只能指派給自己（在 service 檢查）。已經有 branch 的話可以填實際的名稱（不能是預設 branch）
+    scope = _scope(me, db, project_id)
+    default_branch = _default_branch(db, scope[1]) if scope else None
+    return task_edit_flow.add_sprint_task(store, me, sprint_id, body, default_branch=default_branch)
+
+
+@router.post(
+    "/sprints/{sprint_id}/tasks/check",
+    operation_id="sprints.checkNewTask",
+    summary="新增任務前，請 AI 檢查是否和這個 Sprint 的任務重複或衝突（只提醒，不會新增或修改任何任務）",
+    response_model=TaskOverlapCheck,
+)
+def check_new_task(
+    sprint_id: int, body: AddSprintTaskInput, me: CurrentMember, db: Db, project_id: ProjectId = None
+) -> TaskOverlapCheck:
+    scope = _scope(me, db, project_id)
+    if scope is None:  # 示範資料不檢查
+        return task_overlap.unchecked("示範資料不檢查重複，仍然可以新增。")
+    # 只讀取、不鎖專案；整理好要給 AI 的資料就結束連線，AI 呼叫期間不佔用資料庫
+    store, _ = db_store.load(db, scope[1])
+    prepared = task_overlap.prepare(store, sprint_id, body, default_branch=_default_branch(db, scope[1]))
+    db.close()
+    return prepared if isinstance(prepared, TaskOverlapCheck) else task_overlap.ask(prepared)
 
 
 @router.delete("/backlog/{id}", operation_id="sprints.removeBacklog", summary="移除延續事項", status_code=204)

@@ -1,11 +1,15 @@
+import { useMutation } from '@tanstack/react-query';
+import { ExternalLink } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
-import { Button, Callout, Field, Input, Modal, Select, Textarea } from '@/components/ui';
+import { Badge, Button, Callout, Field, Input, Modal, Select, Textarea } from '@/components/ui';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { DOMAIN_KEYS, DOMAINS, STORY_POINT_OPTIONS } from '@/lib/constants';
+import { TASK_OVERLAP_RELATION } from '@/lib/branchCheck';
+import { friendlyError } from '@/lib/errors';
 import { isLead } from '@/lib/permissions';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
-import type { Domain, Member, Sprint } from '@/types';
+import type { AddSprintTaskInput, Domain, Member, Sprint, TaskOverlapFinding } from '@/types';
 
 interface Props {
   open: boolean;
@@ -19,6 +23,10 @@ interface Props {
  * 手動新增任務（Active Board、Sprint 規劃的派工追蹤）。
  * 所有成員都可以新增；成員只能指派給自己，Leader 可以指派給任何人。不經過負責人確認：
  * 進行中的 Sprint 直接進 To Do，規劃中的 Sprint 直接算已接受，啟動時一起進 To Do。
+ *
+ * 按「新增」時先請 AI 比對本 Sprint 其他任務：發現可能重複、重疊或衝突時列出來，由新增的人決定「仍要新增」或「回去修改」；
+ * 檢查失敗或沒有執行都不會擋住新增。AI 只提醒，不會修改任何人的任務。
+ * 已經有自己的 branch 時可以填實際的名稱，系統就用它追蹤；不會更改 GitHub 上的任何 branch。
  */
 export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   const lead = isLead(me);
@@ -28,6 +36,12 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
   const [points, setPoints] = useState(2);
   const [domain, setDomain] = useState<Domain>(me.domain);
   const [criteria, setCriteria] = useState('');
+  const [branch, setBranch] = useState('');
+  // form：填寫中；checking：AI 正在比對；review：AI 發現可能重疊的任務，等使用者決定
+  const [phase, setPhase] = useState<'form' | 'checking' | 'review'>('form');
+  const [findings, setFindings] = useState<TaskOverlapFinding[]>([]);
+  const [summary, setSummary] = useState('');
+  const [checkNote, setCheckNote] = useState('');
 
   // 每次打開都從空白開始，負責人預設是自己
   useEffect(() => {
@@ -37,18 +51,25 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
     setPoints(2);
     setDomain(me.domain);
     setCriteria('');
+    setBranch('');
+    setPhase('form');
+    setFindings([]);
+    setSummary('');
+    setCheckNote('');
   }, [open, me.id, me.domain]);
 
+  const input = (): AddSprintTaskInput => ({
+    title,
+    domain,
+    storyPoints: points,
+    assigneeId,
+    acceptanceCriteria: criteria.split('\n'),
+    description: '',
+    ...(branch.trim() ? { branch: branch.trim() } : {}),
+  });
+
   const add = useApiMutation({
-    mutationFn: () =>
-      api.sprints.addTask(sprint.id, {
-        title,
-        domain,
-        storyPoints: points,
-        assigneeId,
-        acceptanceCriteria: criteria.split('\n'),
-        description: '',
-      }),
+    mutationFn: () => api.sprints.addTask(sprint.id, input()),
     waitForRefetch: false,
     onSuccess: (t) => {
       toast(`已新增 ${t.id}「${t.title}」`);
@@ -56,6 +77,30 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
     },
   });
 
+  // 新增前的重複檢查：失敗不會擋住新增（不顯示錯誤提示，只在畫面上註明）
+  const check = useMutation({ mutationFn: () => api.sprints.checkNewTask(sprint.id, input()) });
+
+  async function submit() {
+    if (!title.trim() || add.isPending || phase === 'checking') return;
+    add.reset();
+    setCheckNote('');
+    setPhase('checking');
+    try {
+      const result = await check.mutateAsync();
+      if (result.checked && result.findings.length > 0) {
+        setFindings(result.findings);
+        setSummary(result.summary);
+        setPhase('review');
+        return;
+      }
+    } catch {
+      setCheckNote('AI 重複檢查暫時無法使用，沒有檢查就直接新增。');
+    }
+    setPhase('form');
+    add.mutate();
+  }
+
+  const busy = phase === 'checking' || add.isPending;
   const active = sprint.status === 'active';
   const forOther = assigneeId !== me.id;
 
@@ -65,11 +110,18 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (title.trim() && !add.isPending) add.mutate();
+          void submit();
         }}
       >
         <Field label="標題" htmlFor={`${id}-title`}>
-          <Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：補上登入失敗的錯誤訊息" autoFocus />
+          <Input
+            id={`${id}-title`}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="例如：補上登入失敗的錯誤訊息"
+            autoFocus
+            disabled={phase === 'review'}
+          />
         </Field>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="負責人" htmlFor={`${id}-assignee`}>
@@ -110,17 +162,93 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
             placeholder="留空的話，會依領域帶入預設的驗收條件"
           />
         </Field>
+        <Field label="branch 名稱（選填）" htmlFor={`${id}-branch`}>
+          <Input
+            id={`${id}-branch`}
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            placeholder="例如：feat/login-error-message"
+            className="font-mono"
+            disabled={phase === 'review'}
+          />
+          <p className="mt-1 text-xs text-gray-500">
+            已經開好自己的 branch 嗎？填實際的名稱，系統馬上用它追蹤這個任務的 commit 與 PR；沒有的話留空，會使用系統建議的名稱。不會更改 GitHub 上的任何 branch。
+          </p>
+        </Field>
         <Callout>
           {active ? '新增後直接放進看板的 To Do，不需要負責人確認。' : '新增後直接算已接受，啟動 Sprint 時一起進 To Do。'}
           {forOther && ' 負責人會收到通知。'}
         </Callout>
+        {phase === 'checking' && (
+          <p className="text-sm text-gray-600" role="status" aria-live="polite">
+            AI 正在檢查是否和其他任務重複…
+          </p>
+        )}
+        {checkNote && (
+          <p className="text-xs text-gray-500" role="status">
+            {checkNote}
+          </p>
+        )}
+        {phase === 'review' && (
+          <Callout tone="ai" title="AI 發現可能重複或重疊的任務">
+            <p className="mb-2">{summary || '新任務和下面的任務可能有關，建議先和負責人確認分工。'}</p>
+            <ul className="space-y-2">
+              {findings.map((f) => {
+                const rel = TASK_OVERLAP_RELATION[f.relation];
+                const Icon = rel.icon;
+                const owner = members.find((m) => m.id === f.assigneeId)?.name;
+                return (
+                  <li key={f.taskId} className="rounded-xl bg-white/70 p-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={rel.tone}>
+                        <Icon className="h-3 w-3" strokeWidth={2} aria-hidden />
+                        {rel.label}
+                      </Badge>
+                      <a
+                        href={`${window.location.pathname}?task=${encodeURIComponent(f.taskId)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`在新分頁開啟 ${f.taskId}`}
+                        className="inline-flex items-center gap-1 font-mono text-xs text-violet-700 underline-offset-2 hover:underline"
+                      >
+                        {f.taskId}
+                        <ExternalLink className="h-3 w-3" strokeWidth={1.75} aria-hidden />
+                      </a>
+                      <span className="text-gray-800">{f.title}</span>
+                      {owner && <span className="text-xs text-gray-500">負責人：{owner}</span>}
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-gray-600">{f.reason}</p>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-gray-500">AI 只會提醒，不會修改任何人的任務；要不要新增由你決定。</p>
+          </Callout>
+        )}
+        {add.isError && phase !== 'checking' && (
+          <Callout tone="danger" title="新增沒有成功">
+            {friendlyError(add.error).message}
+            {friendlyError(add.error).hint && <span className="block text-xs">{friendlyError(add.error).hint}</span>}
+          </Callout>
+        )}
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
             取消
           </Button>
-          <Button type="submit" variant="primary" loading={add.isPending} disabled={!title.trim()}>
-            新增
-          </Button>
+          {phase === 'review' ? (
+            <>
+              <Button type="button" onClick={() => setPhase('form')}>
+                回去修改
+              </Button>
+              <Button type="button" variant="primary" loading={add.isPending} onClick={() => add.mutate()}>
+                仍要新增
+              </Button>
+            </>
+          ) : (
+            <Button type="submit" variant="primary" loading={busy} disabled={!title.trim()}>
+              新增
+            </Button>
+          )}
         </div>
       </form>
     </Modal>

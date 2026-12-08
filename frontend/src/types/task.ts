@@ -179,6 +179,11 @@ export interface AddSprintTaskInput {
   /** 空白的會略過；全部空白時依領域補預設驗收條件 */
   acceptanceCriteria: string[];
   description: string;
+  /**
+   * 選填：已經有自己的 branch 時填實際的名稱，系統就用它追蹤這個任務；留空則用系統建議的名稱。
+   * 不會更改 GitHub 上的任何 branch；名稱不合法或已被別的任務使用時，後端會回傳說明
+   */
+  branch?: string | null;
 }
 
 export interface NegotiateInput {

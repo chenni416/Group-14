@@ -1,7 +1,7 @@
 """github_branch_checks: 沒有對應任務的 branch 與 AI 檢查結果
 
 Revision ID: f7a3c91d5e20
-Revises: e5c91a27b3d8
+Revises: f7a2c4d9e1b6
 Create Date: 2026-12-08 10:00:00.000000
 
 新增一張資料表，並在 task_acceptance_items 新增一個有預設值的欄位 ai_added（標示「AI 新增」的驗收條件）。
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "f7a3c91d5e20"
-down_revision: str | None = "e5c91a27b3d8"
+down_revision: str | None = "f7a2c4d9e1b6"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -54,7 +54,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.CheckConstraint(
             "status IN ('pending', 'linked', 'criteria_added', 'conflict', 'needs_attention', "
-            "'unassigned', 'failed', 'unclear')",
+            "'unassigned', 'failed', 'unclear', 'task_created')",
             name=op.f("ck_github_branch_checks_status"),
         ),
         sa.ForeignKeyConstraint(

@@ -1,10 +1,11 @@
-import { ExternalLink, GitBranch, RefreshCw } from 'lucide-react';
+import { ExternalLink, GitBranch, PlusCircle, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
 import { Badge, Button, Callout, EmptyState } from '@/components/ui';
-import { useBranchChecks, useRecheckBranchCheck } from '@/hooks/useGithubSync';
-import { BRANCH_CHECK_STATUS } from '@/lib/branchCheck';
+import { useBranchChecks, useCreateTaskFromBranch, useRecheckBranchCheck } from '@/hooks/useGithubSync';
+import { BRANCH_CHECK_CAN_CREATE_TASK, BRANCH_CHECK_STATUS, TASK_OVERLAP_RELATION } from '@/lib/branchCheck';
 import { friendlyError } from '@/lib/errors';
 import { absoluteTime, relativeTime } from '@/lib/format';
-import type { BranchCheck } from '@/types';
+import type { BranchCheck, CreateTaskFromBranchResult } from '@/types';
 
 const taskLink =
   'rounded font-mono text-xs text-violet-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20';
@@ -14,17 +15,28 @@ function BranchCheckItem({
   rechecking,
   error,
   onRecheck,
+  creating,
+  createError,
+  created,
+  onCreateTask,
   onOpenTask,
 }: {
   check: BranchCheck;
   rechecking: boolean;
   error: unknown;
   onRecheck: () => void;
+  creating: boolean;
+  createError: unknown;
+  /** 這次在畫面上剛建立的結果（含建立時發現的重疊任務）；重新整理後只剩檢查紀錄本身 */
+  created?: CreateTaskFromBranchResult;
+  onCreateTask: () => void;
   onOpenTask: (taskId: string) => void;
 }) {
   const meta = BRANCH_CHECK_STATUS[check.status];
   const Icon = meta.icon;
   const failed = error != null && !rechecking;
+  const canCreate = BRANCH_CHECK_CAN_CREATE_TASK.includes(check.status);
+  const createFailed = createError != null && !creating;
   return (
     <li className="space-y-2 rounded-2xl border border-gray-100 p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -56,7 +68,7 @@ function BranchCheckItem({
 
       {check.matchedTaskId && (
         <div className="text-sm text-gray-600">
-          {check.status === 'criteria_added' ? '新增到任務：' : '對應任務：'}
+          {check.status === 'criteria_added' ? '新增到任務：' : check.status === 'task_created' ? '新建立的任務：' : '對應任務：'}
           <button type="button" className={taskLink} onClick={() => onOpenTask(check.matchedTaskId!)}>
             {check.matchedTaskId}
           </button>
@@ -88,6 +100,51 @@ function BranchCheckItem({
         </div>
       )}
 
+      {created && (
+        <div className="space-y-2 rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-900" role="status">
+          <div>
+            已建立延伸任務{' '}
+            <button type="button" className={taskLink} onClick={() => onOpenTask(created.task.id)}>
+              {created.task.id}
+            </button>
+            「{created.task.title}」，branch 已連結到這個任務（沒有更改 branch 名稱）。
+          </div>
+          {created.usedFallback && (
+            <p className="text-xs text-sky-800">AI 草擬暫時無法使用，標題與驗收條件改用 PR 標題或 commit 訊息，請到任務裡確認並修改。</p>
+          )}
+          {created.overlaps.length > 0 && (
+            <div>
+              <div className="mb-1 text-xs font-medium">AI 發現可能和下面的任務重疊（已通知對方，不會修改別人的任務）</div>
+              <ul className="space-y-1">
+                {created.overlaps.map((o) => {
+                  const rel = TASK_OVERLAP_RELATION[o.relation];
+                  const RelIcon = rel.icon;
+                  return (
+                    <li key={o.taskId} className="flex flex-wrap items-center gap-2">
+                      <Badge tone={rel.tone}>
+                        <RelIcon className="h-3 w-3" strokeWidth={2} aria-hidden />
+                        {rel.label}
+                      </Badge>
+                      <button type="button" className={taskLink} onClick={() => onOpenTask(o.taskId)}>
+                        {o.taskId}
+                      </button>
+                      <span className="text-xs">{o.reason}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+
+      {createFailed && (
+        <Callout tone="danger" title="建立任務沒有成功">
+          {friendlyError(createError).message}
+          {friendlyError(createError).hint && <span className="block text-xs">{friendlyError(createError).hint}</span>}
+        </Callout>
+      )}
+
       {failed && (
         <Callout tone="danger" title="重新檢查沒有成功">
           {friendlyError(error).message}
@@ -99,10 +156,24 @@ function BranchCheckItem({
         <span className="text-xs tabular-nums text-gray-400">
           {check.checkedAt ? `AI 檢查於 ${absoluteTime(check.checkedAt)}（${relativeTime(check.checkedAt)}）` : '還沒有檢查過'}
         </span>
-        <Button size="xs" loading={rechecking} onClick={onRecheck} aria-label={`${failed ? '再試一次' : '重新檢查'} ${check.branch}`}>
-          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
-          {failed ? '再試一次' : '重新檢查'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {canCreate && (
+            <Button
+              size="xs"
+              variant="primary"
+              loading={creating}
+              onClick={onCreateTask}
+              aria-label={`${createFailed ? '再試一次建立任務' : '建立任務'}：${check.branch}`}
+            >
+              <PlusCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+              {createFailed ? '再試一次' : '建立任務'}
+            </Button>
+          )}
+          <Button size="xs" loading={rechecking} onClick={onRecheck} aria-label={`${failed ? '再試一次' : '重新檢查'} ${check.branch}`}>
+            <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} />
+            {failed ? '再試一次' : '重新檢查'}
+          </Button>
+        </div>
       </div>
     </li>
   );
@@ -117,11 +188,16 @@ export function BranchChecksPanel({ onOpenTask }: { onOpenTask: (taskId: string)
   const recheck = useRecheckBranchCheck();
   const rechecking = (id: string) => recheck.isPending && recheck.variables === id;
   const recheckError = (id: string) => (recheck.isError && recheck.variables === id ? recheck.error : null);
+  const create = useCreateTaskFromBranch();
+  const creating = (id: string) => create.isPending && create.variables === id;
+  const createError = (id: string) => (create.isError && create.variables === id ? create.error : null);
+  // 這次剛建立的結果（含重疊提醒）；重新整理後只剩檢查紀錄本身
+  const [created, setCreated] = useState<Record<string, CreateTaskFromBranchResult>>({});
 
   return (
     <div className="space-y-4">
       <p className="text-sm leading-6 text-gray-600">
-        GitHub 上出現沒有對應任務的 branch 時，AI 會自動檢查它是不是某個任務的工作：是自己的任務就連結 branch，不在任何任務範圍內就加上新的驗收條件，和別人的任務衝突只會提醒。
+        GitHub 上出現沒有對應任務的 branch 時，AI 會自動檢查它是不是某個任務的工作：是自己的任務就連結 branch，不在任何任務範圍內就加上新的驗收條件，和別人的任務衝突只會提醒。找不到任何可對應的任務時，可以按「建立任務」，從這個 branch 建立延伸任務。
         <span className="block text-xs text-gray-500">AI 只會修改 branch 作者自己的任務，不會更改 branch 名稱，也不會動到其他人的任務。</span>
       </p>
       {isLoading && <p className="text-sm text-gray-500">讀取中…</p>}
@@ -143,6 +219,10 @@ export function BranchChecksPanel({ onOpenTask }: { onOpenTask: (taskId: string)
               rechecking={rechecking(c.id)}
               error={recheckError(c.id)}
               onRecheck={() => recheck.mutate(c.id)}
+              creating={creating(c.id)}
+              createError={createError(c.id)}
+              created={created[c.id]}
+              onCreateTask={() => create.mutate(c.id, { onSuccess: (r) => setCreated((prev) => ({ ...prev, [c.id]: r })) })}
               onOpenTask={onOpenTask}
             />
           ))}

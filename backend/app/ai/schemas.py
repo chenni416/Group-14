@@ -165,6 +165,30 @@ class LlmBranchMatch(BaseModel):
     reason: str
 
 
+class LlmOverlapFinding(BaseModel):
+    """新任務與既有任務的關係（prompts/task_overlap_check.md、prompts/branch_task_draft.md 共用）"""
+
+    task_id: str
+    relation: Literal["duplicate", "overlap", "conflict"]
+    reason: str
+
+
+class LlmOverlap(BaseModel):
+    """新增任務前的重複檢查（prompts/task_overlap_check.md）"""
+
+    summary: str
+    findings: list[LlmOverlapFinding]
+
+
+class LlmBranchTask(BaseModel):
+    """依 branch 草擬的新任務（prompts/branch_task_draft.md）"""
+
+    title: str
+    description: str
+    criteria: list[str]
+    overlaps: list[LlmOverlapFinding]
+
+
 class LlmChat(BaseModel):
     answer: str
     sources: list[str]

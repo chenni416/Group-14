@@ -94,6 +94,8 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | `<question>` | 本次提問 | story_assistant、context_chat |
 | `<current_prompt>` | 目前這一版整份 Living Prompt（一行一行；成員可能改過）；沒有時整個區塊不出現 | context_chat |
 | `<project_goal>` / `<sprint>` / `<stories_and_tasks>` | 專案目標；Sprint 名稱與日期；本輪 Task 依 Story 分組（`Story：標題` ＋ `- 編號 標題（領域，點數 點）`） | sprint_goal |
+| `<branch>` / `<sprint_tasks>` | `branch_task.render_user`：和 branch_match 相同的 `<branch>`（`branch_check.branch_text`），加上 Sprint 任務的精簡清單（編號、負責人、狀態、標題、前 3 條條件） | branch_task_draft |
+| `<new_task>` / `<sprint_tasks>` | `task_overlap.render_user`：準備新增的任務（標題、說明、領域、驗收條件、branch）；Sprint 任務的精簡清單（同上） | task_overlap_check |
 | `<branch>` / `<author_tasks>` / `<other_tasks>` | `branch_check.render_user`：branch 名稱、作者、PR 標題與說明、commit 訊息、變更檔案路徑；作者自己在進行中 Sprint 的任務（`task_text` ＋ 目前的 branch）；其他成員任務的精簡清單（編號、負責人、標題、前 3 條條件） | branch_match |
 | `<code_changes>` | `code_context.py`：PR 的程式碼變更，`### 路徑` 開頭，每行 `L42 + code`（新增）、`L41   code`（前後文）、`     - code`（刪除，沒有行號）；敏感檔案不送、金鑰已遮蔽、有總量上限；可能沒有 | acceptance_check |
 
@@ -269,6 +271,7 @@ Taskline 把 Sprint Planning 會議紀錄轉成可分配、可追蹤的任務。
 | v0.3.6 | 2026-12-04 | | `context_chat`：Prompt 不再只能在後面追加一句。新增輸入區塊 `<current_prompt>`，輸出 `prompt_addition` 改為 `revised_prompt`（修改後的整份 Prompt）；沒有要改的行必須一字不差，可以修改或刪除原本的行，不能改驗收條件、範圍。AI 的建議不會自動生效：畫面顯示逐行差異，負責人按「套用」才存成新版本（`PUT /tasks/{id}/prompt/text`），也可以直接編輯全文。測試集新增 C23（改寫原本那一行而不是追加），C13–C15 改為帶入目前的 Prompt；真實模型 C13 6/6、C14 3/3、C15 3/3、C23 5/5（EVAL_LOG R15） |
 | v0.3.7 | 2026-12-06 | ning | 新增 `sprint_goal`（S-251）：Sprint Goal 未填寫時依本輪 Story 與 Task 產生一句；程式端處理不覆蓋、輸入太少不呼叫、失敗不寫回（`services/sprint_goal.py`，測試 `tests/test_sprint_goal.py`、`tests/db/test_sprint_goal_db.py`） |
 | v0.3.8 | 2026-12-08 | | 新增 `branch_match`：同步發現名稱對不上任務的 branch 時判斷它是 `same_as_task`、`new_scope`、`conflict` 或 `unclear`（輸入區塊 `<branch>`、`<author_tasks>`、`<other_tasks>`；輸出欄位 `verdict`、`task_id`、`new_criteria`、`conflict_task_ids`、`reason`）。AI 的輸出不被信任：任務編號必須在進行中的 Sprint、條件有長度與數量限制，實際會做什麼由 `services/branch_check.apply_verdict` 的規則決定，只改作者自己的任務。尚未加入 prompt 測試案例（真實模型未測試） |
+| v0.3.9 | 2026-12-08 | | 新增 `branch_task_draft`（依沒有對應任務的 branch 草擬新任務：輸出 `title`、`description`、`criteria`、`overlaps`，`overlaps` 的每一項有 `task_id`、`relation`、`reason`）與 `task_overlap_check`（新增任務前檢查是否和 Sprint 的任務重複：輸出 `summary`、`findings`，每一項同樣有 `task_id`、`relation`、`reason`；`relation` 是 `duplicate`、`overlap`、`conflict`）。輸入區塊 `<branch>`、`<new_task>`、`<sprint_tasks>`。AI 的輸出不被信任：任務編號必須在這個 Sprint、重複的編號只留一個、最多 5 項、標題 40 字內、條件 1–5 條且 2–200 字（`services/branch_task.py`、`services/task_overlap.py`）；AI 失敗時新增任務仍可進行（`checked = false`）、建立任務改用 PR 標題與預設條件。尚未加入 prompt 測試案例（真實模型未測試） |
 
 ## 8. 修改流程
 

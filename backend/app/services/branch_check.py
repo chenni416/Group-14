@@ -250,8 +250,9 @@ def _task_line(store: MemoryStore, t: Task) -> str:
     return f"{t.id} | {_name(store, t.assignee_id)} | {t.title} | 條件：{criteria or '（無）'}"
 
 
-def render_user(store: MemoryStore, facts: Facts, author: Member | None) -> str:
-    branch = (
+def branch_text(facts: Facts) -> str:
+    """`<branch>` 區塊的內容：branch、作者、PR、commit 訊息與變更的檔案（依 branch 建立任務時也用同一份）"""
+    return (
         f"branch：{facts.branch}\n作者：{facts.author_login or '（不明）'}\n"
         f"PR：{('#' + str(facts.pr_number) + ' ' + (facts.pr_title or '')) if facts.pr_number else '（沒有 PR）'}\n"
         f"PR 說明：{facts.pr_body[:MAX_BODY] or '（無）'}\n"
@@ -260,6 +261,10 @@ def render_user(store: MemoryStore, facts: Facts, author: Member | None) -> str:
         + "\n變更的檔案：\n"
         + "\n".join(f"- {f}" for f in facts.files[:MAX_FILES])
     )
+
+
+def render_user(store: MemoryStore, facts: Facts, author: Member | None) -> str:
+    branch = branch_text(facts)
     tasks = active_tasks(store)
     own = [t for t in tasks.values() if author is not None and t.assignee_id == author.id]
     others = [t for t in tasks.values() if t not in own][:MAX_OTHER_TASKS]
@@ -359,6 +364,8 @@ def check_branch(
             row = db.get(CheckRow, check_id)
             if row is None:
                 return None
+            if row.status == "task_created":  # 已經依這個 branch 建立任務了（services/branch_task.py）：不再檢查
+                return check_id
             project = github_sync._linked_project(db, project_id)  # noqa: SLF001
             linked = db.scalar(
                 select(TaskRow.code).where(TaskRow.project_id == project_id, TaskRow.branch == row.branch)

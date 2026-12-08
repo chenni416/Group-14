@@ -624,7 +624,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 
 ### GitHub 相關資料表
 
-`github_installations`、`github_pull_requests`、`github_commits`、`github_webhook_events`、`github_branch_checks` 的欄位與用途，依 [docs/github.md](github.md) 第 3 節的規格建立，這裡不重複列出。`github_pull_requests.task_id` 指向 `tasks.id`（SET NULL），由後端依 `task_code` 對應。
+`github_installations`、`github_pull_requests`、`github_commits`、`github_webhook_events`、`github_branch_checks` 的欄位與用途，依 [docs/github.md](github.md) 第 3 節的規格建立，這裡不重複列出（`status` 含 `task_created`：已依這個 branch 建立任務，見 github.md 9.7）。`github_pull_requests.task_id` 指向 `tasks.id`（SET NULL），由後端依 `task_code` 對應。
 
 ---
 

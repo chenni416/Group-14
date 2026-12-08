@@ -15,6 +15,15 @@ export const useTaskCommits = (taskId: string, enabled = true) =>
 export const useBranchChecks = (enabled = true) =>
   useQuery({ queryKey: queryKeys.branchChecks, queryFn: api.github.branchChecks, enabled });
 
+/** 從沒有任何任務可對應的 branch 建立任務（延伸任務）：新任務、檢查結果與通知都會變動，所以一併重新抓取 */
+export function useCreateTaskFromBranch() {
+  return useApiMutation({
+    mutationFn: (id: string) => api.github.createTaskFromBranch(id),
+    invalidate: [queryKeys.branchChecks, queryKeys.tasks, queryKeys.notifications, ['sprints']],
+    onSuccess: (r) => toast(`已建立 ${r.task.id}「${r.task.title}」`),
+  });
+}
+
 /** 重新請 AI 檢查某個 branch；AI 可能已經連結任務或新增驗收條件，所以任務與通知一併重新抓取 */
 export function useRecheckBranchCheck() {
   return useApiMutation({

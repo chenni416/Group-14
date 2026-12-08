@@ -30,7 +30,17 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 
-STATUSES = ("pending", "linked", "criteria_added", "conflict", "needs_attention", "unassigned", "failed", "unclear")
+STATUSES = (
+    "pending",
+    "linked",
+    "criteria_added",
+    "conflict",
+    "needs_attention",
+    "unassigned",
+    "failed",
+    "unclear",
+    "task_created",
+)
 
 
 class GithubBranchCheck(Base):
@@ -68,7 +78,7 @@ class GithubBranchCheck(Base):
         UniqueConstraint("repo_id", "branch", name="uq_github_branch_checks_repo_id_branch"),
         CheckConstraint(
             "status IN ('pending', 'linked', 'criteria_added', 'conflict', 'needs_attention', "
-            "'unassigned', 'failed', 'unclear')",
+            "'unassigned', 'failed', 'unclear', 'task_created')",
             name="status",
         ),
         Index("ix_github_branch_checks_project_id_created_at", "project_id", text("created_at DESC")),

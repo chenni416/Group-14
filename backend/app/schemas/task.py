@@ -173,6 +173,31 @@ class AddSprintTaskInput(ApiModel):
     acceptance_criteria: list[str] = []
     """空白的會略過；全部空白時依領域補預設驗收條件"""
     description: str = ""
+    branch: str | None = None
+    """已經有 branch 的話直接填實際的名稱（不填則產生 feat/S301-task）；不能和其他任務的 branch 相同"""
+
+
+OverlapRelation = Literal["duplicate", "overlap", "conflict"]
+
+
+class TaskOverlapFinding(ApiModel):
+    """新任務與 Sprint 裡某個既有任務的關係（AI 的提醒，不會修改任何任務）"""
+
+    task_id: str
+    title: str
+    assignee_id: str
+    relation: OverlapRelation
+    """duplicate 幾乎一樣；overlap 部分重疊；conflict 做法或目標互相衝突"""
+    reason: str
+
+
+class TaskOverlapCheck(ApiModel):
+    """POST /sprints/{id}/tasks/check：新增前的重複檢查（不會新增任何東西）"""
+
+    checked: bool
+    """false：沒有檢查（Sprint 沒有其他任務、AI 無法使用或失敗）；仍然可以新增"""
+    summary: str
+    findings: list[TaskOverlapFinding]
 
 
 class NegotiateInput(ApiModel):
