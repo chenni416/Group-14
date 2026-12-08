@@ -191,7 +191,7 @@ def _task_schema(
 
 
 def _acceptance_items(rows: list[AcceptanceItemRow]) -> list[AcceptanceItemState]:
-    """資料列依位置排成清單；中間沒有資料列的位置（還沒勾、還沒檢查）補預設值"""
+    """資料列依位置排成清單；中間沒有資料列的位置（還沒檢查）補預設值"""
     by_position = {r.position: r for r in rows}
     out: list[AcceptanceItemState] = []
     for position in range(max(by_position, default=-1) + 1):
@@ -200,9 +200,6 @@ def _acceptance_items(rows: list[AcceptanceItemRow]) -> list[AcceptanceItemState
             AcceptanceItemState()
             if r is None
             else AcceptanceItemState(
-                checked=r.checked,
-                by_id=str(r.checked_by_member_id) if r.checked_by_member_id else None,
-                at=_iso(r.checked_at),
                 ai=r.ai_verdict,  # type: ignore[arg-type]
                 ai_reason=r.ai_reason,
                 ai_at=_iso(r.ai_checked_at),
@@ -230,7 +227,7 @@ def _apply_task(row: TaskRow, t: Task) -> None:
     if t.state == "DONE" and row.state != "DONE":  # 變成完成的這一刻：記錄完成時間（燃盡圖用）
         row.completed_at = datetime.now(UTC)
         row.completion_source = "review"
-    elif t.state == "DONE" and t.completion_source:  # 事後補審查會把 github_merge 改成 review
+    elif t.state == "DONE" and t.completion_source:  # GitHub 同步會直接寫入 github_merge（舊資料可能是 review）
         row.completion_source = t.completion_source
     row.state = t.state
     row.assignee_member_id = _uuid(t.assignee_id)
@@ -665,7 +662,7 @@ def _save_tasks(
 
 
 def _save_acceptance_items(db: Session, store: MemoryStore, snap: Snapshot, task_uuid: dict[str, uuid.UUID]) -> None:
-    """每條驗收條件的勾選與 AI 判斷：有變動的任務整批重寫（一個任務最多幾十列）"""
+    """每條驗收條件的 AI 判斷（checked 等舊的勾選欄位不再使用）：有變動的任務整批重寫（一個任務最多幾十列）"""
     now = datetime.now(UTC)
     for code, task in store.tasks.items():
         task_id = task_uuid.get(code)
@@ -674,15 +671,12 @@ def _save_acceptance_items(db: Session, store: MemoryStore, snap: Snapshot, task
             continue
         db.execute(delete(AcceptanceItemRow).where(AcceptanceItemRow.task_id == task_id))
         for position, item in enumerate(task.acceptance_items[: len(task.acceptance_criteria)]):
-            if not item.checked and item.ai is None:
-                continue  # 還沒勾也還沒檢查：不用存，讀取時補預設值
+            if item.ai is None:
+                continue  # 還沒檢查：不用存，讀取時補預設值
             db.add(
                 AcceptanceItemRow(
                     task_id=task_id,
                     position=position,
-                    checked=item.checked,
-                    checked_by_member_id=_uuid(item.by_id),
-                    checked_at=_datetime(item.at),
                     ai_verdict=item.ai,
                     ai_reason=item.ai_reason,
                     ai_checked_at=_datetime(item.ai_at),

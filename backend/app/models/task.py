@@ -117,7 +117,7 @@ class Task(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     delivery: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    """成員送審時提交的交付內容；尚未送審時為空"""
+    """交付內容：GitHub 同步偵測到 PR 時自動填入；沒有 PR 時為空"""
 
     # ---------- 延續到下一輪 ----------
     carry_tag: Mapped[str | None] = mapped_column(Text)

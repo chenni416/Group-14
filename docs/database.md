@@ -41,7 +41,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `issues`、`issue_responses` | 問題回報（Blocker）與回應 | `Issue` |
 | `proposals`、`proposal_comments` | Idea 與改善提案、討論 | `Proposal` |
 | `notifications` | 通知 | `Notification` |
-| `task_acceptance_items` | 每條驗收條件目前的勾選與 AI 最近一次的判斷 | `Task.acceptanceItems` |
+| `task_acceptance_items` | 每條驗收條件 AI 最近一次的判斷（舊的勾選欄位不再使用） | `Task.acceptanceItems` |
 | `task_criteria_changes` | 驗收條件的修改紀錄與修改建議 | `CriteriaChange` |
 | `acceptance_records` | Reviewer 的驗收決定 | `AcceptanceRecord` |
 | `retros`、`retro_entries`、`retro_actions` | Sprint 回顧、成員填寫的內容、改善行動 | `Retro` |
@@ -360,10 +360,10 @@ CHECK：連結一定要有 `url`，檔案一定要有 `storage_path`。
 |---|---|---|---|---|
 | `policy` | jsonb | ✓ | `{"mode": "pool", "targets": [], "rule": "any"}` | Review 策略 |
 | `policy_reason` | text | ✓ | `''` | |
-| `reviewer_member_id` | uuid | | | 認領審查的人 → `members.id`（SET NULL） |
-| `approvals` | uuid[] | ✓ | `{}` | 已同意的審查者 |
+| `reviewer_member_id` | uuid | | | 已停用（以前認領審查的人）→ `members.id`（SET NULL） |
+| `approvals` | uuid[] | ✓ | `{}` | 已停用（以前已同意的審查者） |
 | `claimed_at`、`review_started_at` | timestamptz | | | |
-| `delivery` | jsonb | | | 成員送審時提交的交付內容 |
+| `delivery` | jsonb | | | 交付內容：GitHub 同步偵測到 PR 時自動填入 |
 
 **延續到下一輪**
 
@@ -531,18 +531,18 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 
 ### `task_acceptance_items`
 
-每個任務、每一條驗收條件一列，只存「有勾選或 AI 檢查過」的條件（沒有的位置讀取時補預設值）。
+每個任務、每一條驗收條件一列，只存「AI 檢查過」的條件（沒有的位置讀取時補預設值）。
 
 | 欄位 | 型別 | 必填 | 預設 | 說明 |
 |---|---|---|---|---|
 | `task_id` | uuid | ✓ | | 主鍵之一；→ `tasks.id`（CASCADE） |
 | `position` | integer | ✓ | | 主鍵之一；第幾條驗收條件（0 起算），對應 `tasks.acceptance_criteria` 的順序 |
-| `checked` | boolean | ✓ | `false` | 是否已勾選（負責人與審查者都可以勾） |
-| `checked_by_member_id` | uuid | | | 最後是誰勾的；→ `members.id`（SET NULL） |
+| `checked` | boolean | ✓ | `false` | **已停用**：以前的人工勾選；驗收改以 GitHub 的 PR 為準 |
+| `checked_by_member_id` | uuid | | | 已停用；→ `members.id`（SET NULL） |
 | `checked_at` | timestamptz | | | |
 | `ai_verdict` | text | | | `met`、`unclear`、`mismatch`；還沒檢查過為 NULL |
 | `ai_reason` | text | ✓ | `''` | AI 給的一句理由 |
-| `ai_checked_at` | timestamptz | | | |
+| `ai_checked_at` | timestamptz | | | AI 檢查（同步）時間，畫面顯示用 |
 | `ai_commit_sha` | text | | | AI 檢查時 PR 的 head commit，用來判斷結果是否過期 |
 | `updated_at` | timestamptz | ✓ | `now()` | |
 
@@ -570,7 +570,7 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 | `revision` | integer | | | 生效時的修改次數（每個任務各自計算）；pending 與 declined 為 NULL |
 
 規則（`app/services/criteria_change.py`）：原因必填；只有 `ASSIGNED`、`TODO`、`IN_PROGRESS`、`IN_REVIEW` 的任務能改；至少保留 1 條、最多 12 條；
-每人在同一任務最多 3 個等待中的建議；只有被改的那一條會重置勾選與 AI 判斷；審查中已有的核准會被清掉。
+每人在同一任務最多 3 個等待中的建議；只有被改的那一條會重置 AI 判斷。
 
 ### `acceptance_records`
 

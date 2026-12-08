@@ -17,8 +17,8 @@ def setup():
     task.assignee_id = "m2"
     task.state = "IN_PROGRESS"
     task.acceptance_items = [
-        AcceptanceItemState(checked=True, by_id="m2"),
-        AcceptanceItemState(checked=True, by_id="m2", ai="met", ai_reason="x"),
+        AcceptanceItemState(ai="met", ai_reason="y"),
+        AcceptanceItemState(ai="met", ai_reason="x"),
         AcceptanceItemState(ai="unclear"),
     ]
     members = {m.id: m for m in store.members}
@@ -35,8 +35,8 @@ def test_leader_replace_applies_and_resets_only_that_item(setup) -> None:
     change = criteria_change.propose(store, leader, task.id, body())
     assert (change.kind, change.status, change.revision) == ("edit", "applied", 1)
     assert task.acceptance_criteria == ["條件甲", "新的條件乙", "條件丙"]
-    assert task.acceptance_items[0].checked  # 沒被改的條件，勾選保留
-    assert task.acceptance_items[1] == AcceptanceItemState()  # 被改的那條重置（勾選與 AI 判斷）
+    assert task.acceptance_items[0].ai == "met"  # 沒被改的條件，AI 判斷保留
+    assert task.acceptance_items[1] == AcceptanceItemState()  # 被改的那條重置（AI 判斷）
     assert task.acceptance_items[2].ai == "unclear"
     assert any(n.to_id == "m2" and "驗收條件已修改" in n.text and "實作時發現" in n.text for n in store.notifications)
     second = criteria_change.propose(store, leader, task.id, body(position=0, text="新的條件甲"))
@@ -129,14 +129,6 @@ def test_only_leader_decides_and_stale_suggestion_is_rejected(setup) -> None:
     with pytest.raises(ApiError) as e:
         criteria_change.decide(store, leader, task.id, change.id, DecideCriteriaChangeInput(accept=True))
     assert e.value.status == 409 and "被改過" in e.value.message
-
-
-def test_review_approvals_are_cleared_when_criteria_change(setup) -> None:
-    store, task, _, leader = setup
-    task.state = "IN_REVIEW"
-    task.approvals = ["m3"]
-    criteria_change.propose(store, leader, task.id, body())
-    assert task.approvals == []
 
 
 def test_history_lists_newest_first(setup) -> None:

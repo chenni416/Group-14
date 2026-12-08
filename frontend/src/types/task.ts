@@ -132,11 +132,11 @@ export interface Task {
   deliverables: string[];
   /** G2：成員對延後或調整的回覆 */
   planConfirms: PlanConfirm[];
-  /** G5：成員送審時提交的交付內容 */
+  /** G5：GitHub 偵測到 PR 後自動填入的交付內容 */
   delivery: Delivery | null;
-  /** 怎麼完成的：review＝審查者核准（或事後補審查）；github_merge＝PR 合併自動完成，還沒有經過審查 */
+  /** 怎麼完成的：現在一律由 GitHub PR 合併判定（github_merge）；review 是舊資料 */
   completionSource?: 'review' | 'github_merge' | null;
-  /** 每條驗收條件的勾選與 AI 判斷，順序同 acceptanceCriteria；沒有的位置視為還沒勾、還沒檢查 */
+  /** 每條驗收條件的 AI 判斷，順序同 acceptanceCriteria；沒有的位置視為還沒檢查 */
   acceptanceItems?: AcceptanceItemState[];
 }
 

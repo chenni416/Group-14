@@ -278,6 +278,27 @@ def test_acceptance_check_on_seed_delivery(client) -> None:
     assert client.post("/api/tasks/S-222/acceptance/check").json()["code"] == "NO_DELIVERY"
 
 
+def test_any_member_can_run_and_share_the_ai_check(client) -> None:
+    """任何成員（不是負責人、也不是審查者）都能請 AI 檢查；結果記在任務上，所有人看到同一份與檢查時間"""
+    use(
+        FakeLlm(
+            s.LlmAcceptance(
+                items=[s.LlmAcItem(ac_index=i, verdict="met", evidence="有", ref=None) for i in range(3)],
+                goal_match=[],
+                summary="摘要",
+            )
+        )
+    )
+    task = next(t for t in client.get("/api/tasks").json() if t["id"] == "S-212")
+    outsider = next(
+        m["id"] for m in client.get("/api/members").json() if m["id"] not in (task["assigneeId"], task["reviewerId"])
+    )
+    res = client.post("/api/tasks/S-212/acceptance/check", headers={"X-Demo-User": outsider})
+    assert res.status_code == 200
+    items = next(t for t in client.get("/api/tasks").json() if t["id"] == "S-212")["acceptanceItems"]
+    assert [i["ai"] for i in items] == ["met", "met", "met"] and all(i["aiAt"] for i in items)
+
+
 # ---------- Living Prompt 與專案脈絡助理 ----------
 
 

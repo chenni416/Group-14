@@ -15,17 +15,14 @@ class DeliverableItem(ApiModel):
 
 
 class AcceptanceItemState(ApiModel):
-    """一條驗收條件目前的狀態：人工勾選（負責人與審查者都可以勾）＋AI 最近一次的判斷。
-    存在 task_acceptance_items，順序與 acceptance_criteria 相同"""
+    """一條驗收條件目前的狀態：AI 最近一次的判斷（任何成員都可以請 AI 檢查，結果存進資料庫、所有人看到同一份）。
+    存在 task_acceptance_items，順序與 acceptance_criteria 相同。沒有人工勾選：驗收以 GitHub 的 PR 為準"""
 
-    checked: bool = False
-    by_id: str | None = None
-    """最後是誰勾的"""
-    at: str | None = None
     ai: AcVerdict | None = None
     """AI 最近一次的判斷；還沒檢查過為 null"""
     ai_reason: str = ""
     ai_at: str | None = None
+    """AI 這一條最近一次檢查（同步）的時間"""
     ai_commit: str | None = None
     """AI 檢查時 PR 的 head commit；和目前 PR 的 head commit 不同就代表結果過期了"""
     ai_ref: str | None = None
@@ -34,12 +31,8 @@ class AcceptanceItemState(ApiModel):
     """重新判斷之前的結論；原本符合、現在變成可能不符時，畫面標示「比上次差」"""
 
 
-class SetAcTickInput(ApiModel):
-    checked: bool
-
-
 class Delivery(ApiModel):
-    """成員送審時提交的交付內容"""
+    """交付內容：GitHub 同步偵測到 PR 時依 PR 自動填入"""
 
     pr_url: str
     deliverables: list[DeliverableItem]
@@ -49,14 +42,6 @@ class Delivery(ApiModel):
     submitted_at: str
     auto: bool = False
     """由 GitHub 同步偵測到 PR 後自動送審（不是成員手動提交）"""
-
-
-class SubmitDeliveryInput(ApiModel):
-    pr_url: str
-    deliverables: list[DeliverableItem]
-    test_note: str
-    unfinished: str
-    questions: str
 
 
 class AcceptanceItem(ApiModel):
@@ -69,19 +54,6 @@ class AcceptanceItem(ApiModel):
     reviewer: AcVerdict | None
     """Reviewer 調整後的判斷；null 表示沿用 AI"""
     note: str
-
-
-class ReviewItemInput(ApiModel):
-    """Reviewer 對每條驗收條件的判斷（沿用 AI 時 reviewer 為 null）
-
-    ai、evidence 是 Reviewer 審查時看到的 AI 判斷與證據，驗收紀錄原樣保存；沒有帶時記為 unclear
-    （AI 檢查每次即時產生，不保存，審查通過時也不重新呼叫模型）。
-    """
-
-    reviewer: AcVerdict | None
-    note: str
-    ai: AcVerdict | None = None
-    evidence: str = ""
 
 
 class GoalMatch(ApiModel):

@@ -1,7 +1,6 @@
 import type {
   AcceptanceCheck,
   Activity,
-  AcceptanceItem,
   AcceptanceRecord,
   CriteriaChange,
   CriteriaChangeInput,
@@ -44,14 +43,12 @@ import type {
   TaskComment,
   ReportIssueInput,
   Retro,
-  ReviewPolicy,
   SaveExecutionPlanInput,
   ReviseTaskInput,
   SearchHit,
   SetCarryInput,
   Sprint,
   StoryDraft,
-  SubmitDeliveryInput,
   SubmitRetroEntryInput,
   SyncResult,
   Task,
@@ -133,18 +130,6 @@ export interface SprintService {
   addTask(id: number, input: AddSprintTaskInput): Promise<Task>;
 }
 
-/**
- * Reviewer 對每條驗收條件的判斷（沿用 AI 時為 null）。
- * ai、evidence 是 Reviewer 審查時看到的 AI 判斷與證據，後端原樣存進驗收紀錄（AI 檢查不保存，審查時也不重算）。
- */
-export type ReviewItemsInput = (Pick<AcceptanceItem, 'reviewer' | 'note'> & Partial<Pick<AcceptanceItem, 'ai' | 'evidence'>>)[];
-
-export interface ReviewResult {
-  completed: boolean;
-  approvals: number;
-  required: number;
-}
-
 export interface TaskService {
   list(): Promise<Task[]>;
   create(input: CreateTaskInput): Promise<Task>;
@@ -169,18 +154,8 @@ export interface TaskService {
   revise(id: string, input: ReviseTaskInput): Promise<Task>;
   accept(id: string): Promise<Task>;
   negotiate(id: string, input: NegotiateInput): Promise<Task>;
-  claimReview(id: string): Promise<Task>;
-  startDevelopment(id: string): Promise<Task>;
-  /** G5：送審時一併提交交付內容（PR 連結只是文字，不串 GitHub） */
-  submitForReview(id: string, delivery?: SubmitDeliveryInput): Promise<Task>;
-  /** G5：核准；帶入 items 時一併記錄逐條驗收判斷與證據 */
-  approveReview(id: string, items?: ReviewItemsInput): Promise<ReviewResult>;
-  requestChanges(id: string, note: string, items?: ReviewItemsInput): Promise<Task>;
-  /** Leader 對「PR 合併就自動完成、還沒審查過」的任務補上審查紀錄 */
-  retroactiveReview(id: string, note: string, items?: ReviewItemsInput): Promise<Task>;
   /** G2：成員對延後或調整的回覆 */
   confirmPlan(id: string, status: 'agree' | 'object', note: string): Promise<Task>;
-  updatePolicy(id: string, policy: ReviewPolicy): Promise<Task>;
 }
 
 export interface PlanningService {
@@ -284,8 +259,6 @@ export interface CriteriaService {
 
 export interface AcceptanceService {
   check(taskId: string): Promise<AcceptanceCheck>;
-  /** 勾選或取消勾選一條驗收條件（負責人與審查者都可以） */
-  setTick(taskId: string, index: number, checked: boolean): Promise<Task>;
   records(taskId: string): Promise<AcceptanceRecord[]>;
 }
 

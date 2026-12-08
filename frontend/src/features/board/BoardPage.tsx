@@ -3,14 +3,14 @@ import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Callout, Card, EmptyState, PageHeader, PageSkeleton, ProgressBar, SegmentedControl } from '@/components/ui';
 import { AddTaskDialog } from '@/components/domain/AddTaskDialog';
-import { useCurrentUser, useMemberMap, useMembers, useSprintContext } from '@/hooks/queries';
+import { useCurrentUser, useMembers, useSprintContext } from '@/hooks/queries';
 import { useExecutionPlans, useIssues, useProposals } from '@/hooks/useCollab';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { isOpenIssue } from '@/lib/collab';
 import { blockedBy, demoToday, isBehind } from '@/lib/execution';
 import { sum } from '@/lib/format';
-import { isLead, needsMyReview } from '@/lib/permissions';
+import { isLead } from '@/lib/permissions';
 import { SprintTimeInfo } from '@/features/sprints/components/SprintTimeInfo';
 import { useUiStore, type BoardFilter } from '@/stores/ui.store';
 import type { Task } from '@/types';
@@ -21,7 +21,6 @@ import { SprintBanner } from './components/SprintBanner';
 const FILTERS = [
   { value: 'all' as const, label: '全部' },
   { value: 'mine' as const, label: '我的任務' },
-  { value: 'review' as const, label: '待我審查' },
   { value: 'blocked' as const, label: '有阻礙' },
 ];
 
@@ -33,7 +32,6 @@ export function BoardPage() {
   const { data: plans = [] } = useExecutionPlans();
   const { data: issues = [] } = useIssues();
   const { data: proposals = [] } = useProposals();
-  const members = useMemberMap();
   const drawer = useTaskDrawer();
   const { boardFilter, setBoardFilter, setCollabPanel } = useUiStore();
   const endDialog = useDisclosure();
@@ -80,11 +78,9 @@ export function BoardPage() {
   const visible = boardTasks.filter((t) =>
     boardFilter === 'mine'
       ? t.assigneeId === me.id
-      : boardFilter === 'review'
-        ? needsMyReview(t, me.id)
-        : boardFilter === 'blocked'
-          ? (issueCount.get(t.id) ?? 0) > 0
-          : true,
+      : boardFilter === 'blocked'
+        ? (issueCount.get(t.id) ?? 0) > 0
+        : true,
   );
   const total = sum(boardTasks.map((t) => t.storyPoints));
   const done = sum(boardTasks.filter((t) => t.state === 'DONE').map((t) => t.storyPoints));
@@ -169,7 +165,6 @@ export function BoardPage() {
         meId={me.id}
         isLeader={isLead(me)}
         showEmptyRows={boardFilter === 'all'}
-        memberMap={members}
         issueCount={issueCount}
         waitingOf={(t) => blockedBy(t, taskMap)}
         behindOf={(t) => isBehind(planMap.get(t.id), today)}

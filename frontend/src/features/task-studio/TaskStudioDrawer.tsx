@@ -14,7 +14,6 @@ import { DeliveryTab } from './components/DeliveryTab';
 import { ExecutionPlanTab } from './components/ExecutionPlanTab';
 import { IssuesTab } from './components/IssuesTab';
 import { LivingPrompt } from './components/LivingPrompt';
-import { ReviewPolicyForm } from './components/ReviewPolicyForm';
 import { TaskActionBar } from './components/TaskActionBar';
 import { TaskMeta } from './components/TaskMeta';
 import { TaskScope } from './components/TaskScope';
@@ -111,7 +110,6 @@ export function TaskStudioDrawer() {
               <TaskMeta task={task} assignee={members.get(task.assigneeId)} />
               <TaskScope task={task} me={me} members={members} taskMap={taskMap} />
               <SpecCriteria task={task} me={me} memberMap={members} />
-              <ReviewPolicyForm task={task} user={me} members={memberList} />
             </div>
           )}
           {current === 'plan' && <ExecutionPlanTab task={task} me={me} sprint={sprint} plan={plan} />}

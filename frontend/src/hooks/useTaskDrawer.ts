@@ -6,7 +6,7 @@ export type DrawerTab = 'spec' | 'plan' | 'issues' | 'delivery' | 'prompt';
 
 export const DRAWER_TABS: DrawerTab[] = ['spec', 'plan', 'issues', 'delivery', 'prompt'];
 
-/** 開啟任務時預設顯示的分頁：接受前看規格，執行中看計畫，送審後看交付與驗收 */
+/** 開啟任務時預設顯示的分頁：接受前看規格，執行中看計畫，開 PR 後看交付與驗收 */
 export function defaultTab(state: TaskState): DrawerTab {
   if (state === 'TODO' || state === 'IN_PROGRESS') return 'plan';
   if (state === 'IN_REVIEW' || state === 'DONE') return 'delivery';

@@ -2,10 +2,11 @@
 
 - 觸發：GitHub 同步發現某任務 PR 的 head commit 變了。同步來自「同步 GitHub」按鈕，或 webhook 收到事件後的背景同步
   （app/services/github_webhook.py），所以有 webhook 時，push 之後就會自動重新判定
-- 只處理：進行中或審查中、而且**已經有人按過「請 AI 幫我看」**的任務（避免默默替沒人要的任務花錢）
+- 只處理：進行中或審查中、而且**已經有任一成員按過「請 AI 幫我看」**的任務
+  （結果存在資料庫，所有人共用；避免默默替沒人要的任務花錢）
 - 控制：同一個任務至少間隔 2 分鐘；每次同步最多處理 3 個任務
 - AI 呼叫期間不持有專案的鎖、也不佔用資料庫連線：先讀取並整理程式碼、關掉連線、呼叫 AI，
-  最後再重新載入（這時才上鎖）把結論寫回，所以不會擋住其他人勾選或操作
+  最後再重新載入（這時才上鎖）把結論寫回，所以不會擋住其他人的操作
 - 單一任務失敗（GitHub 或 AI 暫時有問題）只記錄，不影響其他任務，也不影響同步本身
 """
 
@@ -18,7 +19,7 @@ from app.core.errors import ApiError
 from app.db.session import get_sessionmaker
 from app.repo import db_store
 from app.schemas.task import Task
-from app.services import acceptance_ai, acceptance_code, acceptance_ticks
+from app.services import acceptance_ai, acceptance_code, acceptance_state
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +76,7 @@ def _check_one(project_id: uuid.UUID, code: str, llm: LlmClient) -> bool:
         current = store.tasks.get(code)
         if current is None or current.state not in ACTIVE_STATES:
             return False
-        acceptance_ticks.record_ai_check(current, result, commit=sha)
+        acceptance_state.record_ai_check(current, result, commit=sha)
         db_store.save(db, store, snap)
         db.commit()
     return True
