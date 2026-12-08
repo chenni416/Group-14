@@ -167,18 +167,6 @@ export interface CreateTaskInput {
   source: string;
 }
 
-/** 派工後或 Sprint 進行中手動新增任務（Active Board、Sprint 規劃的派工追蹤） */
-export interface AddSprintTaskInput {
-  title: string;
-  domain: Domain;
-  storyPoints: number;
-  /** 空字串表示指派給自己；成員只能指派給自己 */
-  assigneeId: string;
-  /** 空白的會略過；全部空白時依領域補預設驗收條件 */
-  acceptanceCriteria: string[];
-  description: string;
-}
-
 export interface NegotiateInput {
   reason: string;
   suggestId: string | null;

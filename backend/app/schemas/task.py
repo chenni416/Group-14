@@ -160,19 +160,6 @@ class CreateTaskInput(ApiModel):
     source: str
 
 
-class AddSprintTaskInput(ApiModel):
-    """派工後或 Sprint 進行中手動新增任務（Active Board、Sprint 規劃的派工追蹤）"""
-
-    title: str
-    domain: Domain
-    story_points: int
-    assignee_id: str = ""
-    """空字串表示指派給自己；成員只能指派給自己"""
-    acceptance_criteria: list[str] = []
-    """空白的會略過；全部空白時依領域補預設驗收條件"""
-    description: str = ""
-
-
 class NegotiateInput(ApiModel):
     reason: str
     suggest_id: str | None
