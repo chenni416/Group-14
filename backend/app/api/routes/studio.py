@@ -71,7 +71,7 @@ def generate_prompt(task_id: str, body: GeneratePromptBody, store: ProjectStore,
 @router.get(
     "/tasks/{task_id}/chat",
     operation_id="studio.getChat",
-    summary="專案脈絡助理對話紀錄（僅任務負責人）",
+    summary="Prompt AI 助理對話紀錄（僅任務負責人）",
     response_model=list[ChatMessage],
 )
 async def get_chat(task_id: str, store: ProjectStore, me: CurrentMember) -> list[ChatMessage]:
@@ -81,7 +81,7 @@ async def get_chat(task_id: str, store: ProjectStore, me: CurrentMember) -> list
 @router.post(
     "/tasks/{task_id}/chat",
     operation_id="studio.ask",
-    summary="詢問專案脈絡助理（僅任務負責人）",
+    summary="詢問 Prompt AI 助理（僅任務負責人）",
     response_model=ChatMessage,
 )
 def ask(task_id: str, body: AskBody, store: ProjectStore, me: CurrentMember, llm: Llm) -> ChatMessage:

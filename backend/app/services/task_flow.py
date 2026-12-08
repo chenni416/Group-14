@@ -1,4 +1,4 @@
-"""任務層級的 AI 流程：執行計畫建議、驗收檢查、專案脈絡助理與 Living Prompt（資料層 ↔ AI 引擎）"""
+"""任務層級的 AI 流程：執行計畫建議、驗收檢查、Prompt AI 助理與 Living Prompt（資料層 ↔ AI 引擎）"""
 
 from datetime import date
 
@@ -54,7 +54,7 @@ def check_acceptance(
     return result
 
 
-# ---------- Living Prompt 與專案脈絡助理（僅任務負責人） ----------
+# ---------- Living Prompt 與 Prompt AI 助理（僅任務負責人） ----------
 
 
 def build_prompt(task: Task, version: PromptVersion) -> list[str]:
@@ -175,7 +175,7 @@ def get_chat(store: MemoryStore, task_id: str, member: Member) -> list[ChatMessa
 
 def ask(store: MemoryStore, task_id: str, question: str, member: Member, llm: LlmClient) -> ChatMessage:
     task = store.find_task(task_id)
-    _owner_only(task, member, "使用專案脈絡助理")
+    _owner_only(task, member, "使用 Prompt AI 助理")
     thread = _ensure_greeting(store, task)
     current = build_prompt(task, thread.clarifications[thread.cursor])
     # 失敗時不會留下半截對話。AI 如果建議修改 Prompt，回覆裡帶著新版整份 Prompt，

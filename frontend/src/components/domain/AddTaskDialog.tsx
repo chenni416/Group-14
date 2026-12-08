@@ -253,7 +253,9 @@ export function AddTaskDialog({ open, onClose, sprint, members, me }: Props) {
           </p>
         </Field>
         <Callout>
-          {active ? '新增後直接放進看板的 To Do，不需要負責人確認。' : '新增後直接算已接受，啟動 Sprint 時一起進 To Do。'}
+          {active
+            ? '新增後會直接放進看板的 To Do，不需要負責人確認；之後狀態會依這個任務 branch 在 GitHub 上的 commit 與 PR 自動更新。'
+            : '新增後直接算已接受，不需要負責人確認；啟動 Sprint 時一起進 To Do，之後狀態會依 GitHub 上的 commit 與 PR 自動更新。'}
           {forOther && ' 負責人會收到通知。'}
         </Callout>
         {phase === 'checking' && (

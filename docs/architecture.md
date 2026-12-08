@@ -59,7 +59,7 @@
 1. 資料表設計與登入：`models/`、`core/auth.py`
 2. 專案、成員、Sprint、任務的 CRUD 與狀態流程，前端改為 `VITE_USE_MOCK=false` 可跑基本流程
 3. 文件上傳（Supabase Storage，尚未實作）與脈絡組裝：`ai/context.py`
-4. AI 功能：會議紀錄分析、任務拆解、指派建議、執行計畫、驗收檢查、專案脈絡助理
+4. AI 功能：會議紀錄分析、任務拆解、指派建議、執行計畫、驗收檢查、Prompt AI 助理
 5. GitHub 整合、即時通知、部署
 
 ## 分工對應

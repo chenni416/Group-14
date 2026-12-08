@@ -36,7 +36,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `task_dependencies` | 前置任務（任務 A 要等任務 B 完成） | `Task.dependsOn`、`Dependency` |
 | `execution_plans` | 成員的執行計畫：步驟、檢查點、前置條件 | `ExecutionPlan` |
 | `prompt_threads` | 任務的 Living Prompt 版本紀錄 | `PromptState` |
-| `task_chat_messages` | Prompt Studio 裡與專案脈絡助理的對話 | `ChatMessage` |
+| `task_chat_messages` | Prompt Studio 裡與 Prompt AI 助理的對話 | `ChatMessage` |
 | `task_comments` | 任務留言區 | `TaskComment` |
 | `issues`、`issue_responses` | 問題回報（Blocker）與回應 | `Issue` |
 | `proposals`、`proposal_comments` | Idea 與改善提案、討論 | `Proposal` |
