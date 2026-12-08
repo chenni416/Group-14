@@ -336,17 +336,6 @@ export const acceptance: AcceptanceService = {
       }));
       return result;
     }, 500),
-  setTick: (taskId, index, checked) =>
-    respond(() => {
-      const task = findTask(taskId);
-      if (task.state !== 'IN_PROGRESS' && task.state !== 'IN_REVIEW') throw new ApiError('開始開發之後、完成之前才能勾選驗收條件');
-      if (index < 0 || index >= task.acceptanceCriteria.length) throw new ApiError('找不到這條驗收條件');
-      const items = task.acceptanceCriteria.map((_, i) => task.acceptanceItems?.[i] ?? EMPTY_ITEM);
-      const current = items[index] ?? EMPTY_ITEM;
-      items[index] = checked ? { ...current, checked: true, byId: db.sessionUserId, at: new Date().toISOString() } : { ...current, checked: false, byId: null, at: null };
-      task.acceptanceItems = items;
-      return toTask(task);
-    }),
   records: (taskId) => respond(() => db.records.filter((r) => r.taskId === taskId).sort((a, b) => b.at.localeCompare(a.at))),
 };
 

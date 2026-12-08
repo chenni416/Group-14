@@ -45,7 +45,7 @@
 | GitHub 連結失敗（`GITHUB_NOT_CONFIGURED`、`INVALID_STATE`、`INSTALLATION_NOT_YOURS`、`REPO_ALREADY_LINKED`） | `services/github_link.py`（流程與檢查）、`integrations/github/client.py`（呼叫 GitHub）、`integrations/github/state.py`（state 簽章，30 分鐘期限）；流程見 [github.md](github.md) 第 8 節 |
 | 邀請、邀請碼、加入申請 | `services/invitations.py`、`services/join_codes.py`，路由 `api/routes/invitations.py`、`join_codes.py` |
 | 通知少了或對不上 | 邀請類通知走資料庫（`services/notifications.py`）；派工、審查等任務通知由流程呼叫 `MemoryStore.notify`，請求結束時由 `repo/db_store.py` 寫進 notifications；問題、提案、留言 @ 的通知由各自的服務直接寫入（`services/issues.py`、`proposals.py`、`task_comments.py`）。前端 `components/layout/NotificationBell.tsx` 每 60 秒輪詢 |
-| 驗收紀錄、協商退回、執行計畫 | 驗收紀錄在 `services/task_lifecycle.py` 的 `_record_acceptance`，由 `repo/db_store.py` 寫進 `acceptance_records`；協商退回後的重送、復原、重新派工在 `services/task_negotiation.py`；執行計畫的儲存、確認、勾選在 `services/execution_flow.py` |
+| 驗收紀錄、協商退回、執行計畫 | 驗收紀錄（看板審查留下的歷史，現在只讀）在 `repo/db_store.py` 的 `acceptance_records`；AI 驗收判斷與檢查時間在 `services/acceptance_state.py`，任務狀態由 `services/github_sync.py` 的 `derive_state` 決定；協商退回後的重送、復原、重新派工在 `services/task_negotiation.py`；執行計畫的儲存、確認、勾選在 `services/execution_flow.py` |
 | 回顧、問題回報、提案、留言、燃盡圖 | 各自的服務直接讀寫資料表：`services/retros.py`、`issues.py`、`proposals.py`、`task_comments.py`、`burndown.py`（燃盡圖依 `tasks.completed_at` 計算，時區用 `UTC_OFFSET_HOURS`） |
 | CORS 錯誤 | `app/main.py` 的 CORS 設定與 `CORS_ORIGINS`（`app/core/config.py`） |
 | 前端畫面的資料「怪怪的」 | 先確認模式：`frontend/src/services/index.ts` 的 `USE_MOCK`（預設 `true`＝全部是前端模擬資料）；`dev.sh full` 才會連真實後端 |

@@ -11,18 +11,13 @@ from fastapi import APIRouter
 from app.ai.llm import Llm
 from app.api.deps import ProjectStore
 from app.core.auth import CurrentMember, require_leader
-from app.schemas.acceptance import SubmitDeliveryInput
 from app.schemas.project import ReviewPolicy
 from app.schemas.task import (
-    ApproveReviewBody,
     CountResult,
     CreateTaskInput,
     NegotiateInput,
     PlanConfirmBody,
-    RequestChangesBody,
     ResendResult,
-    RetroactiveReviewBody,
-    ReviewResult,
     ReviseTaskInput,
     SetCarryInput,
     SuggestAssigneeResult,
@@ -153,52 +148,6 @@ def accept(id: str, store: ProjectStore, me: CurrentMember) -> Task:
 @router.post("/tasks/{id}/negotiate", operation_id="tasks.negotiate", summary="成員協商退回", response_model=Task)
 def negotiate(id: str, body: NegotiateInput, store: ProjectStore, me: CurrentMember) -> Task:
     return task_lifecycle.negotiate(store, me, id, body)
-
-
-@router.post(
-    "/tasks/{id}/review/claim", operation_id="tasks.claimReview", summary="認領公共池的審查", response_model=Task
-)
-def claim_review(id: str, store: ProjectStore, me: CurrentMember) -> Task:
-    return task_lifecycle.claim_review(store, me, id)
-
-
-@router.post("/tasks/{id}/start", operation_id="tasks.startDevelopment", summary="開始開發", response_model=Task)
-def start_development(id: str, store: ProjectStore, me: CurrentMember) -> Task:
-    return task_lifecycle.start_development(store, me, id)
-
-
-@router.post(
-    "/tasks/{id}/review", operation_id="tasks.submitForReview", summary="送審並提交交付內容", response_model=Task
-)
-def submit_for_review(id: str, store: ProjectStore, me: CurrentMember, body: SubmitDeliveryInput | None = None) -> Task:
-    return task_lifecycle.submit_for_review(store, me, id, body)
-
-
-@router.post(
-    "/tasks/{id}/review/approve",
-    operation_id="tasks.approveReview",
-    summary="核准審查；帶入 items 時一併記錄逐條驗收判斷",
-    response_model=ReviewResult,
-)
-def approve_review(id: str, body: ApproveReviewBody, store: ProjectStore, me: CurrentMember) -> ReviewResult:
-    return task_lifecycle.approve_review(store, me, id, body)
-
-
-@router.post(
-    "/tasks/{id}/review/request-changes", operation_id="tasks.requestChanges", summary="要求修改", response_model=Task
-)
-def request_changes(id: str, body: RequestChangesBody, store: ProjectStore, me: CurrentMember) -> Task:
-    return task_lifecycle.request_changes(store, me, id, body)
-
-
-@router.post(
-    "/tasks/{id}/review/retroactive",
-    operation_id="tasks.retroactiveReview",
-    summary="Leader 對「PR 合併就自動完成、還沒審查過」的任務補上審查紀錄",
-    response_model=Task,
-)
-def retroactive_review(id: str, body: RetroactiveReviewBody, store: ProjectStore, me: CurrentMember) -> Task:
-    return task_lifecycle.retroactive_review(store, me, id, body)
 
 
 @router.post(

@@ -2,11 +2,10 @@
 
 為什麼要有這個流程：驗收條件在核准派工後就鎖死，實作時才發現條件寫錯的話，只能硬過或退回；
 但如果誰都能隨時改，就可能被惡意或不小心改動，影響別人的工作與審查。所以：
-- Leader 可以改，改了立刻生效；負責人與審查者只能「建議」，由 Leader 接受或婉拒
+- Leader 可以改，改了立刻生效；負責人只能「建議」，由 Leader 接受或婉拒
 - 一定要寫原因；已完成、已延後的任務不能改；至少要保留一條；條件數量有上限
-- 只有被改的那一條會被重置（勾選與 AI 判斷），其他條件的狀態保留
-- 審查中已經有人核准的，核准會被清掉，要依新的條件重新審查
-- 每次修改都有紀錄（誰、何時、改了什麼、為什麼），並通知負責人與審查者
+- 只有被改的那一條會被重置（AI 判斷），其他條件的狀態保留
+- 每次修改都有紀錄（誰、何時、改了什麼、為什麼），並通知負責人
 """
 
 import uuid
@@ -18,8 +17,7 @@ from app.schemas.acceptance import AcceptanceItemState
 from app.schemas.criteria import CriteriaChange, CriteriaChangeInput, DecideCriteriaChangeInput
 from app.schemas.member import Member
 from app.schemas.task import Task
-from app.services import acceptance_ticks
-from app.services.task_lifecycle import can_review
+from app.services import acceptance_state
 
 EDITABLE_STATES = ("ASSIGNED", "TODO", "IN_PROGRESS", "IN_REVIEW")
 MAX_CRITERIA = 12
@@ -69,9 +67,9 @@ def _validate(task: Task, body: CriteriaChangeInput) -> tuple[int | None, str]:
 
 
 def _apply(store: MemoryStore, task: Task, change: CriteriaChange) -> None:
-    """把一次修改套用到任務：改驗收條件、只重置被改的那一條的狀態、清掉審查中的核准"""
+    """把一次修改套用到任務：改驗收條件、只重置被改的那一條的 AI 判斷"""
     criteria = list(task.acceptance_criteria)
-    items = acceptance_ticks.normalized_items(task)
+    items = acceptance_state.normalized_items(task)
     position = change.position or 0
     if change.op == "replace":
         criteria[position] = change.new_text
@@ -85,16 +83,14 @@ def _apply(store: MemoryStore, task: Task, change: CriteriaChange) -> None:
     task.acceptance_criteria = criteria
     task.acceptance_items = items
     task.edited = True
-    if task.state == "IN_REVIEW" and task.approvals:
-        task.approvals = []  # 條件變了，之前的核准是依舊條件，要重新審查
     applied = [c.revision or 0 for c in store.criteria_changes if c.task_id == task.id and c.status == "applied"]
     change.status = "applied"
     change.revision = max(applied, default=0) + 1
 
 
 def _interested(task: Task) -> set[str]:
-    """這個任務的相關人：負責人、審查者與指定的審查成員"""
-    ids = {task.assignee_id, task.reviewer_id or "", *task.policy.targets}
+    """這個任務的相關人：負責人"""
+    ids = {task.assignee_id}
     ids.discard("")
     return ids
 
@@ -109,8 +105,8 @@ def _notify_applied(store: MemoryStore, task: Task, change: CriteriaChange, by: 
 def propose(store: MemoryStore, me: Member, task_id: str, body: CriteriaChangeInput) -> CriteriaChange:
     task = store.find_task(task_id)
     is_leader = me.role == "Leader"
-    if not is_leader and me.id != task.assignee_id and not can_review(task, me.id):
-        raise ApiError("只有 Leader、任務負責人或審查者可以修改或建議修改驗收條件", status=403, code="FORBIDDEN")
+    if not is_leader and me.id != task.assignee_id:
+        raise ApiError("只有 Leader 或任務負責人可以修改或建議修改驗收條件", status=403, code="FORBIDDEN")
     position, text = _validate(task, body)
     change = CriteriaChange(
         id=str(uuid.uuid4()),

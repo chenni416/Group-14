@@ -13,8 +13,8 @@ export interface EditTarget {
 const TITLE: Record<CriteriaOp, string> = { replace: '修改這條驗收條件', add: '新增驗收條件', remove: '刪除這條驗收條件' };
 
 /**
- * 修改驗收條件的對話框。Leader 的修改會立刻生效；負責人與審查者送出的是「建議」，要等 Leader 決定。
- * 原因一定要寫：會留在修改紀錄裡，也會通知負責人與審查者
+ * 修改驗收條件的對話框。Leader 的修改會立刻生效；負責人送出的是「建議」，要等 Leader 決定。
+ * 原因一定要寫：會留在修改紀錄裡，也會通知負責人
  */
 export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: Task; target: EditTarget | null; direct: boolean; onClose: () => void }) {
   const { propose } = useCriteriaActions(task.id);
@@ -43,7 +43,7 @@ export function CriteriaChangeDialog({ task, target, direct, onClose }: { task: 
     <Modal open onClose={close} title={direct ? TITLE[target.op] : `建議：${TITLE[target.op]}`} className="max-w-lg">
       <Callout tone={direct ? 'warning' : 'neutral'} className="mb-4">
         {direct
-          ? '你是 Leader，修改會立刻生效，並通知負責人與審查者。只有被改的這一條會重置勾選與 AI 判斷，其他條件保留。審查中的核准會被清掉，要依新的條件重新審查。'
+          ? '你是 Leader，修改會立刻生效，並通知負責人。只有被改的這一條會重置 AI 判斷，其他條件保留。'
           : '這是建議，要等 Leader 接受才會生效，Leader 會收到通知。'}
       </Callout>
       {target.op !== 'add' && (

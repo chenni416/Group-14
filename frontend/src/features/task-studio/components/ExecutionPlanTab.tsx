@@ -128,10 +128,10 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
   }
 
   const today = demoToday(sprint);
-  // 進度以驗收條件為主（人已確認的才算）；步驟與檢查點收在「詳細計畫」裡
+  // 進度以驗收條件為主（AI 最近一次判斷符合的才算）；步驟與檢查點收在「詳細計畫」裡
   const totalAc = task.acceptanceCriteria.length;
-  const confirmedAc = task.acceptanceCriteria.filter((_, i) => task.acceptanceItems?.[i]?.checked).length;
-  const nextAc = task.acceptanceCriteria.findIndex((_, i) => !task.acceptanceItems?.[i]?.checked);
+  const confirmedAc = task.acceptanceCriteria.filter((_, i) => task.acceptanceItems?.[i]?.ai === 'met').length;
+  const nextAc = task.acceptanceCriteria.findIndex((_, i) => task.acceptanceItems?.[i]?.ai !== 'met');
   const daysLeft = sprint ? daysLeftInfo(sprint).text : '—';
   const behind = isBehind(plan, today);
   const overrun = sprint ? planOverrun(plan, sprint.endDate) : false;
@@ -164,9 +164,9 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
               {behind && <Badge tone="red" dot>進度落後</Badge>}
             </div>
             <p className="mt-1 text-sm text-gray-500">
-              {confirmedAc}/{totalAc} 條驗收條件已確認・
+              {confirmedAc}/{totalAc} 條驗收條件 AI 判斷符合・
               <button type="button" onClick={() => drawer.setTab('delivery')} className="ml-1 text-gray-700 underline underline-offset-2 hover:text-gray-900">
-                到「交付與驗收」勾選
+                到「交付與驗收」請 AI 檢查
               </button>
             </p>
           </div>
@@ -193,7 +193,7 @@ export function ExecutionPlanTab({ task, me, sprint, plan }: Props) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-2xl bg-gray-50 px-4 py-3">
             <div className="text-xs text-gray-500">下一步</div>
-            <div className="mt-0.5 text-sm font-medium text-gray-900">{nextAc >= 0 ? task.acceptanceCriteria[nextAc] : '所有驗收條件都已確認'}</div>
+            <div className="mt-0.5 text-sm font-medium text-gray-900">{nextAc >= 0 ? task.acceptanceCriteria[nextAc] : '所有驗收條件 AI 都判斷符合'}</div>
           </div>
           <div className="rounded-2xl bg-gray-50 px-4 py-3">
             <div className="text-xs text-gray-500">距離 Sprint 結束</div>

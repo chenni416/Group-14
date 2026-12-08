@@ -35,7 +35,7 @@ from app.core.config import get_settings
 from app.main import app
 from app.repo.seed import SAMPLE_MINUTES
 from tests.auth_helpers import use_fake_supabase
-from tests.db.test_journey import DELIVERY, Team
+from tests.db.test_journey import Team
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_LIVE_AI") != "1", reason="會呼叫真實的 Anthropic API（需要費用）；設定 RUN_LIVE_AI=1 才執行"
@@ -324,7 +324,6 @@ def flow_decompose(run: Run) -> None:
             + bullets([c["text"] for c in plan["depChecks"]]),
         )
         run.call("確認執行計畫", "POST", f"/api/tasks/{tid}/execution-plan/confirm", team.bot)
-    run.call("開始開發", "POST", f"/api/tasks/{tid}/start", team.bot)
     for question in ("這個任務的驗收條件我應該怎麼測？", "這個任務有哪些我該注意的限制？"):
         answer = run.call(
             f"studio.ask 專案脈絡助理：{question}",
@@ -339,10 +338,8 @@ def flow_decompose(run: Run) -> None:
                 f"Prompt Studio 對話：{question}",
                 f"{answer['text']}\n\n引用來源：{answer.get('sources')}\n建議修改的 Prompt：{answer.get('promptRevision')}",
             )
-    run.call("送審", "POST", f"/api/tasks/{tid}/review", team.bot, DELIVERY)
-    reviewing = next(t for t in client.get("/api/tasks", headers=team.lead).json() if t["id"] == tid)
-    if reviewing["policy"]["mode"] == "pool":
-        run.call("認領審查", "POST", f"/api/tasks/{tid}/review/claim", team.lead)
+    # 狀態由 GitHub 同步決定（沒有開始開發、送審、審查的 API）；這個測試沒有連結 GitHub，
+    # 任務沒有 PR 或交付內容，AI 驗收檢查會回 409 NO_DELIVERY（任何成員都可以呼叫）
     check = run.call("acceptance.check AI 驗收檢查", "POST", f"/api/tasks/{tid}/acceptance/check", team.lead, ai=True)
     if check:
         run.note(
@@ -351,8 +348,6 @@ def flow_decompose(run: Run) -> None:
             + "\n".join(f"- [{i['ai']}] {i['ac']}\n  證據：{short(i['evidence'], 200)}" for i in check["items"])
             + f"\n\n交付物齊全：{check['deliverablesComplete']}；測試：{check['tests']}",
         )
-        items = [{"reviewer": None, "note": "", "ai": i["ai"], "evidence": i["evidence"]} for i in check["items"]]
-        run.call("審查通過（帶入 AI 判斷）", "POST", f"/api/tasks/{tid}/review/approve", team.lead, {"items": items})
         run.call("驗收紀錄", "GET", f"/api/tasks/{tid}/acceptance/records", team.lead)
 
 

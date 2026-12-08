@@ -34,7 +34,7 @@ class PromptVersion:
     scope: list[int] | None = None
     """這一版要完成的驗收條件（0 起算的位置）；None 代表全部"""
     done: list[int] = field(default_factory=list)
-    """產生這一版時，已經有人確認（勾選）完成的條件；用來提示「驗收進度變了，要不要重新產生」"""
+    """產生這一版時，AI 檢查認為已經符合的條件；用來提示「驗收進度變了，要不要重新產生」"""
     lines: list[str] | None = None
     """整份 Prompt 的文字：負責人直接編輯、或套用了 AI 建議的修改之後就有值，這一版就以它為準；
     None 代表沒有改過，由任務規格、範圍與釐清結論即時組出"""

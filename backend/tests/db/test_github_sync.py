@@ -1,4 +1,4 @@
-"""同步 GitHub 的 branch、commit、PR，並推進任務狀態（app/services/github_sync.py）。
+"""同步 GitHub 的 branch、commit、PR，並依結果決定任務狀態（app/services/github_sync.py）。
 
 GitHub API 以假資料取代（monkeypatch app.integrations.github.client），不會連到 GitHub。
 """
@@ -72,6 +72,7 @@ class FakeGitHub:
         self.branches: dict[str, list[gh.Commit]] = {}
         self.prs: list[gh.PullRequest] = []
         self.checks = "passed"
+        self.review = "none"
         self.compare_calls: list[str] = []
         self.detail_calls: list[int] = []
 
@@ -98,7 +99,7 @@ class FakeGitHub:
             changed_files=["backend/app/auth.py"],
             merged_by_login="bob" if pr.state == "merged" else None,
             merged_by_github_id=2002 if pr.state == "merged" else None,
-            review_state="none",
+            review_state=self.review,
             checks_state=self.checks,
         )
 
@@ -260,17 +261,14 @@ def test_planning_and_deferred_tasks_are_not_moved(db: Session, fake: FakeGitHub
 # ---------- PR ----------
 
 
-def test_open_pr_fills_delivery_and_submits_for_review(db: Session, fake: FakeGitHub) -> None:
+def test_open_pr_fills_delivery_and_moves_to_in_review(db: Session, fake: FakeGitHub) -> None:
     lh, _mh, pid, leader, member = _linked_project(db)
     code = _task(db, lh, leader)
     fake.branches[_branch(code)] = [_commit("c1", T0)]
     fake.prs = [_pr(33, _branch(code)), _pr(34, "docs/readme")]
 
     result = _sync(db, pid)
-    assert [(t.from_state, t.to_state) for t in result.transitions] == [
-        ("TODO", "IN_PROGRESS"),
-        ("IN_PROGRESS", "IN_REVIEW"),
-    ]
+    assert [(t.from_state, t.to_state) for t in result.transitions] == [("TODO", "IN_REVIEW")]
     assert result.pull_requests == 1
     assert fake.detail_calls == [33]  # 沒有對應到任務的 PR 不讀取細節
     assert _count(db, GithubPullRequest) == 2
@@ -290,11 +288,8 @@ def test_open_pr_fills_delivery_and_submits_for_review(db: Session, fake: FakeGi
         "實作登入",
     )
     assert (pr["additions"], pr["deletions"], pr["headBranch"]) == (12, 3, _branch(code))
-    # 公共池審查：通知其他成員；負責人收到自動送審通知
-    assert (
-        _count(db, Notification, Notification.recipient_member_id == uuid.UUID(member), Notification.type == "pool")
-        == 1
-    )
+    # 審查在 GitHub 上進行：不再通知其他成員來看板審查；負責人收到狀態移動的通知
+    assert _count(db, Notification, Notification.recipient_member_id == uuid.UUID(member)) == 0
     assert (
         _count(db, Notification, Notification.recipient_member_id == uuid.UUID(leader), Notification.type == "info")
         == 1
@@ -313,39 +308,51 @@ def test_draft_pr_is_not_submitted(db: Session, fake: FakeGitHub) -> None:
     assert _state(db, code) == "IN_PROGRESS"
 
 
-def test_changes_requested_waits_for_new_commit(db: Session, fake: FakeGitHub) -> None:
-    lh, mh, pid, leader, member = _linked_project(db)
-    code = _task(db, lh, leader, policy={"mode": "target", "targets": [member], "rule": "any"})
+def test_state_follows_github_in_both_directions(db: Session, fake: FakeGitHub) -> None:
+    """GitHub 上要求修改 → 退回 In Progress；PR 關閉沒合併、branch 被清空 → 繼續往回"""
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader)
     fake.branches[_branch(code)] = [_commit("c1", T0)]
     fake.prs = [_pr(33, _branch(code))]
     _sync(db, pid)
     assert _state(db, code) == "IN_REVIEW"
 
-    res = client.post(f"/api/tasks/{code}/review/request-changes", headers=mh, json={"note": "缺少錯誤處理"})
-    assert res.status_code == 200, res.json()
-    assert _state(db, code) == "IN_PROGRESS"
-
-    # PR 還開著，但要求修改後沒有新的 commit：不會馬上又被送審
+    # 審查者在 GitHub 上要求修改：退回 In Progress，負責人收到通知
+    fake.review = "changes_requested"
     fake.prs = [_pr(33, _branch(code), updated_at=T0 + timedelta(minutes=5))]
-    _sync(db, pid)
+    result = _sync(db, pid)
+    assert [(t.from_state, t.to_state) for t in result.transitions] == [("IN_REVIEW", "IN_PROGRESS")]
     assert _state(db, code) == "IN_PROGRESS"
+    assert _count(db, Notification, Notification.text.like("%被要求修改%")) == 1
 
-    # 推了新的 commit：再次自動送審
-    later = datetime.now(UTC) + timedelta(minutes=1)
-    fake.branches[_branch(code)] = [_commit("c2", later), _commit("c1", T0)]
-    fake.prs = [_pr(33, _branch(code), head_sha="h2", updated_at=later)]
+    # 修改後審查者核准：回到 In Review
+    fake.review = "approved"
+    fake.prs = [_pr(33, _branch(code), head_sha="h2", updated_at=T0 + timedelta(minutes=9))]
     _sync(db, pid)
     assert _state(db, code) == "IN_REVIEW"
 
-
-def test_no_reviewer_keeps_task_in_progress_with_warning(db: Session, fake: FakeGitHub) -> None:
-    lh, _mh, pid, leader, _member = _linked_project(db)
-    code = _task(db, lh, leader, state="IN_PROGRESS", policy={"mode": "target", "targets": [], "rule": "any"})
-    fake.prs = [_pr(33, _branch(code))]
-    result = _sync(db, pid)
+    # PR 被關閉（沒合併）：回到 In Progress（branch 上還有 commit）
+    closed = T0 + timedelta(minutes=20)
+    fake.prs = [_pr(33, _branch(code), state="closed", closed_at=closed, updated_at=closed)]
+    _sync(db, pid)
     assert _state(db, code) == "IN_PROGRESS"
-    assert len(result.warnings) == 1 and code in result.warnings[0]
-    assert _get(lh, code)["delivery"] is None
+
+    # PR 和 commit 都不在了：回到 To Do
+    fake.prs = []
+    fake.branches.clear()
+    db.execute(GithubCommit.__table__.delete())
+    db.commit()
+    _sync(db, pid)
+    assert _state(db, code) == "TODO"
+
+
+def test_status_buttons_are_gone(db: Session) -> None:
+    """看板上沒有手動改狀態的 API：開始開發、送審、認領、核准、要求修改、補審查"""
+    lh, _mh, _pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_REVIEW")
+    for url in ("start", "review", "review/claim", "review/approve", "review/request-changes", "review/retroactive"):
+        assert client.post(f"/api/tasks/{code}/{url}", headers=lh, json={}).status_code in (404, 405), url
+    assert _state(db, code) == "IN_REVIEW"
 
 
 def test_merged_pr_completes_task_once(db: Session, fake: FakeGitHub) -> None:
@@ -366,7 +373,7 @@ def test_merged_pr_completes_task_once(db: Session, fake: FakeGitHub) -> None:
     assert task["pr"]["status"] == "merged"
     assert task["delivery"]["prUrl"].endswith("/pull/33")
 
-    # Leader（也是負責人）收到一則完成通知；重複同步不會再通知
+    # 負責人（Leader）收到一則完成通知（不再提醒 Leader 補審查）；重複同步不會再通知
     notices = Notification.type == "info", Notification.recipient_member_id == uuid.UUID(leader)
     assert _count(db, Notification, *notices) == 1
     _sync(db, pid)
@@ -378,7 +385,7 @@ def test_pr_merged_into_other_branch_does_not_complete(db: Session, fake: FakeGi
     code = _task(db, lh, leader, state="IN_REVIEW")
     fake.prs = [_pr(33, _branch(code), state="merged", base_branch="dev", merged_at=T0, closed_at=T0)]
     _sync(db, pid)
-    assert _state(db, code) == "IN_REVIEW"
+    assert _state(db, code) == "IN_PROGRESS"  # 沒有合併到預設 branch：不算完成，也不算還在審查
 
 
 def test_requires_linked_repo(db: Session) -> None:
@@ -402,7 +409,7 @@ def test_sync_and_task_commits_api(db: Session, fake: FakeGitHub) -> None:
     assert res.status_code == 200, res.json()
     body = res.json()
     assert body["transitions"] == [
-        {"taskId": code, "fromState": "TODO", "toState": "IN_PROGRESS", "reason": "branch 上有新的 commit"}
+        {"taskId": code, "fromState": "TODO", "toState": "IN_PROGRESS", "reason": "branch 上有 commit"}
     ]
     assert (body["branches"], body["commits"], body["syncedAt"] != "") == (1, 2, True)
     assert _get(lh, code)["state"] == "IN_PROGRESS"

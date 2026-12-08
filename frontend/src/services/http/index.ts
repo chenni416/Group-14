@@ -86,14 +86,7 @@ export const httpServices: Services = {
     revise: (id, input) => data(http.put(`/tasks/${id}/revise`, input)),
     accept: (id) => data(http.post(`/tasks/${id}/accept`)),
     negotiate: (id, input) => data(http.post(`/tasks/${id}/negotiate`, input)),
-    claimReview: (id) => data(http.post(`/tasks/${id}/review/claim`)),
-    startDevelopment: (id) => data(http.post(`/tasks/${id}/start`)),
-    submitForReview: (id, delivery) => data(http.post(`/tasks/${id}/review`, delivery)),
-    approveReview: (id, items) => data(http.post(`/tasks/${id}/review/approve`, { items })),
-    requestChanges: (id, note, items) => data(http.post(`/tasks/${id}/review/request-changes`, { note, items })),
-    retroactiveReview: (id, note, items) => data(http.post(`/tasks/${id}/review/retroactive`, { note, items })),
     confirmPlan: (id, status, note) => data(http.post(`/tasks/${id}/plan-confirm`, { status, note })),
-    updatePolicy: (id, policy) => data(http.put(`/tasks/${id}/policy`, policy)),
   },
   planning: {
     getSampleMinutes: () => data(http.get('/planning/minutes/sample')),
@@ -150,7 +143,6 @@ export const httpServices: Services = {
   },
   acceptance: {
     check: (taskId) => data(http.post(`/tasks/${taskId}/acceptance/check`, undefined, AI_REQUEST)),
-    setTick: (taskId, index, checked) => data(http.put(`/tasks/${taskId}/acceptance/ticks/${index}`, { checked })),
     records: (taskId) => data(http.get(`/tasks/${taskId}/acceptance/records`)),
   },
   criteria: {

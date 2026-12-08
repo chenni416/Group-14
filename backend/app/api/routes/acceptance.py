@@ -12,9 +12,8 @@ from fastapi import APIRouter
 from app.ai.llm import Llm
 from app.api.deps import Db, ProjectId, ProjectStore
 from app.core.auth import CurrentMember
-from app.schemas.acceptance import AcceptanceCheck, AcceptanceRecord, SetAcTickInput
-from app.schemas.task import Task
-from app.services import acceptance_code, acceptance_ticks, projects, task_flow
+from app.schemas.acceptance import AcceptanceCheck, AcceptanceRecord
+from app.services import acceptance_code, projects, task_flow
 
 router = APIRouter(tags=["驗收"])
 
@@ -22,7 +21,7 @@ router = APIRouter(tags=["驗收"])
 @router.post(
     "/tasks/{task_id}/acceptance/check",
     operation_id="acceptance.check",
-    summary="AI 驗收檢查",
+    summary="AI 驗收檢查（任何專案成員都可以；結果存進資料庫，所有人看到同一份）",
     response_model=AcceptanceCheck,
 )
 def check(
@@ -36,16 +35,6 @@ def check(
         db, projects.require_current_project_id(db, member_id, project_id), store.find_task(task_id)
     )
     return task_flow.check_acceptance(store, task_id, llm, code, note)
-
-
-@router.put(
-    "/tasks/{task_id}/acceptance/ticks/{index}",
-    operation_id="acceptance.setTick",
-    summary="勾選或取消勾選一條驗收條件（負責人與審查者都可以）",
-    response_model=Task,
-)
-def set_tick(task_id: str, index: int, body: SetAcTickInput, store: ProjectStore, me: CurrentMember) -> Task:
-    return acceptance_ticks.set_tick(store, me, task_id, index, body.checked)
 
 
 @router.get(

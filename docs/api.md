@@ -100,11 +100,6 @@
 | `tasks.revise` | PUT | `/api/tasks/{id}/revise` |
 | `tasks.accept` | POST | `/api/tasks/{id}/accept` |
 | `tasks.negotiate` | POST | `/api/tasks/{id}/negotiate` |
-| `tasks.claimReview` | POST | `/api/tasks/{id}/review/claim` |
-| `tasks.startDevelopment` | POST | `/api/tasks/{id}/start` |
-| `tasks.submitForReview` | POST | `/api/tasks/{id}/review` |
-| `tasks.approveReview` | POST | `/api/tasks/{id}/review/approve` |
-| `tasks.requestChanges` | POST | `/api/tasks/{id}/review/request-changes` |
 | `tasks.confirmPlan` | POST | `/api/tasks/{id}/plan-confirm` |
 | `tasks.updatePolicy` | PUT | `/api/tasks/{id}/policy` |
 

@@ -80,52 +80,17 @@ export function useRunAcceptanceCheck(taskId: string) {
   });
 }
 
-/**
- * 勾選或取消勾選一條驗收條件。每次請求後端都要讀寫整個專案，要等 1–3 秒，
- * 所以先在畫面上更新（樂觀更新），背景送出；失敗就還原並提示，最後再和後端對一次。
- */
-export function useSetAcTick(taskId: string, meId: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ index, checked }: { index: number; checked: boolean }) => api.acceptance.setTick(taskId, index, checked),
-    onMutate: async ({ index, checked }) => {
-      await qc.cancelQueries({ queryKey: queryKeys.tasks, exact: true });
-      const previous = qc.getQueryData<Task[]>(queryKeys.tasks);
-      qc.setQueryData<Task[]>(queryKeys.tasks, (list) =>
-        list?.map((t) =>
-          t.id !== taskId
-            ? t
-            : {
-                ...t,
-                acceptanceItems: t.acceptanceCriteria.map((_, i) => {
-                  const current = t.acceptanceItems?.[i] ?? EMPTY_ITEM;
-                  if (i !== index) return current;
-                  return checked ? { ...current, checked: true, byId: meId, at: new Date().toISOString() } : { ...current, checked: false, byId: null, at: null };
-                }),
-              },
-        ),
-      );
-      return { previous };
-    },
-    onError: (err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData(queryKeys.tasks, ctx.previous);
-      toast(err instanceof Error ? err.message : '勾選失敗，請再試一次');
-    },
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.tasks, exact: true }),
-  });
-}
-
 /** 驗收條件的修改紀錄與等待中的建議（新的在前） */
 export const useCriteriaChanges = (taskId: string) =>
   useQuery({ queryKey: queryKeys.criteria(taskId), queryFn: () => api.criteria.list(taskId) });
 
 export function useCriteriaActions(taskId: string) {
-  // 條件改了：任務（驗收條件與勾選）、修改紀錄、通知都要重新讀取
+  // 條件改了：任務（驗收條件與 AI 判斷）、修改紀錄、通知都要重新讀取
   const keys = [['tasks'], queryKeys.criteria(taskId), ['notifications']];
   const propose = useApiMutation({
     mutationFn: (input: CriteriaChangeInput) => api.criteria.propose(taskId, input),
     invalidate: keys,
-    onSuccess: (c) => toast(c.status === 'applied' ? '已修改驗收條件，負責人與審查者會收到通知' : '已送出建議，等 Leader 決定'),
+    onSuccess: (c) => toast(c.status === 'applied' ? '已修改驗收條件，負責人會收到通知' : '已送出建議，等 Leader 決定'),
   });
   const decide = useApiMutation({
     mutationFn: ({ changeId, accept, note }: { changeId: string; accept: boolean; note?: string }) =>

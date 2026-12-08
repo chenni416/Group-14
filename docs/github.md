@@ -550,24 +550,22 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 
 ### 9.3 任務狀態規則
 
-每個任務只套用第一條符合的規則；只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已完成、已延後的任務不動。
+任務的 `TODO`／`IN_PROGRESS`／`IN_REVIEW`／`DONE` **完全由 GitHub 決定**：每次同步（按鈕或 webhook，同一個函式 `derive_state`）依 branch 與 PR 重新計算，可以往前也可以往回。
+看板上沒有「開始開發」「送審」「認領審查」「核准」「要求修改」「補審查」按鈕，也沒有對應的 API；Active Board 只顯示結果，審查在 GitHub 上進行。
+只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已完成、已延後的任務不動。
 
-| 條件 | 結果 |
+| 條件（由上往下，第一條符合的） | 結果 |
 |---|---|
-| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人與 Leader |
-| 有未關閉、不是草稿的 PR，任務在 `TODO`／`IN_PROGRESS` | 以 PR 自動填入交付內容（PR 連結、CI 結果；成員之前填的交付物勾選與說明保留），依 Review 策略送審 → `IN_REVIEW`；通知負責人 |
-| 任務 branch 上有 commit，任務在 `TODO` | → `IN_PROGRESS` |
+| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人。完成後不再變動 |
+| 有未關閉、不是草稿的 PR，且 GitHub 上的審查結果是「要求修改」（`changes_requested`） | → `IN_PROGRESS`；通知負責人 |
+| 有未關閉、不是草稿的 PR | → `IN_REVIEW`；通知負責人（CI 沒過時另外提醒） |
+| 有草稿 PR、被關閉沒合併的 PR、合併到其他 branch 的 PR，或任務 branch 上有 commit | → `IN_PROGRESS` |
+| 什麼都沒有 | → `TODO` |
 
-例外：
-- 審查者「要求修改」之後，branch 還沒有新的 commit：不會再自動送審，等成員推新的 commit
-- 依 Review 策略找不到審查者：停在 `IN_PROGRESS`，同步結果帶警告，由負責人處理
-- 自動送審後 PR 有更新：交付內容的 PR 連結與 CI 結果跟著更新
-
-### 9.4 畫面
-
-- 任務的「交付與驗收」顯示 PR（狀態、CI、GitHub 審查結果、增刪行數）與 branch 上的 commit（`GET /api/tasks/{id}/commits`）
-- 自動送審的交付內容標示「自動送審」
-- 畫面目前不會自動重新讀取：webhook 更新任務後，要重新整理或切換頁面才看得到（通知鈴另外有定時更新）
+說明：
+- 修改後審查者再核准（或新的審查沒有要求修改），下次同步會回到 `IN_REVIEW`；PR 被關閉會回到 `IN_PROGRESS`
+- 有 PR 時，交付內容（`tasks.delivery`）依 PR 自動填入並跟著更新（PR 連結、CI 結果），AI 驗收檢查與畫面都用它
+- 不再依 Review 策略（Leader／公共池／指定成員）通知看板審查者；`reviewer_member_id`、`approvals`、`claimed_at` 等欄位保留在資料表，但不再使用
 
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 
