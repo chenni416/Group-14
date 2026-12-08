@@ -8,12 +8,14 @@
 2. 每個任務 branch 用 compare 讀取相對於預設 branch 多出的 commit，寫入 github_commits
 3. 列出 PR，寫入 github_pull_requests；對應到任務的 PR 另外讀取變更檔案、審查結果、CI
 4. 任務狀態完全由 GitHub 決定（derive_state，每次同步重新計算，可以往前也可以往回）：
-   - PR 合併到預設 branch → DONE（completion_source = github_merge），只觸發一次，之後不再變動
+   - PR 合併到預設 branch → DONE（completion_source = github_merge），只觸發一次；
+     完成之後若又開出新的 PR（開啟、非草稿、開啟時間晚於完成時間）→ 退回 In Review，清掉完成紀錄
    - 有未關閉、不是草稿的 PR → IN_REVIEW；但審查者在 GitHub 上要求修改（changes_requested）→ IN_PROGRESS，
      推新的 commit 後 GitHub 的審查狀態會重新計算，有人再核准或新審查沒有要求修改時回到 IN_REVIEW
    - branch 上有 commit，或有草稿 PR、被關閉沒合併的 PR → IN_PROGRESS
    - 什麼都沒有 → TODO
-   規劃中（還沒進入 Sprint 看板）、已延後與已完成的任務不會被移動。看板上沒有手動改狀態的按鈕，Active Board 只顯示結果
+   規劃中（還沒進入 Sprint 看板）與已延後的任務不會被移動；已完成的任務只有開出新的 PR 才會退回。
+   看板上沒有手動改狀態的按鈕，Active Board 只顯示結果
 
 狀態變更改在 MemoryStore 上，由 ProjectStore 在請求結束時寫回，和成員手動操作走同一套規則與通知。
 """
@@ -39,7 +41,8 @@ from app.schemas.github import BranchCommit, SyncResult, TaskCommits, TaskTransi
 from app.schemas.task import Task
 
 BOARD_STATES = ("TODO", "IN_PROGRESS", "IN_REVIEW")
-"""會依 GitHub 同步調整的狀態；DONE、DEFERRED 與規劃中的狀態不動"""
+"""會依 GitHub 同步調整的狀態；DEFERRED 與規劃中的狀態不動。
+DONE 只有「完成之後又開出新的 PR」時才會退回（見 reopening_pr）"""
 
 _CHECKS_TEXT = {"passed": "CI 通過", "failed": "CI 失敗", "pending": "CI 執行中"}
 
@@ -248,6 +251,43 @@ def derive_state(prs: Sequence[PullRequestRow], default_branch: str, *, has_comm
     return "TODO", "branch 上還沒有 commit"
 
 
+def reopening_pr(prs: Sequence[PullRequestRow], completed_at: datetime | None) -> PullRequestRow | None:
+    """已完成的任務之後又開出新的 PR：回傳那個 PR，沒有則回傳 None。不讀寫資料庫，可以單獨測試
+
+    新的 PR＝開啟中、不是草稿、而且開啟時間晚於任務的完成時間（完成前就已經開著的 PR 不算）。
+    沒有完成時間的舊資料，以最後一次合併的時間為準；兩者都沒有就不退回。
+    """
+    if completed_at is None:
+        completed_at = max((p.merged_at for p in prs if p.state == "merged" and p.merged_at), default=None)
+    if completed_at is None:
+        return None
+    return next((p for p in reversed(prs) if p.state == "open" and not p.draft and p.opened_at > completed_at), None)
+
+
+def _reopen(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
+    """完成之後開出新的 PR：退回 In Review（GitHub 上被要求修改則是 In Progress），清掉完成紀錄，下次合併再完成一次"""
+    target = "IN_PROGRESS" if pr.review_state == "changes_requested" else "IN_REVIEW"
+    from_state = task.state
+    task.state = target  # type: ignore[assignment]
+    task.completion_source = None
+    task.delivery = _delivery(task, pr, auto=True)
+    _record(ctx, task, from_state, f"完成之後又開了新的 PR #{pr.number}")
+    row = ctx.db.get(TaskRow, ctx.task_ids[task.id])
+    if row is not None:
+        row.state = target
+        row.completed_at = None
+        row.completion_source = None
+        row.completed_by_pull_request_id = None
+    if task.assignee_id:
+        ctx.store.notify(
+            task.assignee_id,
+            "info",
+            task.id,
+            "",
+            f"任務原本已完成，但開了新的 PR #{pr.number}，已退回 {_STATE_TEXT[target]}",
+        )
+
+
 def _advance_tasks(ctx: _Context, prs: list[PullRequestRow]) -> None:
     code_of = {v: k for k, v in ctx.task_ids.items()}
     prs_of: dict[str, list[PullRequestRow]] = {}
@@ -261,7 +301,15 @@ def _advance_tasks(ctx: _Context, prs: list[PullRequestRow]) -> None:
         )
     )
     for code, task in ctx.store.tasks.items():
-        if task.state not in BOARD_STATES or code not in ctx.task_ids:
+        if code not in ctx.task_ids:
+            continue
+        if task.state == "DONE":  # 完成後又開了新的 PR 才退回；其他情況完成就不再變動
+            done_row = ctx.db.get(TaskRow, ctx.task_ids[code])
+            again = reopening_pr(prs_of.get(code, []), done_row.completed_at if done_row else None)
+            if again is not None:
+                _reopen(ctx, task, again)
+            continue
+        if task.state not in BOARD_STATES:
             continue
         task_prs = prs_of.get(code, [])
         target, reason = derive_state(task_prs, ctx.default_branch, has_commits=ctx.task_ids[code] in has_commits)

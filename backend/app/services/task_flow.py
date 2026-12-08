@@ -67,8 +67,11 @@ def build_prompt(task: Task, version: PromptVersion) -> list[str]:
     total = len(task.acceptance_criteria)
     focused = version.scope is not None
     chosen = [i for i in (version.scope if version.scope is not None else range(total)) if 0 <= i < total]
+    # 開頭寫明在哪個 branch 上做哪個任務（branch 名稱讓 Coding Agent 知道要在哪裡提交，任務標題用中文說明在做什麼）
+    where = f" branch「{task.branch}」上" if task.branch else ""
+    intro = f"你正在{where}協助完成任務 {task.id}：{task.title}"
     lines = [
-        f"你正在協助完成任務 {task.id}：{task.title}",
+        intro,
         f"任務目標：{task.description}",
         f"工作範圍：{task.scope}",
         "這次要完成的驗收條件：" if focused else "驗收條件：",
