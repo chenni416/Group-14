@@ -206,6 +206,7 @@ def _acceptance_items(rows: list[AcceptanceItemRow]) -> list[AcceptanceItemState
                 ai_commit=r.ai_commit_sha,
                 ai_ref=r.ai_ref,
                 ai_prev=r.ai_prev_verdict,  # type: ignore[arg-type]
+                ai_added=r.ai_added,
             )
         )
     return out
@@ -671,7 +672,7 @@ def _save_acceptance_items(db: Session, store: MemoryStore, snap: Snapshot, task
             continue
         db.execute(delete(AcceptanceItemRow).where(AcceptanceItemRow.task_id == task_id))
         for position, item in enumerate(task.acceptance_items[: len(task.acceptance_criteria)]):
-            if item.ai is None:
+            if item.ai is None and not item.ai_added:
                 continue  # 還沒檢查：不用存，讀取時補預設值
             db.add(
                 AcceptanceItemRow(
@@ -683,6 +684,7 @@ def _save_acceptance_items(db: Session, store: MemoryStore, snap: Snapshot, task
                     ai_commit_sha=item.ai_commit,
                     ai_ref=item.ai_ref,
                     ai_prev_verdict=item.ai_prev,
+                    ai_added=item.ai_added,
                     updated_at=now,
                 )
             )

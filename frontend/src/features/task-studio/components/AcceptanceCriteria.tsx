@@ -160,6 +160,11 @@ export function AcceptanceCriteria({ task, showDescription = true, goal, classNa
                   <div className="break-words text-sm leading-6 text-gray-900">
                     {ac}
                     {edit?.revised.has(ac) && <Badge tone="violet" className="ml-2 align-middle">已修改</Badge>}
+                    {task.aiAddedCriteria?.includes(ac) && (
+                      <Badge tone="violet" className="ml-2 align-middle" title="新 branch 的 AI 檢查新增的條件">
+                        AI 新增
+                      </Badge>
+                    )}
                   </div>
                   {state?.ai && (
                     <div className={cn('mt-1.5 grid gap-x-3 gap-y-1 text-sm text-gray-600 sm:grid-cols-[auto_minmax(0,1fr)_auto]', review?.stale && 'opacity-60')}>

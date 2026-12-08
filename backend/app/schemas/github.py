@@ -66,6 +66,8 @@ class SyncResult(ApiModel):
     transitions: list[TaskTransition] = []
     warnings: list[str] = []
     """沒有中斷同步、但需要人處理的情況，例如偵測到 PR 卻找不到審查者"""
+    new_branches: list[str] = []
+    """這次同步新發現、沒有對應任務的 branch；背景請 AI 檢查（services/branch_check.py）"""
     new_commit_tasks: list[str] = []
     """PR 出現新 commit（head commit 變了）的任務編號；其中已經請 AI 檢查過的，會在背景重新判定驗收條件"""
 
@@ -95,3 +97,34 @@ class WebhookAck(ApiModel):
 
     status: Literal["received", "ignored", "duplicate"]
     """received 已記錄、等待處理；ignored 不需要處理的事件；duplicate 同一個通知已經收過"""
+
+
+# ---------- 新 branch 的 AI 檢查（app/services/branch_check.py） ----------
+
+BranchCheckStatus = Literal[
+    "pending", "linked", "criteria_added", "conflict", "needs_attention", "unassigned", "failed", "unclear"
+]
+
+
+class BranchCheck(ApiModel):
+    """一個沒有對應任務的 branch，與 AI 檢查它的結果"""
+
+    id: str
+    branch: str
+    branch_url: str
+    """branch 在 GitHub 的網址"""
+    author_login: str | None = None
+    author_member_id: str | None = None
+    pr_number: int | None = None
+    pr_title: str | None = None
+    status: BranchCheckStatus
+    """pending 等待檢查；linked 已把任務的 branch 設成這個；criteria_added 已新增驗收條件；
+    conflict 和別人的任務重複或衝突（只提醒，沒有改任何任務）；needs_attention 需要人處理
+    （例如那是別人的任務、或任務已經有別的 branch）；unassigned 找不到可以處理的負責人；
+    failed AI 檢查失敗；unclear AI 無法判斷"""
+    matched_task_id: str | None = None
+    added_criteria: list[str] = []
+    conflict_task_ids: list[str] = []
+    reason: str = ""
+    checked_at: str | None = None
+    created_at: str

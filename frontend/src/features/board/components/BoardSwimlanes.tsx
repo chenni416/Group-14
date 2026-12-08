@@ -1,5 +1,6 @@
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import { Avatar, ProgressBar } from '@/components/ui';
+import { AiAddedMark } from '@/components/domain/AiAddedMark';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
@@ -90,7 +91,7 @@ function LaneCard({
         <span className="text-[11px] font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
       </span>
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
-      {(openIssues > 0 || waitingOn.length > 0 || behind || state === 'IN_REVIEW') && (
+      {(openIssues > 0 || waitingOn.length > 0 || behind || state === 'IN_REVIEW' || !!task.aiAddedCriteria?.length) && (
         <span className="mt-2 flex flex-wrap gap-1">
           {openIssues > 0 && (
             <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>
@@ -108,6 +109,7 @@ function LaneCard({
           {state === 'IN_REVIEW' && (
             <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>GitHub PR 審查中</span>
           )}
+          <AiAddedMark count={task.aiAddedCriteria?.length} />
         </span>
       )}
     </button>

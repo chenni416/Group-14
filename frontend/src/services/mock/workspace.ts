@@ -1,3 +1,4 @@
+import { MOCK_BRANCH_CHECKS } from '@/mocks/data/branchChecks';
 import { db, findMember, requireLead, uid } from '@/mocks/db';
 import { formatSize, guessDocKind, searchKnowledge } from '@/mocks/handlers/knowledge';
 import type { Invitation, JoinCode, KnowledgeDoc } from '@/types';
@@ -201,6 +202,21 @@ const githubUnavailable = () =>
     throw new ApiError('示範模式無法連結 GitHub，請以 GitHub 登入（./dev.sh full）');
   });
 
+const mockBranchChecks = MOCK_BRANCH_CHECKS();
+
+/** 讓示範資料裡「已新增驗收條件」的任務真的帶有那一條（只做一次），任務卡與驗收分頁才看得到「AI 新增」 */
+let aiCriteriaApplied = false;
+function applyMockAiCriteria() {
+  if (aiCriteriaApplied) return;
+  aiCriteriaApplied = true;
+  for (const check of mockBranchChecks) {
+    const task = check.status === 'criteria_added' && check.matchedTaskId ? db.tasks.find((t) => t.id === check.matchedTaskId) : undefined;
+    if (!task) continue;
+    task.acceptanceCriteria = [...task.acceptanceCriteria, ...check.addedCriteria];
+    task.aiAddedCriteria = [...(task.aiAddedCriteria ?? []), ...check.addedCriteria];
+  }
+}
+
 export const github: GithubService = {
   installUrl: githubUnavailable,
   completeInstallation: githubUnavailable,
@@ -209,4 +225,23 @@ export const github: GithubService = {
   sync: githubUnavailable,
   // 示範資料沒有連結 repo：沒有 commit
   taskCommits: () => respond(() => ({ branch: '', commits: [], syncedAt: null })),
+  // 示範用的新 branch 檢查；重新檢查會讓失敗的那一筆變成已連結（示範成功的流程）
+  branchChecks: () =>
+    respond(() => {
+      applyMockAiCriteria();
+      return mockBranchChecks;
+    }),
+  recheckBranchCheck: (id) =>
+    respond(() => {
+      const found = mockBranchChecks.find((c) => c.id === id);
+      if (!found) throw new ApiError('找不到這個 branch 的檢查紀錄', 404, 'NOT_FOUND');
+      if (found.status === 'failed') {
+        Object.assign(found, {
+          status: 'unclear',
+          reason: 'branch 上只有一個 commit，內容不足以判斷屬於哪個任務；請作者補充 commit 訊息或 PR 說明後重新檢查。',
+        });
+      }
+      found.checkedAt = new Date().toISOString();
+      return found;
+    }, 600),
 };

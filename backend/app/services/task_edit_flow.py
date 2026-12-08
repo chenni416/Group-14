@@ -93,7 +93,13 @@ def preflight(store: MemoryStore, sprint: Sprint) -> dict:
 
 
 def list_tasks(store: MemoryStore) -> list[Task]:
-    return list(store.tasks.values())
+    return [_with_ai_added(t) for t in store.tasks.values()]
+
+
+def _with_ai_added(task: Task) -> Task:
+    """填入 ai_added_criteria（由每條條件的 ai_added 推導）。回傳複本，不改 store 裡的任務，否則會被當成有變動而寫回"""
+    added = [text for text, item in zip(task.acceptance_criteria, task.acceptance_items, strict=False) if item.ai_added]
+    return task.model_copy(update={"ai_added_criteria": added}) if added else task
 
 
 def _loose_task_id(store: MemoryStore, sprint_id: int) -> str:

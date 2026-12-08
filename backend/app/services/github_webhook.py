@@ -9,6 +9,7 @@
      同步可以重複執行、結果不變，所以不必依事件種類分別處理；專案的鎖讓同一專案的事件依序進行
    - 全部成功 → processed；任何一個專案失敗 → failed，原因寫在 error（該專案的變更不寫入）
    - 同步發現 PR 有新 commit 的任務，接著重新判定驗收條件（auto_check，S112；事件狀態先寫好，不等 AI）
+   - 同步發現沒有對應任務的新 branch，接著請 AI 檢查（branch_check；事件狀態一樣先寫好）
 """
 
 import logging
@@ -25,7 +26,7 @@ from app.db.session import get_sessionmaker
 from app.models import GithubWebhookEvent
 from app.models import Project as ProjectRow
 from app.repo import db_store
-from app.services import auto_check, github_sync
+from app.services import auto_check, branch_check, github_sync
 
 log = logging.getLogger(__name__)
 
@@ -124,4 +125,5 @@ def process(delivery_id: str) -> dict[uuid.UUID, github_sync.SyncResult]:
     for project_id, result in results.items():
         if result.new_commit_tasks:
             auto_check.run(project_id, list(result.new_commit_tasks))
+        branch_check.run(project_id)  # 新發現、沒有對應任務的 branch：請 AI 檢查（沒有等待中的就直接結束）
     return results

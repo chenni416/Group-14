@@ -171,5 +171,7 @@ export const httpServices: Services = {
     unlink: () => data(http.delete('/github/repository')),
     sync: () => data(http.post('/github/sync', undefined, SYNC_REQUEST)),
     taskCommits: (taskId) => data(http.get(`/tasks/${taskId}/commits`)),
+    branchChecks: () => data(http.get('/github/branch-checks')),
+    recheckBranchCheck: (id) => data(http.post(`/github/branch-checks/${id}/recheck`)),
   },
 };

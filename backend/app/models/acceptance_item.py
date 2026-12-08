@@ -39,6 +39,10 @@ class TaskAcceptanceItem(Base):
     ai_prev_verdict: Mapped[str | None] = mapped_column(Text)
     """重新判斷之前的結論，用來標示「比上次差」"""
 
+    ai_added: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    """這條驗收條件是新 branch 的 AI 檢查加的（畫面標示「AI 新增」）。
+    這種條件還沒有 AI 驗收判斷，所以 ai_verdict 可以是 null"""
+
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (

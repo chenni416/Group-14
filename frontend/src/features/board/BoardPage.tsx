@@ -16,6 +16,7 @@ import { SprintTimeInfo } from '@/features/sprints/components/SprintTimeInfo';
 import { useUiStore, type BoardFilter } from '@/stores/ui.store';
 import type { Task } from '@/types';
 import { BoardSwimlanes } from './components/BoardSwimlanes';
+import { BranchChecksButton } from './components/BranchChecksButton';
 import { EndSprintDialog } from './components/EndSprintDialog';
 import { SprintBanner } from './components/SprintBanner';
 
@@ -108,6 +109,7 @@ export function BoardPage() {
             {view === 'board' && (
               <SegmentedControl<BoardFilter> options={FILTERS} value={boardFilter} onChange={setBoardFilter} aria-label="篩選" />
             )}
+            <BranchChecksButton />
             <Button size="sm" onClick={() => navigate(`/sprints/${active.id}/brief`)}>
               <ClipboardList className="h-3.5 w-3.5" strokeWidth={1.75} />
               Sprint 總覽

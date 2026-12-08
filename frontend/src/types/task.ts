@@ -138,6 +138,8 @@ export interface Task {
   completionSource?: 'review' | 'github_merge' | null;
   /** 每條驗收條件的 AI 判斷，順序同 acceptanceCriteria；沒有的位置視為還沒檢查 */
   acceptanceItems?: AcceptanceItemState[];
+  /** 新 branch 的 AI 檢查加上的驗收條件文字（仍在驗收條件裡的）；用來標示「AI 新增」 */
+  aiAddedCriteria?: string[];
 }
 
 export interface UpdateTaskInput {

@@ -50,7 +50,7 @@
 | 檔案儲存 | Supabase Storage，bucket 名稱 `documents`（設定 `STORAGE_BUCKET`、`SUPABASE_SERVICE_ROLE_KEY` 已預留）；介面保持與 S3 類似（upload／download／delete），之後換服務只改實作 | 目前 `documents` 只存 metadata，`storage_path` 是預定位置，刪除資料列時要另外刪檔案 |
 | 背景工作 | 文件解析、AI 拆解、驗收檢查等耗時工作放進佇列，前端查詢進度；Redis + RQ 或 arq | 目前 AI 呼叫在請求內同步等待（路由用同步函式，由 thread pool 執行），前端逾時放寬為 120 秒 |
 | RAG／脈絡組裝 | 目前文件全文直接帶入 prompt（`DocSnippet`，見 `app/ai/context.py`）；要加入檢索時，只需要換掉取得片段的方式 | 資料庫映像檔已內建 pgvector |
-| GitHub PR／commit 同步、webhook | 手動同步已完成（`services/github_sync.py`）：任務狀態完全由 GitHub 決定（commit → 進行中、PR → In Review、GitHub 要求修改 → 退回進行中、合併到預設 branch → 完成；看板沒有手動改狀態的按鈕），規格見 [github.md](github.md) 第 9 節 | webhook 尚未開始（需要部署後的公開網址） |
+| GitHub PR／commit 同步、webhook | 手動同步已完成（`services/github_sync.py`）：任務狀態完全由 GitHub 決定（commit → 進行中、PR → In Review、GitHub 要求修改 → 退回進行中、合併到預設 branch → 完成；看板沒有手動改狀態的按鈕），規格見 [github.md](github.md) 第 9 節。名稱對不上任務的新 branch 由 AI 檢查（`services/branch_check.py`，只改作者自己的任務，見 9.6） | webhook 尚未開始（需要部署後的公開網址） |
 | 即時通知 | 目前前端每 60 秒輪詢 | |
 | 最新動態（Dashboard） | 後端還沒有動態紀錄，真實模式的畫面顯示「動態紀錄尚未提供」；需要先定義動態的來源（任務完成、審查、PR…） | |
 

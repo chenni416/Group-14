@@ -128,6 +128,8 @@ class Task(ApiModel):
     delivery: Delivery | None
     acceptance_items: list[AcceptanceItemState] = []
     """每條驗收條件的 AI 判斷（可能比 acceptance_criteria 短，沒有的視為還沒檢查）"""
+    ai_added_criteria: list[str] = []
+    """新 branch 的 AI 檢查（services/branch_check.py）加進來、還在驗收條件裡的條件，畫面標示「AI 新增」"""
     completion_source: Literal["review", "github_merge"] | None = None
     """任務怎麼完成的：github_merge＝PR 合併自動完成；review＝舊資料（以前在看板上審查通過）"""
 

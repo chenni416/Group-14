@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { taskGithubLinks } from '../github';
+import { branchGithubUrl, taskGithubLinks } from '../github';
 
 describe('taskGithubLinks', () => {
   it('以 repo 網址與任務編號組出 Issue 與 Discussion 的查看、新增連結', () => {
@@ -22,5 +22,19 @@ describe('taskGithubLinks', () => {
     expect(taskGithubLinks(undefined, 'S-1')).toBeNull();
     expect(taskGithubLinks('https://example.com/o/r', 'S-1')).toBeNull();
     expect(taskGithubLinks('owner/name', 'S-1')).toBeNull();
+  });
+});
+
+describe('branchGithubUrl', () => {
+  it('組出 branch 在 GitHub 上的網址，保留路徑的斜線並編碼其他字元', () => {
+    expect(branchGithubUrl('https://github.com/o/r', 'feat/S221-planning-split')).toBe('https://github.com/o/r/tree/feat/S221-planning-split');
+    expect(branchGithubUrl('https://github.com/o/r.git', 'fix/a b#c')).toBe('https://github.com/o/r/tree/fix/a%20b%23c');
+  });
+
+  it('沒有 repo 網址、格式不對或沒有 branch 時回傳 null', () => {
+    expect(branchGithubUrl('', 'feat/x')).toBeNull();
+    expect(branchGithubUrl('https://example.com/o/r', 'feat/x')).toBeNull();
+    expect(branchGithubUrl('https://github.com/o/r', '')).toBeNull();
+    expect(branchGithubUrl('https://github.com/o/r', undefined)).toBeNull();
   });
 });
