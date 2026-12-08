@@ -1,8 +1,9 @@
-import { Play } from 'lucide-react';
+import { Play, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Badge, Button, PageHeader, SegmentedControl } from '@/components/ui';
-import { useDependencies, useMemberMap, useSprintContext, useTasks } from '@/hooks/queries';
+import { AddTaskDialog } from '@/components/domain/AddTaskDialog';
+import { useCurrentUser, useDependencies, useMemberMap, useSprintContext, useTasks } from '@/hooks/queries';
 import { useStartSprint } from '@/features/board/hooks/useStartSprint';
 import { planLoad } from '@/lib/planning';
 import type { Member, Sprint, Task } from '@/types';
@@ -24,6 +25,8 @@ export function SubmittedPlanBoard({ sprint, tasks, members, ready }: Props) {
   const navigate = useNavigate();
   const [openId, setOpenId] = useState<string | null>(null);
   const [view, setView] = useState<'lanes' | 'deps'>('lanes');
+  const [adding, setAdding] = useState(false);
+  const { data: me } = useCurrentUser();
   const start = useStartSprint();
   // 已發送給成員確認的上輪帶入／延後決定
   const carryTasks = useSprintContext().carryTasks.filter((t) => t.carryStatus != null);
@@ -46,6 +49,11 @@ export function SubmittedPlanBoard({ sprint, tasks, members, ready }: Props) {
             <Badge tone="sky" dot>
               派工通知已發送
             </Badge>
+            {/* 派工後臨時補一張：直接算已接受，不會擋住 Start Sprint */}
+            <Button onClick={() => setAdding(true)} disabled={!me}>
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              新增任務
+            </Button>
             <Button onClick={() => navigate(`/sprints/${sprint.id}/brief`)}>Sprint 總覽</Button>
             <Button
               variant="primary"
@@ -81,6 +89,7 @@ export function SubmittedPlanBoard({ sprint, tasks, members, ready }: Props) {
         <DependencyPanel tasks={tasks} dependencies={dependencies} taskMap={taskMap} memberMap={memberMap} isLead />
       )}
 
+      {me && <AddTaskDialog open={adding} onClose={() => setAdding(false)} sprint={sprint} members={members} me={me} />}
       <PlannedTaskDrawer task={openTask} sprintTasks={tasks} carryTasks={carryTasks} sprint={sprint} members={members} onClose={() => setOpenId(null)} />
       <CarryTaskDrawer
         task={openCarry}
