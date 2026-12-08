@@ -75,7 +75,8 @@ export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, membe
     set({ acceptanceCriteria: [...form.acceptanceCriteria, newAc.trim()] });
     setNewAc('');
   };
-  const save = () =>
+  // 樂觀更新：按下去畫面就已經是修改後的內容與「待確認」，直接關閉；失敗時畫面還原並顯示錯誤
+  const save = () => {
     revise.mutate(
       {
         id: task.id,
@@ -87,9 +88,16 @@ export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, membe
           policy: reviewerToPolicy(form.reviewer),
         },
       },
-      { onSuccess: onClose },
     );
+    onClose();
+  };
 
+  // 送出後會直接關閉，先在前端擋下後端一定會拒絕的內容，避免修改內容白打
+  const formProblem = !form.title.trim()
+    ? '請輸入任務標題'
+    : !form.acceptanceCriteria.some((a) => a.trim())
+      ? '至少需要一條驗收條件'
+      : '';
   const assignee = memberMap.get(task.assigneeId);
 
   return (
@@ -112,7 +120,7 @@ export function PlannedTaskDrawer({ task, sprintTasks, carryTasks, sprint, membe
         editable ? (
           <>
             <Button onClick={onClose}>取消</Button>
-            <Button variant="primary" loading={revise.isPending} onClick={save}>
+            <Button variant="primary" disabled={!!formProblem} title={formProblem || undefined} onClick={save}>
               <Send className="h-4 w-4" strokeWidth={1.75} />
               儲存並重新發送通知
             </Button>

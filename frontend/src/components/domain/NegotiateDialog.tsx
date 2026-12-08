@@ -16,17 +16,22 @@ export function NegotiateDialog({ task, open, onClose }: { task: Task | null; op
 
   if (!task) return null;
 
-  const submit = () =>
+  // 樂觀更新：送出後畫面已顯示為退回，直接關閉並清空；失敗時把填寫的內容放回來，重新打開不用再打一次
+  const submit = () => {
+    const filled = { reason, suggestId };
     negotiate.mutate(
       { id: task.id, input: { reason, suggestId: suggestId || null, target } },
       {
-        onSuccess: () => {
-          setReason('');
-          setSuggestId('');
-          onClose();
+        onError: () => {
+          setReason(filled.reason);
+          setSuggestId(filled.suggestId);
         },
       },
     );
+    setReason('');
+    setSuggestId('');
+    onClose();
+  };
 
   return (
     <Modal open={open} onClose={onClose} title="協商轉移 / 拒絕" description={`${task.id} · ${task.title} · ${task.storyPoints} SP`}>
@@ -68,7 +73,7 @@ export function NegotiateDialog({ task, open, onClose }: { task: Task | null; op
               ))}
           </Select>
         </Field>
-        <Button variant="primary" className="w-full" loading={negotiate.isPending} onClick={submit}>
+        <Button variant="primary" className="w-full" disabled={!reason.trim()} title={reason.trim() ? undefined : '請填寫原因'} onClick={submit}>
           送出並退回 Leader
         </Button>
       </div>

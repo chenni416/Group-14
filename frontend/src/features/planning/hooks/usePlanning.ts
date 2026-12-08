@@ -2,11 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useApiMutation } from '@/hooks/useApiMutation';
 import { errorText } from '@/lib/errors';
+import { applyCarry, patchAll, patchCache, replaceTask, resolveNotifications, updateTasks } from '@/lib/optimistic';
 import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
 import type {
   BacklogDecision,
+  BacklogItem,
   CreateTaskInput,
   GenerateDraftInput,
   GenerateTasksInput,
@@ -14,6 +16,7 @@ import type {
   ReviseTaskInput,
   SetCarryInput,
   Sprint,
+  Task,
   UpdateSprintInput,
   UpdateTaskInput,
 } from '@/types';
@@ -48,8 +51,10 @@ export function usePlanningMutations() {
     },
   });
 
+  // 派工後會跳到收件匣：後端確認成功就跳轉，任務與通知在背景重新抓取，不用等全部抓完
   const submit = useApiMutation({
     mutationFn: (draft: PlanningDraft) => api.planning.submitPlan(draft),
+    waitForRefetch: false,
     onSuccess: ({ count }, draft) => {
       reset();
       toast(`已確認派工並通知成員（共 ${count} 張任務），進入確認與認領`);
@@ -66,9 +71,32 @@ export function usePlanningMutations() {
     },
   });
 
+  // 協商退回後重新派工：按下去馬上顯示修改後的內容與「待確認」（和後端 task_negotiation.revise 相同），失敗時還原並提示
   const revise = useApiMutation({
     mutationFn: ({ id, input }: { id: string; input: ReviseTaskInput }) => api.tasks.revise(id, input),
-    onSuccess: (t) => toast(`已更新 ${t.id} 並重新發送通知，任務回到待確認`),
+    mutationKey: ['tasks', 'revise'],
+    waitForRefetch: false,
+    optimistic: ({ id, input }, qc) =>
+      patchAll(
+        patchCache<Task[]>(
+          qc,
+          queryKeys.tasks,
+          updateTasks([id], (t) => ({
+            ...t,
+            ...input,
+            title: input.title.trim(),
+            edited: true,
+            state: 'PENDING_MEMBER',
+            negotiation: null,
+            returnSnapshot: null,
+          })),
+        ),
+        resolveNotifications(qc, id, ['returned']),
+      ),
+    onSuccess: (t) => {
+      replaceTask(qc, t);
+      toast(`已更新 ${t.id} 並重新發送通知，任務回到待確認`);
+    },
   });
 
   const updateGoal = useApiMutation({
@@ -121,23 +149,53 @@ export function usePlanningMutations() {
   });
   const restoreTask = useApiMutation({ mutationFn: api.tasks.restore });
   /* ---- 上輪統整 ---- */
+  // 帶入／延後、納入本輪：Leader 自己的規劃決定，按下去先更新畫面（樂觀更新），失敗時還原並提示；
+  // 同類請求排隊依序送出，連續修改時後端照按的順序存
   const setCarry = useApiMutation({
     mutationFn: ({ id, input }: { id: string; input: SetCarryInput }) => api.tasks.setCarry(id, input),
     invalidate: [['tasks']],
+    mutationKey: ['tasks', 'carry'],
+    scope: 'tasks-carry',
+    waitForRefetch: false,
+    optimistic: ({ id, input }, qc) => patchCache<Task[]>(qc, queryKeys.tasks, updateTasks([id], (t) => applyCarry(t, input))),
   });
   const setCarryMany = useApiMutation({
     mutationFn: ({ ids, carry }: { ids: string[]; carry: boolean }) =>
       Promise.all(ids.map((id) => api.tasks.setCarry(id, { carry }))),
     invalidate: [['tasks']],
+    mutationKey: ['tasks', 'carry'],
+    scope: 'tasks-carry',
+    waitForRefetch: false,
+    optimistic: ({ ids, carry }, qc) => patchCache<Task[]>(qc, queryKeys.tasks, updateTasks(ids, (t) => applyCarry(t, { carry }))),
     onSuccess: (_r, { ids, carry }) => toast(`已將 ${ids.length} 項任務設為${carry ? '帶入本輪' : '延後'}`),
   });
+  // 上輪帶入／延後的決定被退回後重新發送：按下去馬上顯示新的決定與「待確認」（和後端 task_negotiation.resend_carry 相同）
   const resendCarry = useApiMutation({
     mutationFn: ({ id, input }: { id: string; input: SetCarryInput }) => api.tasks.resendCarry(id, input),
-    onSuccess: (t) => toast(`已更新 ${t.id} 的決定並重新發送通知`),
+    mutationKey: ['tasks', 'resendCarry'],
+    waitForRefetch: false,
+    optimistic: ({ id, input }, qc) =>
+      patchAll(
+        patchCache<Task[]>(
+          qc,
+          queryKeys.tasks,
+          updateTasks([id], (t) => ({ ...applyCarry(t, input), carryStatus: 'pending', negotiation: null })),
+        ),
+        resolveNotifications(qc, id, ['returned']),
+      ),
+    onSuccess: (t) => {
+      replaceTask(qc, t);
+      toast(`已更新 ${t.id} 的決定並重新發送通知`);
+    },
   });
   const decideBacklog = useApiMutation({
     mutationFn: ({ id, decision }: { id: string; decision: BacklogDecision }) => api.sprints.decideBacklog(id, decision),
     invalidate: [['backlog'], ['sprints']],
+    mutationKey: ['backlog', 'decide'],
+    scope: 'backlog-decide',
+    waitForRefetch: false,
+    optimistic: ({ id, decision }, qc) =>
+      patchCache<BacklogItem[]>(qc, queryKeys.backlog, (list) => list.map((b) => (b.id === id ? { ...b, decision } : b))),
   });
   const deferSuggested = useApiMutation({
     mutationFn: (sprintId: number) => api.planning.deferSuggested(sprintId),
