@@ -13,7 +13,7 @@ class CriteriaChange(ApiModel):
     id: str
     task_id: str
     kind: CriteriaChangeKind
-    """edit＝Leader 直接修改；suggestion＝負責人或審查者的建議"""
+    """edit＝成員直接修改（立刻生效）；suggestion＝舊版留下的建議（之後不會再產生）"""
     op: CriteriaOp
     position: int | None = None
     """replace、remove 的是第幾條（0 起算）；add 為 null"""
@@ -35,8 +35,8 @@ class CriteriaChangeInput(ApiModel):
     position: int | None = None
     text: str = ""
     """replace、add 的新內容"""
-    reason: str
-    """為什麼要改（一定要寫）：留在紀錄裡，也會通知相關的人"""
+    reason: str = ""
+    """為什麼要改（可以不填）：填了會留在紀錄裡，也會通知相關的人"""
 
 
 class DecideCriteriaChangeInput(ApiModel):

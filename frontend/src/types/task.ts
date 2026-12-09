@@ -140,6 +140,10 @@ export interface Task {
   completionSource?: 'review' | 'github_merge' | null;
   /** 每條驗收條件的 AI 判斷，順序同 acceptanceCriteria；沒有的位置視為還沒檢查 */
   acceptanceItems?: AcceptanceItemState[];
+  /** 新 branch 的 AI 檢查加上的驗收條件文字（仍在驗收條件裡的）；用來標示「AI 新增」 */
+  aiAddedCriteria?: string[];
+  /** 新增的任務（手動新增、從 branch 建立）：後端算好的欄位；Leader 在規劃頁新增的草稿不算。舊版後端沒有這個欄位時由 epic 推斷 */
+  added?: boolean;
 }
 
 export interface UpdateTaskInput {
@@ -179,6 +183,18 @@ export interface AddSprintTaskInput {
   /** 空白的會略過；全部空白時依領域補預設驗收條件 */
   acceptanceCriteria: string[];
   description: string;
+  /**
+   * 選填：已經有自己的 branch 時填實際的名稱，系統就用它追蹤這個任務；留空則用系統建議的名稱。
+   * 不會更改 GitHub 上的任何 branch；名稱不合法或已被別的任務使用時，後端會回傳說明
+   */
+  branch?: string | null;
+  /** 選填：這個任務要先等哪些任務完成（任務編號，最多 5 個；已完成、已延後或不存在的會被後端拒絕） */
+  dependsOn?: string[];
+  /**
+   * 選填：acceptanceCriteria 裡由 AI 依 branch 的實際內容草擬的那幾條（必須是 acceptanceCriteria 的子集）。
+   * 後端會標示「AI 新增」，驗收分頁與任務卡就會顯示
+   */
+  aiAddedCriteria?: string[];
 }
 
 export interface NegotiateInput {

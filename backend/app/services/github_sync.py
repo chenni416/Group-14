@@ -4,16 +4,19 @@
 所有寫入都以 GitHub 的資料為準、可以重複執行：同一份資料同步兩次，結果不變。
 
 流程：
-1. 列出 repo 的 branch，依命名規則（feat/S221-xxx → S-221）對應到任務
+1. 列出 repo 的 branch，對應到任務：先看任務明確記錄的 branch（tasks.branch），再看命名規則（feat/S221-xxx → S-221）；
+   都對不上的記錄在 github_branch_checks，同步之後由 services/branch_check.py 在背景請 AI 檢查
 2. 每個任務 branch 用 compare 讀取相對於預設 branch 多出的 commit，寫入 github_commits
 3. 列出 PR，寫入 github_pull_requests；對應到任務的 PR 另外讀取變更檔案、審查結果、CI
 4. 任務狀態完全由 GitHub 決定（derive_state，每次同步重新計算，可以往前也可以往回）：
-   - PR 合併到預設 branch → DONE（completion_source = github_merge），只觸發一次，之後不再變動
+   - PR 合併到預設 branch → DONE（completion_source = github_merge），只觸發一次；
+     完成之後若又開出新的 PR（開啟、非草稿、開啟時間晚於完成時間）→ 退回 In Review，清掉完成紀錄
    - 有未關閉、不是草稿的 PR → IN_REVIEW；但審查者在 GitHub 上要求修改（changes_requested）→ IN_PROGRESS，
      推新的 commit 後 GitHub 的審查狀態會重新計算，有人再核准或新審查沒有要求修改時回到 IN_REVIEW
    - branch 上有 commit，或有草稿 PR、被關閉沒合併的 PR → IN_PROGRESS
    - 什麼都沒有 → TODO
-   規劃中（還沒進入 Sprint 看板）、已延後與已完成的任務不會被移動。看板上沒有手動改狀態的按鈕，Active Board 只顯示結果
+   規劃中（還沒進入 Sprint 看板）與已延後的任務不會被移動；已完成的任務只有開出新的 PR 才會退回。
+   看板上沒有手動改狀態的按鈕，Active Board 只顯示結果
 
 狀態變更改在 MemoryStore 上，由 ProjectStore 在請求結束時寫回，和成員手動操作走同一套規則與通知。
 """
@@ -24,11 +27,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.errors import ApiError
 from app.integrations.github import client
 from app.integrations.github.branch import parse_task_code
+from app.models import GithubBranchCheck as BranchCheckRow
 from app.models import GithubCommit as CommitRow
 from app.models import GithubPullRequest as PullRequestRow
 from app.models import Project as ProjectRow
@@ -39,7 +44,11 @@ from app.schemas.github import BranchCommit, SyncResult, TaskCommits, TaskTransi
 from app.schemas.task import Task
 
 BOARD_STATES = ("TODO", "IN_PROGRESS", "IN_REVIEW")
-"""會依 GitHub 同步調整的狀態；DONE、DEFERRED 與規劃中的狀態不動"""
+"""會依 GitHub 同步調整的狀態；DEFERRED 與規劃中的狀態不動。
+DONE 只有「完成之後又開出新的 PR」時才會退回（見 reopening_pr）"""
+
+IGNORED_BRANCH_PREFIXES = ("dependabot/", "renovate/")
+"""機器人的 branch 不做 AI 檢查（沒有對應任務是正常的）"""
 
 _CHECKS_TEXT = {"passed": "CI 通過", "failed": "CI 失敗", "pending": "CI 執行中"}
 
@@ -58,6 +67,12 @@ class _Context:
     default_branch: str
     task_ids: dict[str, uuid.UUID]
     """任務編號 → tasks.id"""
+    branch_links: dict[str, str] = field(default_factory=dict)
+    """任務明確記錄的 branch 名稱 → 任務編號（tasks.branch）"""
+    unmapped: list[str] = field(default_factory=list)
+    """這次同步看到、沒有對應任務的 branch"""
+    branch_heads: dict[str, str] = field(default_factory=dict)
+    """沒有對應任務的 branch → 最新的 commit"""
     result: SyncResult = field(default_factory=SyncResult)
 
 
@@ -88,9 +103,15 @@ def sync_project(db: Session, store: MemoryStore, project_id: uuid.UUID) -> Sync
         default_branch=project.github_default_branch or "main",
         task_ids=dict(db.execute(select(TaskRow.code, TaskRow.id).where(TaskRow.project_id == project_id)).all()),  # type: ignore[arg-type]
     )
+    ctx.branch_links = dict(
+        db.execute(
+            select(TaskRow.branch, TaskRow.code).where(TaskRow.project_id == project_id, TaskRow.branch != "")
+        ).all()
+    )  # type: ignore[arg-type]
     _sync_commits(ctx)
     prs = _sync_pull_requests(ctx)
     db.flush()
+    _register_unmapped_branches(ctx)
     _advance_tasks(ctx, prs)
     project.github_last_synced_at = _now()
     project.github_sync_error = None
@@ -98,13 +119,30 @@ def sync_project(db: Session, store: MemoryStore, project_id: uuid.UUID) -> Sync
     return ctx.result
 
 
+# ---------- branch 與任務的對應 ----------
+
+
+def task_code_of_branch(name: str, links: dict[str, str], task_ids: dict[str, uuid.UUID]) -> str | None:
+    """branch 名稱 → 任務編號。先看任務明確記錄的 branch（tasks.branch：新 branch 的 AI 檢查會把任務的 branch
+    設成成員自己開的 branch，不必改 GitHub 上的名稱），再看名稱格式（feat/S221-xxx → S-221）"""
+    code = links.get(name)
+    if code in task_ids:
+        return code
+    code = parse_task_code(name)
+    return code if code in task_ids else None
+
+
 # ---------- commit ----------
 
 
 def _sync_commits(ctx: _Context) -> None:
     for branch in client.list_branches(ctx.token, ctx.repo):
-        code = parse_task_code(branch.name)
-        if branch.name == ctx.default_branch or code not in ctx.task_ids:
+        if branch.name == ctx.default_branch:
+            continue
+        code = task_code_of_branch(branch.name, ctx.branch_links, ctx.task_ids)
+        if code is None:
+            ctx.unmapped.append(branch.name)
+            ctx.branch_heads[branch.name] = branch.sha
             continue
         ctx.result.branches += 1
         # branch 最新的 commit 已經記錄過：這個 branch 沒有變動，不用再呼叫 compare
@@ -117,7 +155,12 @@ def _sync_commits(ctx: _Context) -> None:
         if known:
             continue
         commits = client.branch_commits(ctx.token, ctx.repo, ctx.default_branch, branch.name)
+        before = ctx.result.commits
         _save_commits(ctx, branch.name, code, commits)  # type: ignore[arg-type]
+        if ctx.result.commits > before and code not in ctx.result.scope_check_tasks:
+            # 已經對應到任務的 branch 有新的 commit（還沒有 PR 也算）：
+            # 背景會檢查有沒有做了現有條件沒涵蓋的事（scope_check）
+            ctx.result.scope_check_tasks.append(code)
 
 
 def _save_commits(ctx: _Context, branch: str, code: str, commits: list[client.Commit]) -> None:
@@ -161,7 +204,7 @@ def _sync_pull_requests(ctx: _Context) -> list[PullRequestRow]:
     }
     mapped: list[PullRequestRow] = []
     for pr in client.list_pull_requests(ctx.token, ctx.repo):
-        code = parse_task_code(pr.head_branch)
+        code = task_code_of_branch(pr.head_branch, ctx.branch_links, ctx.task_ids)
         task_id = ctx.task_ids.get(code) if code else None
         row = existing.get(pr.github_id)
         new_head = row is not None and row.head_sha != pr.head_sha
@@ -180,6 +223,8 @@ def _sync_pull_requests(ctx: _Context) -> list[PullRequestRow]:
             mapped.append(row)
             if new_head and code and code not in ctx.result.new_commit_tasks:
                 ctx.result.new_commit_tasks.append(code)
+            if new_head and code and code not in ctx.result.scope_check_tasks:
+                ctx.result.scope_check_tasks.append(code)
     return mapped
 
 
@@ -218,6 +263,74 @@ def _fill_detail(row: PullRequestRow, detail: client.PullRequestDetail) -> None:
     row.merged_by_github_id = detail.merged_by_github_id
 
 
+# ---------- 沒有對應任務的 branch ----------
+
+
+def _register_unmapped_branches(ctx: _Context) -> None:
+    """第一次看到的 branch 記一筆待檢查（services/branch_check.py 在背景請 AI 檢查，每個 branch 只自動檢查一次）
+
+    不記錄的 branch：預設 branch、dependabot／renovate，以及最近一個 PR 已經合併的舊 branch
+    （第一次同步時 repo 裡已完成的 branch，不需要檢查）
+
+    例外：原本對應到任務（已連結、已依它建立任務），但那個任務後來被刪除（`matched_task_id` 因為 ON DELETE SET NULL
+    變成空）的 branch，現在又沒有任何任務對得上了：把那筆紀錄重設為待檢查，
+    不然它會永遠停在「已建立任務」，這個 branch 的工作又看不到"""
+    names = [n for n in ctx.unmapped if not n.startswith(IGNORED_BRANCH_PREFIXES)]
+    if not names:
+        return
+    existing = {
+        r.branch: r
+        for r in ctx.db.scalars(
+            select(BranchCheckRow).where(
+                BranchCheckRow.repo_id == ctx.project.github_repo_id, BranchCheckRow.branch.in_(names)
+            )
+        )
+    }
+    known = set(existing)
+    for name, row in existing.items():
+        if row.status in ("task_created", "linked") and row.matched_task_id is None:
+            row.status = "pending"
+            row.attempts = 0
+            row.ai_verdict = None
+            row.added_criteria = []
+            row.conflict_task_ids = []
+            row.head_sha = ctx.branch_heads.get(name, row.head_sha)
+            row.reason = "原本對應的任務已經被刪除，這個 branch 重新檢查。"
+            ctx.result.new_branches.append(name)
+    prs = {
+        r.head_branch: r
+        for r in ctx.db.scalars(
+            select(PullRequestRow)
+            .where(PullRequestRow.repo_id == ctx.project.github_repo_id, PullRequestRow.head_branch.in_(names))
+            .order_by(PullRequestRow.opened_at)
+        )
+    }
+    for name in names:
+        if name in known:
+            continue
+        pr = prs.get(name)
+        if pr is not None and pr.state == "merged":
+            # 最近一個 PR 已經合併的舊 branch（第一次同步時 repo 裡一堆已完成的 branch）：工作已經完成，
+            # 不需要檢查它屬於哪個任務，也避免對舊 branch 花 AI 費用、對任務加條件或發出無意義的通知
+            continue
+        inserted = ctx.db.execute(
+            insert(BranchCheckRow)
+            .values(
+                project_id=ctx.project.id,
+                repo_id=ctx.project.github_repo_id,
+                branch=name,
+                head_sha=ctx.branch_heads.get(name, ""),
+                author_login=pr.author_login if pr else None,
+                pr_number=pr.number if pr else None,
+                pr_title=pr.title if pr else None,
+            )
+            .on_conflict_do_nothing(index_elements=["repo_id", "branch"])
+            .returning(BranchCheckRow.id)
+        ).scalar()
+        if inserted:
+            ctx.result.new_branches.append(name)
+
+
 # ---------- 任務狀態 ----------
 
 
@@ -248,6 +361,43 @@ def derive_state(prs: Sequence[PullRequestRow], default_branch: str, *, has_comm
     return "TODO", "branch 上還沒有 commit"
 
 
+def reopening_pr(prs: Sequence[PullRequestRow], completed_at: datetime | None) -> PullRequestRow | None:
+    """已完成的任務之後又開出新的 PR：回傳那個 PR，沒有則回傳 None。不讀寫資料庫，可以單獨測試
+
+    新的 PR＝開啟中、不是草稿、而且開啟時間晚於任務的完成時間（完成前就已經開著的 PR 不算）。
+    沒有完成時間的舊資料，以最後一次合併的時間為準；兩者都沒有就不退回。
+    """
+    if completed_at is None:
+        completed_at = max((p.merged_at for p in prs if p.state == "merged" and p.merged_at), default=None)
+    if completed_at is None:
+        return None
+    return next((p for p in reversed(prs) if p.state == "open" and not p.draft and p.opened_at > completed_at), None)
+
+
+def _reopen(ctx: _Context, task: Task, pr: PullRequestRow) -> None:
+    """完成之後開出新的 PR：退回 In Review（GitHub 上被要求修改則是 In Progress），清掉完成紀錄，下次合併再完成一次"""
+    target = "IN_PROGRESS" if pr.review_state == "changes_requested" else "IN_REVIEW"
+    from_state = task.state
+    task.state = target  # type: ignore[assignment]
+    task.completion_source = None
+    task.delivery = _delivery(task, pr, auto=True)
+    _record(ctx, task, from_state, f"完成之後又開了新的 PR #{pr.number}")
+    row = ctx.db.get(TaskRow, ctx.task_ids[task.id])
+    if row is not None:
+        row.state = target
+        row.completed_at = None
+        row.completion_source = None
+        row.completed_by_pull_request_id = None
+    if task.assignee_id:
+        ctx.store.notify(
+            task.assignee_id,
+            "info",
+            task.id,
+            "",
+            f"任務原本已完成，但開了新的 PR #{pr.number}，已退回 {_STATE_TEXT[target]}",
+        )
+
+
 def _advance_tasks(ctx: _Context, prs: list[PullRequestRow]) -> None:
     code_of = {v: k for k, v in ctx.task_ids.items()}
     prs_of: dict[str, list[PullRequestRow]] = {}
@@ -261,7 +411,15 @@ def _advance_tasks(ctx: _Context, prs: list[PullRequestRow]) -> None:
         )
     )
     for code, task in ctx.store.tasks.items():
-        if task.state not in BOARD_STATES or code not in ctx.task_ids:
+        if code not in ctx.task_ids:
+            continue
+        if task.state == "DONE":  # 完成後又開了新的 PR 才退回；其他情況完成就不再變動
+            done_row = ctx.db.get(TaskRow, ctx.task_ids[code])
+            again = reopening_pr(prs_of.get(code, []), done_row.completed_at if done_row else None)
+            if again is not None:
+                _reopen(ctx, task, again)
+            continue
+        if task.state not in BOARD_STATES:
             continue
         task_prs = prs_of.get(code, [])
         target, reason = derive_state(task_prs, ctx.default_branch, has_commits=ctx.task_ids[code] in has_commits)

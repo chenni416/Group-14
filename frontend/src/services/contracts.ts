@@ -6,6 +6,8 @@ import type {
   CriteriaChangeInput,
   AddRetroActionInput,
   BacklogDecision,
+  BranchCheck,
+  CreateTaskFromBranchResult,
   BacklogItem,
   BurndownPoint,
   ChatMessage,
@@ -53,6 +55,7 @@ import type {
   SyncResult,
   Task,
   TaskCommits,
+  TaskOverlapCheck,
   TaskDraft,
   UpdateMeInput,
   UpdateMemberInput,
@@ -129,6 +132,8 @@ export interface SprintService {
   generateGoal(id: number): Promise<Sprint>;
   /** 手動新增任務：所有成員都可以（成員只能指派給自己）；進行中的 Sprint 直接進 To Do，規劃中的直接算已接受 */
   addTask(id: number, input: AddSprintTaskInput): Promise<Task>;
+  /** 新增任務前請 AI 比對本 Sprint 其他任務是否重複、重疊或衝突；不會建立任何東西，也不會修改任何人的任務 */
+  checkNewTask(id: number, input: AddSprintTaskInput): Promise<TaskOverlapCheck>;
 }
 
 export interface TaskService {
@@ -255,7 +260,6 @@ export interface CommentService {
 export interface CriteriaService {
   list(taskId: string): Promise<CriteriaChange[]>;
   propose(taskId: string, input: CriteriaChangeInput): Promise<CriteriaChange>;
-  decide(taskId: string, changeId: string, accept: boolean, note?: string): Promise<CriteriaChange>;
 }
 
 export interface AcceptanceService {
@@ -317,6 +321,12 @@ export interface GithubService {
   sync(): Promise<SyncResult>;
   /** 任務 branch 上的 commit */
   taskCommits(taskId: string): Promise<TaskCommits>;
+  /** 新 branch 的 AI 檢查結果（新的在前）；所有成員都看得到 */
+  branchChecks(): Promise<BranchCheck[]>;
+  /** 重新請 AI 檢查這個 branch（所有成員都可以按） */
+  recheckBranchCheck(id: string): Promise<BranchCheck>;
+  /** 從沒有任何任務可對應的 branch 建立任務（只限 unassigned、unclear）；成員只能為自己的 branch 建立，Leader 可以為別人 */
+  createTaskFromBranch(id: string): Promise<CreateTaskFromBranchResult>;
 }
 
 export interface ActivityService {

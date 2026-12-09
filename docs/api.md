@@ -80,6 +80,12 @@
 | `sprints.decideBacklog` | PUT | `/api/backlog/{id}/decision` |
 | `sprints.removeBacklog` | DELETE | `/api/backlog/{id}` |
 | `sprints.dependencies` | GET | `/api/sprints/{sprint_id}/dependencies` |
+| `sprints.addTask` | POST | `/api/sprints/{sprint_id}/tasks` |
+| `sprints.checkNewTask` | POST | `/api/sprints/{sprint_id}/tasks/check` |
+
+新增任務（`sprints.addTask`）與新增前檢查（`sprints.checkNewTask`）的規則見 [github.md](github.md) 9.7：`branch`（自訂 branch）、`dependsOn`（前置任務，最多 5 個）、
+15 秒內重複送出回 409 `DUPLICATE_TASK`、AI 檢查每位成員每分鐘最多 10 次（超過時 `checkNewTask` 回 `checked: false`，不是錯誤）。
+填了 `branch` 時，`checkNewTask` 會讀 GitHub 上這個 branch 的 commit 與檔案，回傳 `suggestedCriteria`（依 branch 整理的驗收條件，最多 5 條）與 `branchNote`（讀不到或沒有整理時的說明，不是錯誤）；新增任務時用 `acceptanceCriteria` 收下、`aiAddedCriteria` 標示「AI 新增」。
 
 ## tasks
 
@@ -88,7 +94,7 @@
 | `tasks.list` | GET | `/api/tasks` |
 | `tasks.create` | POST | `/api/tasks` |
 | `tasks.update` | PATCH | `/api/tasks/{id}` |
-| `tasks.remove` | DELETE | `/api/tasks/{id}` |
+| `tasks.remove` | DELETE | `/api/tasks/{id}`（新增的任務：負責人或 Leader；其他任務：Leader，Sprint 啟動前；見 github.md 9.7.4） |
 | `tasks.approveDrafts` | POST | `/api/tasks/drafts/approve` |
 | `tasks.defer` | POST | `/api/tasks/{id}/defer` |
 | `tasks.restore` | POST | `/api/tasks/{id}/restore` |
@@ -203,7 +209,7 @@
 
 ## github
 
-GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與同步 PR、commit（專案成員都可以觸發；規則見 `backend/app/services/github_sync.py`）
+GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與同步 PR、commit（專案成員都可以觸發；規則見 `backend/app/services/github_sync.py`）。沒有對應任務的新 branch 由 AI 檢查，結果用 `github.branchChecks` 查詢（規則見 `docs/github.md` 9.6、`backend/app/services/branch_check.py`）；判斷不出屬於哪個任務的 branch 可以用 `github.createTaskFromBranch` 補一張任務（`docs/github.md` 9.7、`backend/app/services/branch_task.py`）
 
 | 方法 | HTTP | 路徑 |
 |---|---|---|
@@ -213,3 +219,6 @@ GitHub repo 連結（Leader 限定；流程見 `docs/github.md` 第 8 節）與�
 | `github.unlink` | DELETE | `/api/github/repository` |
 | `github.sync` | POST | `/api/github/sync` |
 | `github.taskCommits` | GET | `/api/tasks/{id}/commits` |
+| `github.branchChecks` | GET | `/api/github/branch-checks` |
+| `github.recheckBranchCheck` | POST | `/api/github/branch-checks/{check_id}/recheck` |
+| `github.createTaskFromBranch` | POST | `/api/github/branch-checks/{check_id}/create-task` |

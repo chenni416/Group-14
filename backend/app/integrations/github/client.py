@@ -313,6 +313,15 @@ def branch_commits(token: str, full_name: str, base: str, head: str) -> list[Com
     return sorted(commits, key=lambda c: c.committed_at, reverse=True)
 
 
+def branch_compare(token: str, full_name: str, base: str, head: str) -> tuple[list[Commit], list[str]]:
+    """branch 自己的 commit（新的在前）與變更的檔案路徑：同一次 compare 就有，不用另外查 PR 的檔案。
+    新 branch 的 AI 檢查（services/branch_check.py）用；檔案最多 300 個，只取路徑"""
+    path = f"compare/{quote(base, safe='/')}...{quote(head, safe='/')}"
+    data = _get_json(_repo_url(full_name, path), token)
+    commits = sorted((_commit(c) for c in data.get("commits", [])), key=lambda c: c.committed_at, reverse=True)
+    return commits, [f["filename"] for f in data.get("files", []) if f.get("filename")]
+
+
 def _pull_request(data: dict[str, Any]) -> PullRequest:
     user = data.get("user") or {}
     state = "merged" if data.get("merged_at") else data["state"]

@@ -75,7 +75,8 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 - 合併前的審查在 GitHub 上完成（repo 可設定合併前需要審查通過），所以合併即代表審查通過
 - 不會自動完成的情況：合併到其他 branch、PR 關閉但沒有合併、任務已經是 `DONE` 或 `DEFERRED`
 - 同一個任務有多個 PR 時，第一個合併的 PR 就會完成任務；之後合併的 PR 只更新 PR 狀態
-- 完成後若需要重新開啟，由 Leader 在系統內手動改回，系統不會因為後續的 GitHub 事件改回狀態
+- **完成之後又開出新的 PR → 退回 `IN_REVIEW`**：新的 PR＝開啟中、不是草稿、開啟時間晚於任務的完成時間（完成前就已經開著的 PR 不算；沒有完成時間的舊資料以最後一次合併的時間為準，兩者都沒有就不退回）。若新 PR 在 GitHub 上已被要求修改則退回 `IN_PROGRESS`。退回時清掉完成時間、完成來源與觸發完成的 PR，並通知負責人；新 PR 合併後會再完成一次（燃盡圖的完成時間也以最後一次為準）。第一個 PR 已經處理過，不會重複觸發
+- 新 PR 被關閉但沒有合併時，任務停在 `IN_PROGRESS`（不會自動回到 `DONE`；系統內沒有手動改回的按鈕）。只 revert 的 commit 不會改變狀態，要有新的 PR 才會退回
 
 ---
 
@@ -90,6 +91,7 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 | `github_installations` | GitHub App 安裝紀錄 | 必要 | |
 | `github_pull_requests` | PR 狀態快照 | 必要 | |
 | `github_commits` | 任務 branch 上的 commit | 必要 | 判斷任務開始開發、在「交付與驗收」列出 |
+| `github_branch_checks` | 沒有對應任務的 branch 與 AI 檢查結果 | 選用 | 見 3.10、9.6；成員自己開的 branch 也追蹤得到 |
 | `github_webhook_events` | webhook 原始事件 | 必要 | 避免重複處理、記錄處理結果與失敗原因 |
 | `tasks` | 任務 | 其他成員負責 | 只需要確認有 `code` 欄位，見 3.9 |
 
@@ -99,7 +101,8 @@ GitHub 整合的程式會等這些資料表完成後再實作，所以請盡量�
 members ─┬─< project_members >── projects ──○ github_installations
          ├─< project_invitations >─┘  │
          └─ (installed_by)            ├─< github_pull_requests >──○ tasks
-                                      └─< github_commits
+                                      ├─< github_commits
+                                      └─< github_branch_checks >──○ tasks（matched_task_id）
 github_webhook_events（獨立紀錄，以 installation_id、repo_id 對應）
 
 ─<  一對多      ○  可為空的關聯
@@ -339,6 +342,32 @@ GitHub 每次通知都先寫入這張表再處理：可以用 `delivery_id` 避�
 
 索引：`received_at`、`(status, received_at)`。預計保留 30 天，之後由排程刪除（排程尚未實作）。
 
+### 3.10 `github_branch_checks`：沒有對應任務的 branch 與 AI 檢查結果
+
+規格與流程見 9.6。每個 branch 一筆（`UNIQUE (repo_id, branch)`），同步第一次看到時建立。
+
+| 欄位 | 型別 | 必填 | 預設 | 說明 |
+|---|---|---|---|---|
+| `id` | uuid | ✓ | `gen_random_uuid()` | 主鍵 |
+| `project_id` | uuid | ✓ | | → `projects.id`（CASCADE） |
+| `repo_id` | bigint | ✓ | | GitHub repo id |
+| `branch` | text | ✓ | | branch 名稱，例如 `feat/login-page` |
+| `head_sha` | text | ✓ | | 發現（或最近一次檢查）時 branch 最新的 commit |
+| `author_login` | text | | | branch 作者的 GitHub 帳號：PR 作者，沒有 PR 時取 commit 最多的作者 |
+| `author_member_id` | uuid | | | 對應到的專案成員；找不到時為空；→ `members.id`（SET NULL） |
+| `pr_number`、`pr_title` | integer、text | | | 這個 branch 的 PR（沒有就空） |
+| `status` | text | ✓ | `pending` | `pending`、`linked`、`criteria_added`、`conflict`、`needs_attention`、`unassigned`、`failed`、`unclear`、`task_created`（CHECK） |
+| `matched_task_id` | uuid | | | `linked` 對應的任務、`criteria_added` 加了條件的任務、`task_created` 新建立的任務；→ `tasks.id`（SET NULL） |
+| `added_criteria` | jsonb | ✓ | `[]` | 這次加進任務的驗收條件（`task_created` 是新任務的驗收條件） |
+| `conflict_task_ids` | jsonb | ✓ | `[]` | 衝突或重複的任務編號（例如 `S-221`） |
+| `ai_verdict` | text | | | AI 原本的判斷；`status` 是程式依規則處理後的結果，兩者可以不同（例如 AI 說 `same_as_task`，但那是別人的任務 → `needs_attention`） |
+| `reason` | text | ✓ | `''` | 給成員看的說明 |
+| `attempts` | integer | ✓ | `0` | AI 呼叫失敗的次數（自動重試上限 3） |
+| `checked_at` | timestamptz | | | 最近一次處理的時間 |
+| `created_at` | timestamptz | ✓ | `now()` | |
+
+索引：`(project_id, created_at DESC)`。
+
 ### 3.9 `tasks`（其他成員負責）
 
 GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任務：
@@ -552,11 +581,11 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 
 任務的 `TODO`／`IN_PROGRESS`／`IN_REVIEW`／`DONE` **完全由 GitHub 決定**：每次同步（按鈕或 webhook，同一個函式 `derive_state`）依 branch 與 PR 重新計算，可以往前也可以往回。
 看板上沒有「開始開發」「送審」「認領審查」「核准」「要求修改」「補審查」按鈕，也沒有對應的 API；Active Board 只顯示結果，審查在 GitHub 上進行。
-只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已完成、已延後的任務不動。
+只處理看板上的任務（`TODO`、`IN_PROGRESS`、`IN_REVIEW`），規劃中、已延後的任務不動；已完成的任務只有「完成之後又開出新的 PR」時才會退回（見下表第一列之後的說明）。
 
 | 條件（由上往下，第一條符合的） | 結果 |
 |---|---|
-| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人。完成後不再變動 |
+| PR 合併到預設 branch，且這個 PR 還沒有觸發過完成 | → `DONE`；`completion_source = github_merge`、`completed_by_pull_request_id`；通知負責人。完成後除非又開出新的 PR，否則不再變動 |
 | 有未關閉、不是草稿的 PR，且 GitHub 上的審查結果是「要求修改」（`changes_requested`） | → `IN_PROGRESS`；通知負責人 |
 | 有未關閉、不是草稿的 PR | → `IN_REVIEW`；通知負責人（CI 沒過時另外提醒） |
 | 有草稿 PR、被關閉沒合併的 PR、合併到其他 branch 的 PR，或任務 branch 上有 commit | → `IN_PROGRESS` |
@@ -566,6 +595,117 @@ GitHub 整合只需要確認任務表有以下欄位，用來把 PR 對應到任
 - 修改後審查者再核准（或新的審查沒有要求修改），下次同步會回到 `IN_REVIEW`；PR 被關閉會回到 `IN_PROGRESS`
 - 有 PR 時，交付內容（`tasks.delivery`）依 PR 自動填入並跟著更新（PR 連結、CI 結果），AI 驗收檢查與畫面都用它
 - 不再依 Review 策略（Leader／公共池／指定成員）通知看板審查者；`reviewer_member_id`、`approvals`、`claimed_at` 等欄位保留在資料表，但不再使用
+
+### 9.6 新 branch 的 AI 檢查
+
+branch 與任務的對應原本只看名稱（`feat/S221-xxx` → `S-221`），成員自己開的 branch（例如 `feat/login-page`）會被忽略。現在**不必先開任務、也不必改 branch 名稱**：
+
+**對應**：`tasks.branch` 先查（任務明確記錄的 branch），查不到再用名稱格式。所以任務記錄了 `feat/login-page` 之後，這個 branch 的 commit、PR 與狀態推導（9.3）都照常運作；GitHub 上的 branch 名稱從不被修改。
+
+**發現**：同步（手動按鈕與 webhook 共用 `github_sync.sync_project`）看到沒有對應任務的 branch（不含預設 branch 與 `dependabot/`、`renovate/` 開頭的機器人 branch），每個記一筆 `pending`（`github_branch_checks`，回應的 `newBranches` 列出這次新發現的）。同步結束後在**背景**請 AI 檢查（`services/branch_check.py`）。
+
+**AI 判斷**（`prompts/branch_match.md`）：輸入 branch 名稱、PR 標題與說明、commit 訊息、變更的檔案路徑（同一次 compare 讀取），加上作者自己在進行中 Sprint 的任務，以及其他成員任務的精簡清單。輸出四選一：
+
+| 判斷 | 意思 |
+|---|---|
+| `same_as_task` | 這個 branch 做的就是某個既有任務的工作 |
+| `new_scope` | 不在任何任務內容裡，是新增的範圍（附 1–3 條建議的驗收條件與最相關的任務） |
+| `conflict` | 和別人的任務重複或衝突 |
+| `unclear` | 無法判斷 |
+
+**AI 的輸出不被信任，實際做什麼由程式的規則決定**（`branch_check.apply_verdict`）。作者＝GitHub 帳號（不分大小寫）對得上的專案成員；**只會修改作者自己的任務，絕不修改別人的任務**：
+
+| 判斷 | 條件 | 結果（`status`） |
+|---|---|---|
+| `same_as_task` | 作者自己的任務，而且 GitHub 上還沒有任何 branch／PR 在追蹤它 | 把任務的 `branch` 設成這個 branch（`linked`） |
+| `same_as_task` | 別人的任務，或任務已經有別的 branch／PR | 不修改，通知負責人與作者（`needs_attention`） |
+| `same_as_task`、`new_scope` | 找不到作者對應的成員，或（new_scope）作者在進行中 Sprint 沒有任務 | 不修改（`unassigned`） |
+| `new_scope` | 作者有自己的任務 | 新條件加到最相關的**作者自己的**任務（`criteria_added`），經由驗收條件修改紀錄留下來源（原因以「[AI 分支檢查]」開頭），並標示「AI 新增」（`Task.aiAddedCriteria`、`task_acceptance_items.ai_added`）；每個 branch 最多 3 條，去掉已有或重複的，總數不超過 12 條 |
+| `conflict` | 指到的任務存在 | 不修改，通知那些任務的負責人與作者（`conflict`） |
+| 任何判斷 | 任務編號不在進行中的 Sprint、AI 輸出不合規定 | 不採用（`unclear`） |
+
+**費用控制**：每個 branch **只自動檢查一次**；每次同步最多檢查 3 個 branch（其餘下次）；沒有 commit 的新 branch 先不檢查（記下檢查時間，輪到別的 branch）；最後一個 commit 超過 30 天的舊 branch 直接記為 `unclear`、不呼叫 AI。AI 呼叫期間不持有專案的鎖與資料庫連線（和 9.5 相同）。AI 失敗記為 `failed`（`attempts` 加 1），之後的同步最多自動重試 3 次，不影響同步本身。成員隨時可以按「重新檢查」。
+
+**API**（專案成員都可以用）：
+
+| 端點 | 說明 |
+|---|---|
+| `GET /api/github/branch-checks` | 目前專案的 branch 檢查，新的在前（示範資料與沒有連結 GitHub 時回傳 `[]`） |
+| `POST /api/github/branch-checks/{id}/recheck` | 請 AI 重新檢查這個 branch，規則與第一次相同，回傳更新後的紀錄；不是這個專案的 id 回 404；已經建立任務（`task_created`）的不會再檢查 |
+| `POST /api/github/branch-checks/{id}/create-task` | 依這個 branch 建立任務（見 9.7）；回傳 `{task, check, overlaps, usedFallback}` |
+
+`BranchCheck`：`{id, branch, branchUrl, authorLogin, authorMemberId, prNumber, prTitle, status, matchedTaskId, addedCriteria, conflictTaskIds, reason, checkedAt, createdAt}`。
+
+**限制**：`linked` 之後，這個 branch 的 commit 與 PR 要等**下一次同步**才會讀進來；AI 的判斷來自 commit 訊息、PR 說明與檔案路徑，不讀程式碼內容；第一次部署時，repo 裡原本就有的舊 branch 也會被記錄，但最後 commit 超過 30 天的不會花費 AI。
+
+### 9.7 手動新增任務與新 branch 的結合
+
+手動新增任務（Active Board 的「新增任務」，`sprints.addTask`）與 9.6 的新 branch 檢查配合：成員實際開的 branch 名稱常常和系統產生的不同，這三件事讓兩邊接得上。
+
+**A. 新增任務時填實際的 branch**（`AddSprintTaskInput.branch`，選填）：已經有 branch 的人直接填，任務就記錄這個名稱（不填則產生 `feat/S301-task`），之後的 commit、PR 與狀態推導用 `tasks.branch` 追蹤（9.6），不需要等 AI。名稱必須是安全的 git 分支名稱（不能有空白、控制字元、`~ ^ : ? * [`、反斜線，不能有 `..`、`//`、`@{`，不能以 `-`、`/`、`.` 開頭或結尾，每一段不能以 `.` 開頭或以 `.lock` 結尾，最長 200 字元）、不能是專案的預設 branch（含 `main`、`master`），也不能和其他任務的 branch 相同（409）。權限與以前相同：成員只能新增給自己的任務。
+
+**B. 從 branch 建立任務**（`POST /api/github/branch-checks/{id}/create-task`，專案成員都可以）：9.6 判斷不出屬於哪個任務的 branch（狀態 `unassigned`、`unclear`）可以補一張任務來追蹤。其他狀態回 409 `INVALID_STATE`；沒有進行中的 Sprint 回 409 `NO_ACTIVE_SPRINT`；找不到檢查紀錄（或不是這個專案的）回 404；示範帳號回 400。
+
+| 欄位 | 內容 |
+|---|---|
+| Sprint、狀態 | 進行中的 Sprint、`TODO`（下次同步依 commit 變成 `IN_PROGRESS`） |
+| 負責人 | branch 作者（GitHub 帳號對應到的專案成員）；找不到作者時是按下按鈕的人。**成員只能建立自己的任務**，作者是別人時 403，Leader 可以建立給別人（和手動新增任務相同） |
+| 標題、說明、驗收條件 | AI 草擬（`prompts/branch_task_draft.md`）：標題 40 字內、驗收條件 1–5 條（2–200 字、不重複）。AI 失敗或沒有可用的條件時用 PR 標題（沒有就用 commit 訊息，去掉 `feat:` 之類的前綴）與領域的預設驗收條件，回應的 `usedFallback` 為 `true` |
+| 其他 | 點數 2、領域是負責人的領域、`epic = 延伸任務`、`story = 由 branch 建立`、`origin = human`；任務的 `branch` 記錄這個 branch（**不改 GitHub 上的 branch 名稱**） |
+| 檢查紀錄 | 狀態改為 `task_created`，`matched_task_id` 指向新任務；之後不會再被重新檢查 |
+
+AI 同時指出這個 branch 和 Sprint 裡哪些任務重複、重疊或衝突（`overlaps`）：**只通知那些任務的負責人，絕不修改別人的任務**，建立仍然會進行。AI 的輸出不被信任：任務編號必須真的在這個 Sprint 裡、同一個編號只留一個、最多 5 項。AI 呼叫期間不持有專案的鎖與資料庫連線（先讀取、結束交易、呼叫 AI、再上鎖寫回，和 9.6 相同）；GitHub 暫時讀不到 commit 時只用已經記錄的 branch 名稱、作者與 PR 標題。
+
+**C. 新增前的重複檢查**（`POST /api/sprints/{sprintId}/tasks/check`，任何成員，body 與新增任務相同，**不會新增任何東西**）：AI（`prompts/task_overlap_check.md`）比對準備新增的任務和這個 Sprint 的任務（不含已延後與還沒確認派工的草稿，最多 40 個），回傳 `{checked, summary, findings: [{taskId, title, assigneeId, relation, reason}]}`，`relation` 是 `duplicate`（幾乎一樣）、`overlap`（部分重疊）或 `conflict`（互相衝突）。只是提醒，由使用者決定要不要照樣新增，不修改、也不通知任何任務。`checked = false`（不是錯誤）的情況：Sprint 沒有其他任務、AI 無法使用或失敗、示範帳號；這時仍然可以新增。標題空白或 branch 名稱不正確時和新增任務相同，回 422。
+
+**D. 填了 branch 就依它實際做的事整理驗收條件**（同一個 `POST /api/sprints/{sprintId}/tasks/check`，不多一個端點、不多一次 AI 呼叫）：
+使用者填了 `branch`、專案連結了 GitHub 時，路由在關閉資料庫連線之前讀這個 branch 的 commit 與變更檔案（`services/new_task_branch.py`，和 9.6 共用 `branch_check.gather_facts`：一次 compare，commit 最多 30 筆、檔案最多 60 個、PR 說明最多 2000 字，PR 標題與說明從資料庫的 `github_pull_requests` 找），整理成 `<branch>` 區塊和重複檢查一起給 AI（`prompts/task_overlap_check.md`），AI 多回 `suggested_criteria`。回傳的 `TaskOverlapCheck` 多兩個欄位：
+
+| 欄位 | 內容 |
+|---|---|
+| `suggestedCriteria` | 永遠有，可能是空陣列。AI 依 branch 整理的驗收條件，最多 5 條、每條 2–200 字，已清掉空白、過短過長、和使用者已經寫的或彼此重複的（不分大小寫與空白）；沒有 `<branch>` 時 AI 回了也一律忽略 |
+| `branchNote` | 沒有填 branch 時是空字串；否則是和 branch 有關的說明，例如專案還沒有連結 GitHub、GitHub 上找不到這個 branch、這個 branch 還沒有自己的 commit、讀取 GitHub 失敗、AI 失敗、AI 次數用完、AI 沒有整理出可以新增的條件。**都不是錯誤，新增照常進行** |
+
+新增任務時，使用者把收下的條件放進 `acceptanceCriteria`（和自己寫的一起），並用 `AddSprintTaskInput.aiAddedCriteria` 標出哪幾條是 AI 整理的：每一條必須和 `acceptanceCriteria` 裡的某一條完全相同（去掉前後空白），否則 422 且不新增；標示存進 `task_acceptance_items.ai_added`（沒有新的 migration），新增的回應與 `GET /tasks` 都帶 `aiAddedCriteria`，畫面標示「AI 新增」。「自己寫的條件全部空白才補預設條件」的規則不變；新增時驗收條件最多 12 條、每條 2–200 字（和之後修改的規定一樣，超過回 422）。
+
+頻率限制：這次檢查會呼叫 AI 就計一次額度（有其他任務可以比對，或填了 branch）；額度用完時不讀 GitHub、不呼叫 AI，回 `checked: false`，`branchNote` 說明這次沒有整理，仍然可以新增。輸入不合規定（標題空白、branch 名稱不合法或已被使用）直接回 422，不計額度。AI 只在使用者按「新增」前被呼叫，不會自己新增或修改任何任務。
+
+**限制**：AI 的判斷來自標題、說明、驗收條件與 commit 訊息、PR 說明、檔案路徑，不讀程式碼內容（D 整理的驗收條件也一樣，只是依 commit 訊息與檔案路徑推測 branch 做了什麼，使用者收下前可以調整）；branch 在 GitHub 上還不存在或還沒有 commit 時沒有東西可以整理，之後有 commit 也不會自動補（可以到任務的「AI 驗收」或手動新增條件）；從 branch 建立的任務預設 2 點，需要時到任務修改。
+
+#### 9.7.1 新增任務的保護（重複送出、頻率限制、branch 名稱）
+
+| 保護 | 規則 |
+|---|---|
+| 重複送出 | 同一個 Sprint、同一位負責人、標題相同（去掉前後空白、連續空白當成一個、不分大小寫）的任務，**15 秒內**已經新增過，再新增回 **409 `DUPLICATE_TASK`**（訊息會說是哪個任務）。資料庫的專案用 `tasks.created_at` 判斷（路由已鎖住專案，同時送出的兩個請求依序處理，第二個一定看得到第一個），示範資料用行程記憶體。標題不同、負責人不同（Leader 把同一件事分給兩個人）、超過 15 秒都不受影響。依 branch 建立任務也經過同一個檢查 |
+| AI 頻率限制 | 每位成員**每分鐘最多 10 次**（`services/ai_limits.py`，滑動視窗、放在行程記憶體；多個行程時各自計算）。適用於 `sprints.checkNewTask`、`github.createTaskFromBranch`、`github.recheckBranchCheck`；同步與 webhook 自動觸發的 AI 檢查有各自的上限，不算在內。超過時**不會讓使用者做不了事**：`checkNewTask` 回 `checked: false` 與說明文字（仍然可以新增）；`createTaskFromBranch` 不呼叫 AI，直接用 PR 標題或 commit 與預設條件建立（`usedFallback: true`，`check.reason` 說明額度用完）；`recheck` 回 **429 `AI_RATE_LIMITED`**（已經建立任務的 branch 不會再呼叫 AI，不算次數） |
+| branch 名稱撞到別的任務 | 自訂 branch 的名稱如果對得到另一個既有任務的編號（例如 `feat/S215-xxx`，而 S-215 已經存在）回 422：同步會用編號對應，畫面上會像是那個任務的 branch，容易混淆。名稱對不到編號、或對到沒有任務使用的編號（包含新任務自己的預設編號）都可以 |
+
+#### 9.7.2 前置任務（依賴與平行）
+
+- **新增時指定**：`AddSprintTaskInput.dependsOn`（任務編號，最多 5 個）：任務必須存在、不能重複、**不能是已完成（DONE）或已延後（DEFERRED）**（等已經完成的任務沒有意義）、不能是之後 Sprint 的任務（依賴只會指向同一個或更早的 Sprint）；違反回 404／422，什麼都不會新增。存成這個新任務的前置任務（理由「新增任務時指定」）。新任務沒有人依賴它，所以不可能形成循環（仍保留防禦用的循環檢查 `task_edit_flow.would_create_cycle`）
+- **AI 建議**：新增前檢查（`TaskOverlapCheck.suggestedPrerequisites`）與依 branch 建立任務（`CreateTaskFromBranchResult.suggestedPrerequisites`）的 AI 會看到每個任務的前置任務與狀態（每行「前置：S-215（TODO）」），並建議「這個新工作可能要等哪些任務先完成」。同樣不被信任：編號必須在給 AI 的任務裡、不能是已完成或已延後、不能是使用者已經選了的、最多 5 個、理由 300 字內。新增前檢查**只是建議**（使用者選了才會送 `dependsOn`）；依 branch 建立任務時，驗證後的建議**存進新任務自己的前置任務**（理由「AI 建議」，寫回時再檢查一次），因為只動到這張全新的任務、不會改到別人的任務
+- 每項建議的格式：`{taskId, title, assigneeId, state, reason}`
+
+#### 9.7.3 任務被刪除之後
+
+依 branch 建立的任務被刪除（Sprint 規劃中刪除、上輪未完成選擇移除，見 `task_edit_flow.delete_task`）時：它的前置任務、commit 一起刪除（外鍵 CASCADE）；`github_branch_checks.matched_task_id` 因為 `ON DELETE SET NULL` 變成空。這時那個 branch 又沒有任何任務對得上了，**下一次同步會把原本狀態是 `task_created`、`linked` 而 `matched_task_id` 已經是空的檢查紀錄重設為 `pending`**（`attempts` 歸零），背景請 AI 重新檢查，之後可以再依它建立任務；不然它會永遠停在「已建立任務」，工作又看不到。
+
+#### 9.7.4 刪除新增的任務
+
+`DELETE /api/tasks/{id}`（`tasks.remove`）：**新增的任務**由負責人或 Leader 自己刪除。API 的 `Task.added` 標示哪些是新增的任務：
+epic 是 `手動任務` 或 `延伸任務`，但規劃時 Leader 手動新增的草稿（`POST /tasks`，`story = Leader 新增`）不算。
+
+| 任務 | 誰可以刪 | 什麼狀態、什麼時候 |
+|---|---|---|
+| 新增的任務（`added = true`） | 任務的負責人或任何 Leader；其他成員 `403 FORBIDDEN` | 已指派、待辦、進行中、審查中，Sprint 進行中也可以；已完成 `409 INVALID_STATE`（要保留完成紀錄）；Sprint 已結束 `409 INVALID_STATE` |
+| 其他任務（規劃出來的、規劃草稿） | 只有 Leader（成員 `403`） | 和以前一樣：規劃中、尚未啟動的 Sprint 才能刪，已開始的只能延後（`409`） |
+
+刪除時：
+
+- 負責人不是刪除的人時，收到一則資訊通知（「某某刪除了新增的任務 S-xxx …」）。
+- 指向它的前置任務、它自己的前置任務、通知、延續事項、執行計畫、Prompt 紀錄、驗收紀錄與驗收條件修改紀錄一起刪除；其他任務的 `depends_on` 不會留下指向已刪除任務的項目。
+- GitHub 資料：PR 紀錄保留（`task_id` 變空）；**該 branch 的 commit 紀錄會跟著刪除**（`github_commits.task_id` 是 `ON DELETE CASCADE`，這次沒有改資料庫結構）；沒有任何任務對得上的 branch，下一次同步會重新登記為待檢查（見 9.7.3）。
+- 燃盡圖、Sprint 摘要與看板直接少掉這個任務，不會出錯。
 
 ### 9.5 新 commit 後自動重新判定驗收條件（S112）
 
@@ -587,3 +727,22 @@ AI 驗收檢查（`POST /api/tasks/{id}/acceptance/check`）會讀這個 PR 的�
 | 失敗 | 單一任務失敗只記錄，不影響同步與其他任務 |
 
 畫面：PR 之後又有新 commit 時，AI 的判斷會變淡並提示「可能已過期」；原本符合、重新判斷後變成不符的條件標示「比上次差」。
+
+### 9.8 新 commit 後 AI 自動新增驗收條件（`services/scope_check.py`）
+
+任務已經對應到 branch（命名符合 `feat/S221-xxx`，或任務的 `branch` 欄位記錄了成員自己的 branch）之後，**branch 又有新的 commit** 時，AI 會判斷這些 commit 有沒有做了**現有驗收條件沒涵蓋**的事；有的話，自動把新條件加到**這個任務自己身上**，標示「AI 新增」。這是接在 9.5 的重新判定**之前**執行的（`scope_check.run` 先、`auto_check.run` 後；三個觸發點相同：同步按鈕的背景工作、webhook、新增任務後的立刻同步）。
+
+| 項目 | 內容 |
+|---|---|
+| 觸發 | 同步發現已對應任務的 branch 有新 commit（還沒有 PR 也算），或 PR 的 head 變了。這份名單是同步結果裡**只給後端用、不會出現在 API 回應**的 `scope_check_tasks`；API 的 `newCommitTasks` 的意思沒有改（只有 PR 的 head 變了） |
+| 處理對象 | 只有**進行中、審查中**的任務；待辦、已完成、規劃中、已延後的任務都不檢查。只加在任務自己身上，**不會動別人的任務** |
+| AI 看到的 | 任務目標與目前全部驗收條件、**自上次檢查之後**新的 commit 訊息（新的在前，最多 30 個）、PR 標題與說明（最多 2000 字）、變更的檔案路徑（最多 60 個）。**不讀程式碼內容**。一次 AI 呼叫（`prompts/scope_check.md`，輸出 `new_criteria`、`reason`），預設答案是「沒有超出現有條件」；重構、改名、補測試、補文件、修 typo、設定與依賴更新都不算新範圍 |
+| 程式驗證 | AI 的輸出不被信任：每條 2–200 字，去掉和既有條件、彼此重複的（不分大小寫與空白），再依下面的上限截斷 |
+| 上限 | 每次每個任務最多 **2** 條；每個任務滾動 24 小時最多 **3** 條（從修改紀錄裡原因以 `[AI 新 commit 檢查]` 開頭的紀錄算出來，**重新啟動不會歸零**）；驗收條件總數仍不超過 **12** 條；同一個任務兩次檢查至少間隔 **5 分鐘**；每次同步最多檢查 **3** 個任務；每個專案每小時最多 **20** 次這種 AI 呼叫 |
+| 不計入 | 系統自己觸發的，不佔用成員每分鐘 10 次的 AI 次數（9.7.1） |
+| 記憶 | 「上次檢查到哪個 commit」與「上次檢查的時間」只放在**後端行程的記憶體**（不新增資料表欄位）：head 沒變就不檢查；重新啟動後每個任務最多多檢查一次（預設答案是不新增，24 小時上限來自資料庫，所以不會失控）；有多個行程時各自記錄。AI 失敗不會記下「已檢查」，間隔過了之後會再試 |
+| 新增時 | 透過 `criteria_change.add_by_commit_ai`：修改紀錄的修改人是任務負責人，原因是 `[AI 新 commit 檢查] commit <前 7 碼>：<AI 的一句說明>`；條件標示「AI 新增」（`task_acceptance_items.ai_added`，任務 JSON 的 `aiAddedCriteria`）；**一則通知**給負責人與所有 Leader，列出新增的條件 |
+| 鎖 | AI 呼叫期間不持有專案的鎖與資料庫連線：讀取、關閉連線、呼叫 AI、重新載入（這時才上鎖）、**重新檢查狀態與上限**、寫回 |
+| 失敗 | AI 或 GitHub 暫時有問題、AI 沒有金鑰：只記錄，不影響同步，也不影響其他任務 |
+
+限制與沒有驗證的部分：AI 判斷「有沒有做了新範圍」的準確度沒有用真實模型評估（prompt 只有靜態檢查）；只看 commit 訊息、PR 文字與檔案路徑，不讀程式碼；沒有「每個任務關閉這個功能」的開關（需要資料表欄位，之後再決定）；沒有 API 或畫面上的變更（只是任務的驗收條件多了「AI 新增」的項目與一則通知）。

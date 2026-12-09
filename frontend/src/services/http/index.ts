@@ -70,6 +70,7 @@ export const httpServices: Services = {
     dependencies: (id) => data(http.get(`/sprints/${id}/dependencies`)),
     generateGoal: (id) => data(http.post(`/sprints/${id}/goal/generate`, undefined, AI_REQUEST)),
     addTask: (id, input) => data(http.post(`/sprints/${id}/tasks`, input)),
+    checkNewTask: (id, input) => data(http.post(`/sprints/${id}/tasks/check`, input)),
   },
   tasks: {
     list: () => data(http.get('/tasks')),
@@ -149,8 +150,6 @@ export const httpServices: Services = {
   criteria: {
     list: (taskId) => data(http.get(`/tasks/${taskId}/criteria/changes`)),
     propose: (taskId, input) => data(http.post(`/tasks/${taskId}/criteria/changes`, input)),
-    decide: (taskId, changeId, accept, note = '') =>
-      data(http.post(`/tasks/${taskId}/criteria/changes/${changeId}/decision`, { accept, note })),
   },
   activity: {
     list: () => data(http.get('/activity')),
@@ -173,5 +172,8 @@ export const httpServices: Services = {
     unlink: () => data(http.delete('/github/repository')),
     sync: () => data(http.post('/github/sync', undefined, SYNC_REQUEST)),
     taskCommits: (taskId) => data(http.get(`/tasks/${taskId}/commits`)),
+    branchChecks: () => data(http.get('/github/branch-checks')),
+    recheckBranchCheck: (id) => data(http.post(`/github/branch-checks/${id}/recheck`)),
+    createTaskFromBranch: (id) => data(http.post(`/github/branch-checks/${id}/create-task`)),
   },
 };

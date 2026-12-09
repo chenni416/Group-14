@@ -42,6 +42,7 @@ def test_item_state_has_no_tick_fields() -> None:
         "ai_commit",
         "ai_ref",
         "ai_prev",
+        "ai_added",
     }
 
 

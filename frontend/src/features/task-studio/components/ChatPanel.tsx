@@ -6,8 +6,6 @@ import type { Sprint } from '@/types';
 import { useAsk, useChat, useClearPromptProposal, usePrompt, usePromptProposal, useSetPromptText } from '../hooks/useStudio';
 import { PromptDiff } from './PromptDiff';
 
-const QUICK_QUESTIONS = ['webhook 簽章要怎麼驗證？', '需要寫哪些測試？', '相關檔案在哪裡？', 'UI 要參考哪份設計？', '先不用做多語系'];
-
 export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint | undefined }) {
   const { data: messages } = useChat(taskId);
   const { data: docs } = useDocs();
@@ -32,11 +30,11 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
   };
 
   return (
-    <section className="flex h-full flex-col rounded-3xl border border-gray-100 bg-white p-5 shadow-card" aria-label="專案脈絡助理">
+    <section className="flex h-full flex-col rounded-3xl border border-gray-100 bg-white p-5 shadow-card" aria-label="Prompt AI 助理">
       <div className="mb-3 flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold tracking-tight">專案脈絡助理</h3>
-          <p className="text-xs text-gray-500">Context-Aware Copilot</p>
+          <h3 className="text-lg font-semibold tracking-tight">Prompt AI 助理</h3>
+          <p className="text-xs text-gray-500">依任務規格與專案文件，協助你整理要交給 Coding Agent 的 Prompt</p>
         </div>
       </div>
       <div className="mb-3 flex flex-wrap gap-1.5">
@@ -88,21 +86,8 @@ export function ChatPanel({ taskId, sprint }: { taskId: string; sprint: Sprint |
         {ask.isPending && <div className="w-fit rounded-2xl bg-gray-50 px-4 py-2.5 text-sm text-gray-500">正在查詢專案文件</div>}
       </div>
 
-      <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
-        {QUICK_QUESTIONS.map((q) => (
-          <button
-            key={q}
-            type="button"
-            onClick={() => send(q)}
-            disabled={ask.isPending}
-            className="shrink-0 rounded-full border border-gray-200 px-3 py-1.5 text-xs text-gray-600 transition-colors duration-150 hover:bg-gray-50 disabled:opacity-50"
-          >
-            {q}
-          </button>
-        ))}
-      </div>
       <form
-        className="mt-2 flex items-center gap-2 rounded-full border border-gray-200 py-1 pl-4 pr-1 focus-within:border-gray-900"
+        className="mt-3 flex items-center gap-2 rounded-full border border-gray-200 py-1 pl-4 pr-1 focus-within:border-gray-900"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);

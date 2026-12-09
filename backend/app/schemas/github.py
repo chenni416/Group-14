@@ -2,7 +2,10 @@
 
 from typing import Literal
 
+from pydantic import Field
+
 from app.schemas.base import ApiModel
+from app.schemas.task import SuggestedPrerequisite, Task, TaskOverlapFinding
 
 
 class InstallUrl(ApiModel):
@@ -66,8 +69,13 @@ class SyncResult(ApiModel):
     transitions: list[TaskTransition] = []
     warnings: list[str] = []
     """沒有中斷同步、但需要人處理的情況，例如偵測到 PR 卻找不到審查者"""
+    new_branches: list[str] = []
+    """這次同步新發現、沒有對應任務的 branch；背景請 AI 檢查（services/branch_check.py）"""
     new_commit_tasks: list[str] = []
     """PR 出現新 commit（head commit 變了）的任務編號；其中已經請 AI 檢查過的，會在背景重新判定驗收條件"""
+    scope_check_tasks: list[str] = Field(default=[], exclude=True)
+    """已對應到任務的 branch 有新的 commit（還沒有 PR 也算）或 PR 的 head 變了的任務編號；背景會檢查有沒有做了
+    現有驗收條件沒涵蓋的事（services/scope_check.py）。只給後端自己用，**不會出現在 API 的回應裡**（API 欄位沒有變）"""
 
 
 class BranchCommit(ApiModel):
@@ -95,3 +103,55 @@ class WebhookAck(ApiModel):
 
     status: Literal["received", "ignored", "duplicate"]
     """received 已記錄、等待處理；ignored 不需要處理的事件；duplicate 同一個通知已經收過"""
+
+
+# ---------- 新 branch 的 AI 檢查（app/services/branch_check.py） ----------
+
+BranchCheckStatus = Literal[
+    "pending",
+    "linked",
+    "criteria_added",
+    "conflict",
+    "needs_attention",
+    "unassigned",
+    "failed",
+    "unclear",
+    "task_created",
+]
+
+
+class BranchCheck(ApiModel):
+    """一個沒有對應任務的 branch，與 AI 檢查它的結果"""
+
+    id: str
+    branch: str
+    branch_url: str
+    """branch 在 GitHub 的網址"""
+    author_login: str | None = None
+    author_member_id: str | None = None
+    pr_number: int | None = None
+    pr_title: str | None = None
+    status: BranchCheckStatus
+    """pending 等待檢查；linked 已把任務的 branch 設成這個；criteria_added 已新增驗收條件；
+    conflict 和別人的任務重複或衝突（只提醒，沒有改任何任務）；needs_attention 需要人處理
+    （例如那是別人的任務、或任務已經有別的 branch）；unassigned 找不到可以處理的負責人；
+    failed AI 檢查失敗；unclear AI 無法判斷；task_created 已經依這個 branch 建立了一張新任務"""
+    matched_task_id: str | None = None
+    added_criteria: list[str] = []
+    conflict_task_ids: list[str] = []
+    reason: str = ""
+    checked_at: str | None = None
+    created_at: str
+
+
+class CreateTaskFromBranchResult(ApiModel):
+    """POST /github/branch-checks/{id}/create-task：依 branch 建立的新任務"""
+
+    task: Task
+    check: BranchCheck
+    overlaps: list[TaskOverlapFinding] = []
+    """AI 認為和這個 branch 重複、重疊或衝突的任務（已通知負責人，沒有修改它們）"""
+    used_fallback: bool = False
+    """AI 無法使用、失敗或這位成員一分鐘內用太多次，標題與驗收條件是由 PR 標題或 commit 訊息與預設條件產生的"""
+    suggested_prerequisites: list[SuggestedPrerequisite] = []
+    """AI 建議的前置任務：已經存進新任務的前置任務（理由是「AI 建議」），因為只動到這張全新的任務"""

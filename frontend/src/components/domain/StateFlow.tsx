@@ -6,10 +6,10 @@ const NODES: Array<[string, string]> = [
   ['AI 拆解任務', 'AI_DRAFT'],
   ['Leader 審核 / 調整', 'PENDING_MEMBER'],
   ['成員接受認領', 'ASSIGNED'],
-  ['Sprint 啟動', 'To Do'],
-  ['取得 Agent Prompt 開發', 'In Progress'],
-  ['PR 發布，依策略路由', 'In Review'],
-  ['通過審查', 'Done'],
+  ['Sprint 啟動，任務的 branch 還沒有 commit', 'To Do'],
+  ['branch 上有 commit（或草稿 PR）', 'In Progress'],
+  ['開出可審查的 PR，在 GitHub 審查', 'In Review'],
+  ['PR 合併到預設 branch', 'Done'],
 ];
 
 /** 任務狀態機流程 */

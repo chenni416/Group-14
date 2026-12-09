@@ -127,7 +127,7 @@ export function CollabPanel() {
               </div>
               {shownIssues.length ? (
                 shownIssues.map((i) => (
-                  <IssueCard key={i.id} issue={i} task={taskMap.get(i.taskId)} members={members} memberMap={memberMap} me={me} onOpenTask={(id) => drawer.open(id, 'issues')} />
+                  <IssueCard key={i.id} issue={i} task={taskMap.get(i.taskId)} members={members} memberMap={memberMap} me={me} onOpenTask={(id) => drawer.open(id, 'issue')} />
                 ))
               ) : (
                 <EmptyState icon={AlertTriangle} title="沒有符合條件的問題" />
@@ -148,7 +148,7 @@ export function CollabPanel() {
               </Select>
               {shownProposals.length ? (
                 shownProposals.map((p) => (
-                  <ProposalCard key={p.id} proposal={p} task={p.taskId ? taskMap.get(p.taskId) : undefined} memberMap={memberMap} me={me} onOpenTask={(id) => drawer.open(id, 'issues')} />
+                  <ProposalCard key={p.id} proposal={p} task={p.taskId ? taskMap.get(p.taskId) : undefined} memberMap={memberMap} me={me} onOpenTask={(id) => drawer.open(id, 'issue')} />
                 ))
               ) : (
                 <EmptyState icon={Lightbulb} title="沒有符合條件的提案" />

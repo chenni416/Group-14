@@ -4,7 +4,7 @@ export type CriteriaOp = 'replace' | 'add' | 'remove';
 export interface CriteriaChange {
   id: string;
   taskId: string;
-  /** edit＝Leader 直接修改；suggestion＝負責人或審查者的建議 */
+  /** edit＝成員直接修改（立刻生效）；suggestion＝舊版留下的建議（不會再產生） */
   kind: 'edit' | 'suggestion';
   op: CriteriaOp;
   /** replace、remove 的是第幾條（0 起算）；add 為 null */
@@ -12,7 +12,7 @@ export interface CriteriaChange {
   oldText: string;
   newText: string;
   reason: string;
-  /** pending＝等 Leader 決定；applied＝已生效；declined＝已婉拒 */
+  /** applied＝已生效；pending、declined 只會出現在舊版留下的建議 */
   status: 'pending' | 'applied' | 'declined';
   requestedBy: string;
   decidedBy: string | null;
@@ -27,6 +27,6 @@ export interface CriteriaChangeInput {
   op: CriteriaOp;
   position?: number | null;
   text?: string;
-  /** 為什麼要改：一定要寫，留在紀錄裡，也會通知相關的人 */
-  reason: string;
+  /** 為什麼要改（選填）：填了會留在紀錄裡，也會通知相關的人 */
+  reason?: string;
 }

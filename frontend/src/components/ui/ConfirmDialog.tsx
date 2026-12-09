@@ -11,6 +11,8 @@ interface Props {
   description: ReactNode;
   /** 選填的簡短警示（例如成員超載） */
   warning?: ReactNode;
+  /** 選填：操作失敗的原因，顯示在視窗內（不用另外跳提示） */
+  error?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   loading?: boolean;
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   title,
   description,
   warning,
+  error,
   confirmLabel = '確認',
   cancelLabel = '取消',
   loading = false,
@@ -34,6 +37,11 @@ export function ConfirmDialog({
       {warning && (
         <Callout tone="warning" className="mt-4">
           {warning}
+        </Callout>
+      )}
+      {error && (
+        <Callout tone="danger" title="沒有成功" className="mt-4">
+          {error}
         </Callout>
       )}
       <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

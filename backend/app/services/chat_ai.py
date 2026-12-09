@@ -1,4 +1,4 @@
-"""專案脈絡助理：依任務規格與專案文件回答，並建議可加入 Living Prompt 的指令"""
+"""Prompt AI 助理：依任務規格與專案文件回答，並建議可加入 Living Prompt 的指令"""
 
 from uuid import uuid4
 

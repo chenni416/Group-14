@@ -90,15 +90,9 @@ export function useCriteriaActions(taskId: string) {
   const propose = useApiMutation({
     mutationFn: (input: CriteriaChangeInput) => api.criteria.propose(taskId, input),
     invalidate: keys,
-    onSuccess: (c) => toast(c.status === 'applied' ? '已修改驗收條件，負責人會收到通知' : '已送出建議，等 Leader 決定'),
+    onSuccess: () => toast('已修改驗收條件，負責人會收到通知'),
   });
-  const decide = useApiMutation({
-    mutationFn: ({ changeId, accept, note }: { changeId: string; accept: boolean; note?: string }) =>
-      api.criteria.decide(taskId, changeId, accept, note),
-    invalidate: keys,
-    onSuccess: (c) => toast(c.status === 'applied' ? '已採用建議，驗收條件已修改' : '已婉拒這個建議'),
-  });
-  return { propose, decide };
+  return { propose };
 }
 
 export const useAcceptanceRecords = (taskId: string) =>

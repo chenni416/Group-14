@@ -1,7 +1,7 @@
 """驗收條件的修改與建議 API，對應前端 contracts.ts 的 criteria。
 
-規則見 app/services/criteria_change.py：Leader 直接改（立刻生效），負責人與審查者只能建議，
-由 Leader 接受或婉拒；每次都留下紀錄並通知相關的人。
+規則見 app/services/criteria_change.py：每位成員都可以直接修改（立刻生效，不需要 Leader 同意），
+每次都留下紀錄並通知負責人與 Leader；`decision` 只用來處理舊版留下的等待中建議。
 """
 
 from fastapi import APIRouter
@@ -27,7 +27,7 @@ def list_changes(task_id: str, store: ProjectStore) -> list[CriteriaChange]:
 @router.post(
     "/tasks/{task_id}/criteria/changes",
     operation_id="criteria.propose",
-    summary="修改驗收條件：Leader 直接生效，負責人與審查者變成等 Leader 決定的建議",
+    summary="修改驗收條件：任何成員都可以改，立刻生效並留下紀錄",
     response_model=CriteriaChange,
 )
 def propose(task_id: str, body: CriteriaChangeInput, store: ProjectStore, me: CurrentMember) -> CriteriaChange:
@@ -37,7 +37,7 @@ def propose(task_id: str, body: CriteriaChangeInput, store: ProjectStore, me: Cu
 @router.post(
     "/tasks/{task_id}/criteria/changes/{change_id}/decision",
     operation_id="criteria.decide",
-    summary="Leader 接受或婉拒一個修改建議",
+    summary="處理舊版留下的等待中建議（接受或婉拒；之後不會再產生新的建議）",
     response_model=CriteriaChange,
 )
 def decide(

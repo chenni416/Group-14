@@ -29,6 +29,8 @@ class AcceptanceItemState(ApiModel):
     """AI 判斷時引用的「檔案:行號」（已驗證確實出現在送給 AI 的程式碼裡）"""
     ai_prev: AcVerdict | None = None
     """重新判斷之前的結論；原本符合、現在變成可能不符時，畫面標示「比上次差」"""
+    ai_added: bool = False
+    """這條條件是新 branch 的 AI 檢查（services/branch_check.py）加的；有人改寫它之後就不再是 AI 新增"""
 
 
 class Delivery(ApiModel):

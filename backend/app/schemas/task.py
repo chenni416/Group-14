@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from pydantic import computed_field
+
 from app.schemas.acceptance import AcceptanceItemState, Delivery
 from app.schemas.base import ApiModel
 from app.schemas.member import Domain
@@ -78,6 +80,18 @@ class TaskDependency(ApiModel):
     reason: str
 
 
+ADDED_EPICS = ("手動任務", "延伸任務")
+"""新增的任務（手動新增、依 branch 建立）的 epic"""
+
+PLAN_DRAFT_STORY = "Leader 新增"
+"""規劃時 Leader 手動新增的草稿（POST /tasks）也用 epic 手動任務，story 是這個；
+它們走規劃流程（Leader、Sprint 啟動前刪除），不算「新增的任務」"""
+
+
+def is_added(epic: str, story: str) -> bool:
+    return epic in ADDED_EPICS and not (epic == "手動任務" and story == PLAN_DRAFT_STORY)
+
+
 class Task(ApiModel):
     id: str
     sprint_id: int
@@ -130,8 +144,16 @@ class Task(ApiModel):
     delivery: Delivery | None
     acceptance_items: list[AcceptanceItemState] = []
     """每條驗收條件的 AI 判斷（可能比 acceptance_criteria 短，沒有的視為還沒檢查）"""
+    ai_added_criteria: list[str] = []
+    """新 branch 的 AI 檢查（services/branch_check.py）加進來、還在驗收條件裡的條件，畫面標示「AI 新增」"""
     completion_source: Literal["review", "github_merge"] | None = None
     """任務怎麼完成的：github_merge＝PR 合併自動完成；review＝舊資料（以前在看板上審查通過）"""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def added(self) -> bool:
+        """新增的任務（手動新增、依 branch 建立）：畫面標示「新增的任務」，負責人或 Leader 可以自己刪除"""
+        return is_added(self.epic, self.story)
 
 
 class UpdateTaskInput(ApiModel):
@@ -173,6 +195,55 @@ class AddSprintTaskInput(ApiModel):
     acceptance_criteria: list[str] = []
     """空白的會略過；全部空白時依領域補預設驗收條件"""
     description: str = ""
+    branch: str | None = None
+    """已經有 branch 的話直接填實際的名稱（不填則產生 feat/S301-task）；不能和其他任務的 branch 相同，
+    名稱也不能看起來是另一個既有任務的 branch（例如 feat/S215-xxx，而 S-215 已經存在）"""
+    depends_on: list[str] = []
+    """前置任務的編號（最多 5 個）：這個任務要等它們先完成。任務必須存在、不是已完成或已延後、不是之後 Sprint 的任務"""
+    ai_added_criteria: list[str] = []
+    """`acceptance_criteria` 裡由 AI 依 branch 整理、使用者收下的那幾條（最多 12 條，每一條要和 `acceptance_criteria`
+    裡的某一條完全相同）：這些條件標示「AI 新增」"""
+
+
+OverlapRelation = Literal["duplicate", "overlap", "conflict"]
+
+
+class TaskOverlapFinding(ApiModel):
+    """新任務與 Sprint 裡某個既有任務的關係（AI 的提醒，不會修改任何任務）"""
+
+    task_id: str
+    title: str
+    assignee_id: str
+    relation: OverlapRelation
+    """duplicate 幾乎一樣；overlap 部分重疊；conflict 做法或目標互相衝突"""
+    reason: str
+
+
+class SuggestedPrerequisite(ApiModel):
+    """AI 認為新任務可能要等它先完成的任務（只是建議：新增任務時由使用者決定要不要加入為前置任務）"""
+
+    task_id: str
+    title: str
+    assignee_id: str
+    state: str
+    reason: str
+
+
+class TaskOverlapCheck(ApiModel):
+    """POST /sprints/{id}/tasks/check：新增前的重複檢查（不會新增任何東西）"""
+
+    checked: bool
+    """false：沒有檢查（Sprint 沒有其他任務、AI 無法使用或失敗、這位成員一分鐘內檢查太多次）；仍然可以新增"""
+    summary: str
+    findings: list[TaskOverlapFinding]
+    suggested_prerequisites: list[SuggestedPrerequisite] = []
+    """AI 建議的前置任務（最多 5 個，不含已完成、已延後的任務）；沒有時是空陣列"""
+    suggested_criteria: list[str] = []
+    """填了 branch、而且讀得到它的 commit 時，AI 依 branch 實際做的事整理的驗收條件（最多 5 條，每條 2–200 字，
+    不重複使用者已經寫的）；沒有時是空陣列。新增任務時由使用者收下（`acceptanceCriteria` 加上 `aiAddedCriteria`）"""
+    branch_note: str = ""
+    """和 branch 有關的說明（沒有填 branch 時是空字串）：例如 GitHub 上找不到這個 branch、還沒有 commit、讀取失敗、
+    AI 次數用完，所以沒有依 branch 整理驗收條件"""
 
 
 class NegotiateInput(ApiModel):

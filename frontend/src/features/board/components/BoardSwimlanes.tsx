@@ -1,10 +1,14 @@
 import { AlertTriangle, Hourglass } from 'lucide-react';
 import { Avatar, ProgressBar } from '@/components/ui';
+import { AiAddedMark } from '@/components/domain/AiAddedMark';
+import { AddedTaskMark } from '@/components/domain/AddedTaskMark';
+import { ExtensionTaskMark } from '@/components/domain/ExtensionTaskMark';
+import { showsAddedMark } from '@/lib/addedTask';
+import { EXTENSION_EPIC } from '@/lib/branchCheck';
 import { TASK_STATES } from '@/lib/constants';
 import { cn } from '@/lib/cn';
 import { sum } from '@/lib/format';
 import { BOARD_STATES, type BoardState, type Member, type Task } from '@/types';
-import { AcceptanceProgress } from './AcceptanceProgress';
 
 /** 四個執行狀態欄的色彩層次（低飽和度，與 Dashboard 任務狀態圖一致） */
 const STATE_STYLE: Record<BoardState, { dot: string; header: string; count: string; card: string; cell: string }> = {
@@ -72,26 +76,26 @@ function LaneCard({
   onOpen: () => void;
 }) {
   const state = task.state as BoardState;
-  const showAcceptance = (state === 'IN_PROGRESS' || state === 'IN_REVIEW') && task.acceptanceCriteria.length > 0;
   const tag = 'inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-[11px]';
-  const unreviewed = state === 'DONE' && task.completionSource === 'github_merge';
   return (
+    <div
+      className={cn(
+        'w-full rounded-xl border transition-colors duration-150',
+        openIssues > 0 ? 'border-red-200 bg-red-50/30 hover:border-red-300' : STATE_STYLE[state].card,
+      )}
+    >
     <button
       type="button"
       onClick={onOpen}
       aria-label={`開啟 ${task.id} ${task.title}`}
-      className={cn(
-        'w-full rounded-xl border p-3 text-left transition-colors duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20',
-        openIssues > 0 ? 'border-red-200 bg-red-50/30 hover:border-red-300' : STATE_STYLE[state].card,
-      )}
+      className="w-full rounded-xl p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20"
     >
       <span className="flex items-center justify-between gap-2">
         <span className="font-mono text-[11px] text-gray-500">{task.id}</span>
         <span className="text-[11px] font-medium tabular-nums text-gray-700">{task.storyPoints} SP</span>
       </span>
       <span className="mt-1 line-clamp-2 block text-sm leading-snug text-gray-900">{task.title}</span>
-      {(openIssues > 0 || waitingOn.length > 0 || behind || showAcceptance || state === 'IN_REVIEW' || unreviewed) && (
+      {(openIssues > 0 || waitingOn.length > 0 || behind || state === 'IN_REVIEW' || !!task.aiAddedCriteria?.length || task.epic === EXTENSION_EPIC || showsAddedMark(task)) && (
         <span className="mt-2 flex flex-wrap gap-1">
           {openIssues > 0 && (
             <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>
@@ -106,20 +110,22 @@ function LaneCard({
             </span>
           )}
           {behind && <span className={cn(tag, 'border-red-200 bg-white text-red-700')}>進度落後</span>}
-          {unreviewed && <span className={cn(tag, 'border-orange-200 bg-white text-orange-700')}>未審查</span>}
           {state === 'IN_REVIEW' && (
             <span className={cn(tag, 'border-violet-200 bg-white text-violet-700')}>GitHub PR 審查中</span>
           )}
-          {showAcceptance && <AcceptanceProgress task={task} />}
+          <ExtensionTaskMark epic={task.epic} />
+          <AddedTaskMark epic={task.epic} story={task.story} added={task.added} />
+          <AiAddedMark count={task.aiAddedCriteria?.length} />
         </span>
       )}
     </button>
+    </div>
   );
 }
 
 /**
  * Active Board 的泳道：成員為橫向泳道，貫穿 To Do／In Progress／In Review／Done 四個狀態直欄。
- * 卡片只列重點標籤，回報問題、複製 Prompt 等操作在點開任務後進行。
+ * 卡片只列重點標籤，Issue / Discussion、複製 Prompt 等操作在點開任務後進行。
  */
 export function BoardSwimlanes({
   tasks,

@@ -26,6 +26,17 @@ def test_first_version_lists_every_criterion(setup) -> None:
     assert "驗收條件：" in state.versions[0] and "3. 條件丙" in state.versions[0]
 
 
+def test_first_line_names_the_branch(setup) -> None:
+    """第一版 Prompt 的開頭寫明 branch 名稱與任務（不只有任務編號）；沒有 branch 時維持原本的開頭"""
+    store, task, owner, _ = setup
+    task.branch = "feat/S221-planning-split"
+    first = task_flow.get_prompt(store, task.id, owner).versions[0][0]
+    assert first == f"你正在 branch「feat/S221-planning-split」上協助完成任務 {task.id}：{task.title}"
+
+    task.branch = ""
+    assert task_flow.get_prompt(store, task.id, owner).versions[0][0] == f"你正在協助完成任務 {task.id}：{task.title}"
+
+
 def test_generate_for_selected_criteria_remembers_progress(setup) -> None:
     store, task, owner, _ = setup
     task.acceptance_items = [AcceptanceItemState(ai="met"), AcceptanceItemState(ai="unclear"), AcceptanceItemState()]

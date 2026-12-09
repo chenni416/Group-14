@@ -380,6 +380,49 @@ def test_merged_pr_completes_task_once(db: Session, fake: FakeGitHub) -> None:
     assert _count(db, Notification, *notices) == 1
 
 
+def test_new_pr_after_completion_moves_task_back_to_in_review(db: Session, fake: FakeGitHub) -> None:
+    """完成之後又開出新的 PR：退回 In Review、清掉完成紀錄；新 PR 合併後再完成一次，舊 PR 不會重複觸發"""
+    lh, _mh, pid, leader, _member = _linked_project(db)
+    code = _task(db, lh, leader, state="IN_REVIEW")
+    merged_at = T0 + timedelta(days=1)
+    old = _pr(33, _branch(code), state="merged", merged_at=merged_at, closed_at=merged_at)
+    fake.prs = [old]
+    _sync(db, pid)
+    assert _state(db, code) == "DONE"
+
+    # 完成之前就開著的 PR 不算：重複同步，仍然是 DONE
+    _sync(db, pid)
+    assert _state(db, code) == "DONE"
+
+    # 完成之後開出新的 PR → 退回 In Review，完成紀錄清掉
+    again = _pr(34, _branch(code), opened_at=merged_at + timedelta(days=1), updated_at=merged_at + timedelta(days=1))
+    fake.prs = [old, again]
+    result = _sync(db, pid)
+    assert [(t.from_state, t.to_state) for t in result.transitions] == [("DONE", "IN_REVIEW")]
+    row = db.scalar(select(TaskRow).where(TaskRow.code == code))
+    assert row is not None
+    db.refresh(row)
+    assert (row.state, row.completed_at, row.completion_source, row.completed_by_pull_request_id) == (
+        "IN_REVIEW",
+        None,
+        None,
+        None,
+    )
+    assert _get(lh, code)["state"] == "IN_REVIEW"
+    notices = Notification.type == "info", Notification.recipient_member_id == uuid.UUID(leader)
+    count = _count(db, Notification, *notices)
+    _sync(db, pid)  # 重複同步不會再通知、狀態不變
+    assert _state(db, code) == "IN_REVIEW" and _count(db, Notification, *notices) == count
+
+    # 新 PR 合併 → 再次完成；第一個 PR 已處理過，不會重複觸發
+    merged_again = merged_at + timedelta(days=2)
+    fake.prs = [old, replace(again, state="merged", merged_at=merged_again, closed_at=merged_again)]
+    result = _sync(db, pid)
+    assert [(t.from_state, t.to_state) for t in result.transitions] == [("IN_REVIEW", "DONE")]
+    db.refresh(row)
+    assert (row.state, row.completion_source, row.completed_at) == ("DONE", "github_merge", merged_again)
+
+
 def test_pr_merged_into_other_branch_does_not_complete(db: Session, fake: FakeGitHub) -> None:
     lh, _mh, pid, leader, _member = _linked_project(db)
     code = _task(db, lh, leader, state="IN_REVIEW")
