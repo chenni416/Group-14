@@ -12,22 +12,28 @@ Group-14/
 ├── setup.sh             第一次使用的初始化腳本
 ├── dev.sh               啟動前端（mock）或前後端（full）
 ├── doctor.sh            環境檢查：找出這台電腦上會讓腳本或後端出問題的地方，並說明怎麼修
-├── docker-compose.yml   本機資料庫（選用，預設使用雲端 Supabase）
+├── docker-compose.yml   本機資料庫（選用：沒有團隊資料庫密碼時、或跑後端資料庫測試時）
 └── .github/             CI、PR 範本與決策紀錄
 ```
 
 各資料夾的詳細說明：[frontend](frontend/README.md)、[backend](backend/README.md)、[docs](docs/README.md)。
 
-## 快速開始
+## 線上版本
+
+**https://taskline.tailcf313a.ts.net** ：用 GitHub 帳號登入就能使用，不需要安裝任何東西。`main` 通過 CI 後會自動部署到這裡（見 [docs/deploy.md](docs/deploy.md)）。
+
+## 快速開始（從原始碼執行）
 
 只要三步，不需要手動一步步設定：
 
 ```bash
-git clone <repo 網址>
+git clone https://github.com/chenni416/Group-14.git
 cd Group-14
 ./setup.sh        # 第一次：安裝套件、建立設定檔、輸入 Supabase 設定
 ./dev.sh          # 之後每次：選擇模式並啟動
 ```
+
+**沒有團隊的資料庫密碼？**（例如剛加入的成員、助教）改用本機 Docker 的資料庫，不需要向任何人拿密碼，步驟見下方[本機資料庫](#沒有資料庫密碼使用本機資料庫)。
 
 事前只需要自己安裝 **Git** 與 **Node.js 22 以上**；uv（Python 套件管理）會由 `setup.sh` 詢問後自動安裝。
 Windows 請在 Git Bash 或 WSL 執行這兩個腳本，注意事項見下方 [Windows 使用者](#windows-使用者)。
@@ -47,7 +53,7 @@ Windows 請在 Git Bash 或 WSL 執行這兩個腳本，注意事項見下方 [W
 1. 檢查 Git、Node.js 版本；沒有 uv 時詢問是否自動安裝；檢查 Docker（選用）
 2. 安裝前端套件，建立 `frontend/.env.local`
 3. 安裝 Python 3.12 與後端套件，建立 `backend/.env`
-4. Supabase 設定：團隊共用的公開值（Project URL、publishable key）會自動帶入，**只需要輸入資料庫密碼**（輸入時不會顯示，密碼中的特殊符號會自動處理）
+4. Supabase 設定：團隊共用的公開值（Project URL、publishable key）會自動帶入，**只需要輸入資料庫密碼**（輸入時不會顯示，密碼中的特殊符號會自動處理；沒有密碼時按 Enter 略過，改用[本機資料庫](#沒有資料庫密碼使用本機資料庫)）
 5. GitHub 整合（選用）：GitHub App 的公開值自動帶入；只有在本機開發或測試 GitHub 功能的人，需要再輸入 Client secret 與 private key 檔案路徑（會檢查檔案格式，並把權限改成只有自己可讀）
 6. 執行後端測試、檢查資料庫連線，並套用資料表遷移
 
@@ -57,12 +63,34 @@ Windows 請在 Git Bash 或 WSL 執行這兩個腳本，注意事項見下方 [W
 
 | 值 | 誰需要 | 向誰取得 |
 |---|---|---|
-| 資料庫密碼 | 要啟動後端的人 | 建立 Supabase 專案的人 |
+| 資料庫密碼 | 要連團隊共用資料庫的人（用本機資料庫時不需要） | 建立 Supabase 專案的人 |
 | GitHub Client secret 與 private key（`.pem`） | 只有在本機開發 GitHub 整合的人 | GitHub App 擁有者（可以為每個人各產生一把 private key） |
 
 機密值請用密碼管理工具或當面傳送，不要貼在群組或 commit。公開值已寫在 `.env.example`，不需要另外索取。
 
 Supabase 與 GitHub 登入的團隊設定（整個團隊只需做一次，已完成）見 [docs/auth.md](docs/auth.md)。
+
+### 沒有資料庫密碼：使用本機資料庫
+
+不需要任何機密值：資料庫用本機 Docker 的 Postgres，登入一樣用 GitHub（Supabase 的公開設定會自動帶入）。需要先安裝並開啟 [Docker Desktop](https://www.docker.com/products/docker-desktop/)。
+
+1. 在 repo 根目錄啟動本機資料庫（第一次要下載映像檔，約 1–2 分鐘）：
+   ```bash
+   docker compose up -d
+   ```
+2. 執行 `./setup.sh`；問資料庫密碼時**直接按 Enter 略過**。最後出現「DATABASE_URL 尚未設定，略過資料庫連線檢查」是正常的
+3. 用編輯器打開 `backend/.env`，把 `DATABASE_URL=` 開頭的那一行**整行換成**：
+   ```
+   DATABASE_URL=postgresql+psycopg://taskline:taskline@127.0.0.1:5433/taskline
+   ```
+   這一行在 `backend/.env.example` 裡也有（被註解的那行）。帳號、密碼與 port 都是 `docker-compose.yml` 設定的，只在這台電腦有效，不是機密；位址請寫 `127.0.0.1`，不要寫 `localhost`
+4. 再執行一次 `./setup.sh`：這次會顯示「資料庫連線正常」與「資料表已是最新版本」，資料表就建立好了
+5. `./dev.sh full` 啟動，用 GitHub 登入
+
+- 資料只在這台電腦：資料庫一開始是空的，登入後先建立專案，再用邀請碼讓其他帳號加入；不會影響團隊共用的資料庫
+- 電腦重新開機後，先開啟 Docker Desktop 並在根目錄執行 `docker compose up -d`，再 `./dev.sh full`
+- 不再需要時在根目錄執行 `docker compose down`（加 `-v` 會連資料一起刪掉）
+- 之後拿到團隊的資料庫密碼、想改用共用資料庫：把 `backend/.env` 的 `DATABASE_URL` 換回 `backend/.env.example` 裡 Supabase 的那一行，重新執行 `./setup.sh` 輸入密碼
 
 ### `dev.sh`：啟動開發環境
 
@@ -164,8 +192,7 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-只想用本機資料庫時：先開啟 Docker Desktop，在根目錄執行 `docker compose up -d`，
-再把 `backend/.env` 的 `DATABASE_URL` 改成檔案裡註解的本機連線字串。清空本機資料庫：`docker compose down -v`。
+只想用本機資料庫時：見上方[沒有資料庫密碼：使用本機資料庫](#沒有資料庫密碼使用本機資料庫)。
 
 </details>
 
