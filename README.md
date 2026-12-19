@@ -20,7 +20,10 @@ Group-14/
 
 ## 線上版本
 
-**https://taskline.tailcf313a.ts.net** ：用 GitHub 帳號登入就能使用，不需要安裝任何東西。`main` 通過 CI 後會自動部署到這裡（見 [docs/deploy.md](docs/deploy.md)）。
+**https://taskline.tailcf313a.ts.net** ：用 GitHub 帳號登入就能使用，不需要安裝任何東西。
+
+- 對外網址目前用 Tailscale Funnel（`*.ts.net`），設定方式見 [docs/deploy.md 的「沒有網域：Tailscale Funnel」](docs/deploy.md#沒有網域tailscale-funnel)；docs/deploy.md 其他段落的 Cloudflare Tunnel 是有自己網域時的做法
+- PR 合併進 `main`、CI 通過後，伺服器上的 self-hosted runner 會自動重新部署；每次部署的結果在 GitHub 的 Actions → Deploy
 
 ## 快速開始（從原始碼執行）
 
@@ -83,14 +86,21 @@ Supabase 與 GitHub 登入的團隊設定（整個團隊只需做一次，已完
    ```
    DATABASE_URL=postgresql+psycopg://taskline:taskline@127.0.0.1:5433/taskline
    ```
-   這一行在 `backend/.env.example` 裡也有（被註解的那行）。帳號、密碼與 port 都是 `docker-compose.yml` 設定的，只在這台電腦有效，不是機密；位址請寫 `127.0.0.1`，不要寫 `localhost`
+   這一行在 `backend/.env.example` 裡也有（被註解的那行）。帳號、密碼與 port 都是 `docker-compose.yml` 設定的，只在這台電腦有效，不是機密。
+   - **確認同一個檔案裡 `MIGRATION_DATABASE_URL` 那行是註解掉的（前面有 `#`）**：資料表遷移會優先用這一行，沒註解的話，下一步的 `./setup.sh` 會把遷移跑到它指向的資料庫（例如團隊共用的 Supabase），而不是本機
+   - 位址寫 `127.0.0.1`，不要寫 `localhost`：Windows 會先把 `localhost` 解析成 IPv6（`::1`），每次連線實測多等約 15 秒，後端和測試會慢到像當掉
+   - 如果用環境變數 `TASKLINE_DB_PORT` 改過本機資料庫的 port，連線字串裡的 `5433` 也要改成同一個數字
 4. 再執行一次 `./setup.sh`：這次會顯示「資料庫連線正常」與「資料表已是最新版本」，資料表就建立好了
 5. `./dev.sh full` 啟動，用 GitHub 登入
 
 - 資料只在這台電腦：資料庫一開始是空的，登入後先建立專案，再用邀請碼讓其他帳號加入；不會影響團隊共用的資料庫
+- **本機資料庫的限制**（不是 bug）：
+  - GitHub webhook 只會送到線上版本，本機收不到，所以任務狀態不會隨 push、PR 自動更新，只有線上版本會
+  - 連結 GitHub repo 需要 GitHub App 的 Client secret 與 private key（見上方機密值表格），沒有時這部分不能用
+  - AI 功能（拆解會議紀錄、指派建議、驗收檢查等）需要在 `backend/.env` 填自己的 `ANTHROPIC_API_KEY`；不論用哪個資料庫都一樣
 - 電腦重新開機後，先開啟 Docker Desktop 並在根目錄執行 `docker compose up -d`，再 `./dev.sh full`
 - 不再需要時在根目錄執行 `docker compose down`（加 `-v` 會連資料一起刪掉）
-- 之後拿到團隊的資料庫密碼、想改用共用資料庫：把 `backend/.env` 的 `DATABASE_URL` 換回 `backend/.env.example` 裡 Supabase 的那一行，重新執行 `./setup.sh` 輸入密碼
+- 之後拿到團隊的資料庫密碼、想改用共用資料庫：把 `backend/.env` 的 `DATABASE_URL` 換回 `backend/.env.example` 裡 Supabase 的那一行，重新執行 `./setup.sh` 輸入密碼；一樣先確認 `MIGRATION_DATABASE_URL` 是註解掉的，或指向同一個資料庫
 
 ### `dev.sh`：啟動開發環境
 

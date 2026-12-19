@@ -47,6 +47,8 @@ env_value() {
   grep -E "^${key}=" "$file" | tail -n 1 | cut -d= -f2- | tr -d '\r"' || true
 }
 is_placeholder() { [ -z "$1" ] || [[ "$1" == *"<"*">"* ]]; }
+# 連線字串是不是本機資料庫（docker-compose.yml 的 Postgres）
+is_local_db() { [[ "$1" == *"@127.0.0.1:"* || "$1" == *"@localhost:"* ]]; }
 
 # port 是否已被占用（要啟動服務前用）。注意各平台的陷阱：
 # - Windows 的 Git Bash 沒有 lsof；用 /dev/tcp 探測「沒人監聽」的 port 每次要等約 2 秒，而且 Vite 只聽 IPv6（::1）、
@@ -193,7 +195,18 @@ else
 fi
 if [ -f "$BACKEND_ENV" ]; then
   check_key "$BACKEND_ENV" SUPABASE_URL
-  check_key "$BACKEND_ENV" DATABASE_URL "DATABASE_URL（資料庫密碼）"
+  check_key "$BACKEND_ENV" DATABASE_URL "DATABASE_URL（資料庫連線：團隊共用的 Supabase 或本機資料庫）"
+  DB_URL_VALUE="$(env_value "$BACKEND_ENV" DATABASE_URL)"
+  if is_placeholder "$DB_URL_VALUE"; then
+    hint "沒有團隊的資料庫密碼時可以改用本機資料庫：見 README 的「沒有資料庫密碼：使用本機資料庫」"
+  elif is_local_db "$DB_URL_VALUE"; then
+    MIG_URL_VALUE="$(env_value "$BACKEND_ENV" MIGRATION_DATABASE_URL)"
+    # alembic 優先用 MIGRATION_DATABASE_URL：它指向別的資料庫時，遷移會跑到那裡（例如團隊共用的 Supabase）
+    if ! is_placeholder "$MIG_URL_VALUE" && ! is_local_db "$MIG_URL_VALUE"; then
+      bad "DATABASE_URL 是本機資料庫，但 MIGRATION_DATABASE_URL 指向別的資料庫：./setup.sh 的資料表遷移會跑到那裡，不是本機"
+      hint "把 backend/.env 的 MIGRATION_DATABASE_URL 那一行註解掉（前面加 #）"
+    fi
+  fi
   check_key "$BACKEND_ENV" ANTHROPIC_API_KEY "ANTHROPIC_API_KEY（AI 功能）" optional
   check_key "$BACKEND_ENV" GITHUB_CLIENT_SECRET "GITHUB_CLIENT_SECRET（GitHub 整合）" optional
   if [ -f "$FRONTEND_ENV" ]; then
@@ -221,7 +234,22 @@ for p in 8000 5173; do
     ok "port $p 可用"
   fi
 done
-if tcp_open 127.0.0.1 5433; then ok "本機資料庫（port 5433）有在運作"; else info "本機資料庫（port 5433）沒有啟動：只在跑 backend/tests/db 時需要，docker compose up -d"; fi
+# 本機資料庫的 port：backend/.env 用本機資料庫時以它為準，否則是 docker-compose.yml 的預設值
+LOCAL_DB_PORT="${TASKLINE_DB_PORT:-5433}"
+DB_URL_VALUE="$(env_value "$BACKEND_ENV" DATABASE_URL)"
+USES_LOCAL_DB=false
+if is_local_db "$DB_URL_VALUE"; then
+  USES_LOCAL_DB=true
+  LOCAL_DB_PORT="$(printf '%s' "$DB_URL_VALUE" | sed -E 's#.*@(127\.0\.0\.1|localhost):([0-9]+)/.*#\2#')"
+fi
+if tcp_open 127.0.0.1 "$LOCAL_DB_PORT"; then
+  ok "本機資料庫（port $LOCAL_DB_PORT）有在運作"
+elif $USES_LOCAL_DB; then
+  bad "backend/.env 使用本機資料庫，但 port $LOCAL_DB_PORT 沒有在運作：後端會連不上資料庫"
+  hint "開啟 Docker Desktop，在 repo 根目錄執行 docker compose up -d"
+else
+  info "本機資料庫（port $LOCAL_DB_PORT）沒有啟動：使用本機資料庫（見 README）或跑 backend/tests/db 時才需要，docker compose up -d"
+fi
 
 if $OFFLINE; then
   info "--offline：略過 Supabase 與資料庫連線檢查"
