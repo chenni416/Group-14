@@ -23,7 +23,7 @@ for arg in "$@"; do
     --offline) OFFLINE=true ;;
     --strict) STRICT=true ;;
     -h | --help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "不認得的參數：$arg（見 ./doctor.sh --help）" >&2; exit 2 ;;
+    *) echo "不認得的參數：${arg}（見 ./doctor.sh --help）" >&2; exit 2 ;;
   esac
 done
 
@@ -85,7 +85,7 @@ case "$(uname -s)" in
 esac
 ok "$OS"
 if [ "$OS" = "WSL" ] && [[ "$ROOT" == /mnt/* ]]; then
-  warn "專案放在 Windows 磁碟（$ROOT）：在 WSL 裡檔案讀寫很慢，換行符號也容易出問題"
+  warn "專案放在 Windows 磁碟（${ROOT}）：在 WSL 裡檔案讀寫很慢，換行符號也容易出問題"
   hint "建議在 WSL 的家目錄重新 clone：cd ~ && git clone <repo 網址>"
 fi
 
@@ -136,9 +136,9 @@ if [ ${#CRLF_FILES[@]} -eq 0 ]; then
 else
   MSG="這些腳本是 CRLF（Windows 換行）：${CRLF_FILES[*]}"
   if [ "$OS" = "Windows（Git Bash）" ]; then
-    warn "$MSG（Git Bash 能執行，但在 WSL 會壞：env: 'bash\r': No such file or directory）"
+    warn "${MSG}（Git Bash 能執行，但在 WSL 會壞：env: 'bash\r': No such file or directory）"
   else
-    bad "$MSG：會出現 env: 'bash\r': No such file or directory"
+    bad "${MSG}：會出現 env: 'bash\r': No such file or directory"
   fi
   hint "先確認這些檔案沒有你的修改，再執行：rm ${CRLF_FILES[*]} && git checkout -- ${CRLF_FILES[*]}（repo 有 .gitattributes 後會以 LF 檢出）"
 fi
@@ -243,12 +243,12 @@ if is_local_db "$DB_URL_VALUE"; then
   LOCAL_DB_PORT="$(printf '%s' "$DB_URL_VALUE" | sed -E 's#.*@(127\.0\.0\.1|localhost):([0-9]+)/.*#\2#')"
 fi
 if tcp_open 127.0.0.1 "$LOCAL_DB_PORT"; then
-  ok "本機資料庫（port $LOCAL_DB_PORT）有在運作"
+  ok "本機資料庫（port ${LOCAL_DB_PORT}）有在運作"
 elif $USES_LOCAL_DB; then
   bad "backend/.env 使用本機資料庫，但 port $LOCAL_DB_PORT 沒有在運作：後端會連不上資料庫"
   hint "開啟 Docker Desktop，在 repo 根目錄執行 docker compose up -d"
 else
-  info "本機資料庫（port $LOCAL_DB_PORT）沒有啟動：使用本機資料庫（見 README）或跑 backend/tests/db 時才需要，docker compose up -d"
+  info "本機資料庫（port ${LOCAL_DB_PORT}）沒有啟動：使用本機資料庫（見 README）或跑 backend/tests/db 時才需要，docker compose up -d"
 fi
 
 if $OFFLINE; then
@@ -261,7 +261,7 @@ else
     # curl 連線失敗時自己就會印出 000 並回傳非 0；不能再接 `|| echo 000`，否則會變成 000000
     CODE="$(curl -sS -m 10 -o /dev/null -w '%{http_code}' "${SUPA%/}/auth/v1/.well-known/jwks.json" 2>/dev/null || true)"
     CODE="${CODE:-000}"
-    if [ "$CODE" = 200 ]; then ok "Supabase 專案連得上（登入金鑰可取得）"; else warn "Supabase 回應 $CODE：網址不對，或沒有網路"; hint "確認 SUPABASE_URL 是 Project Settings → API 的 Project URL"; fi
+    if [ "$CODE" = 200 ]; then ok "Supabase 專案連得上（登入金鑰可取得）"; else warn "Supabase 回應 ${CODE}：網址不對，或沒有網路"; hint "確認 SUPABASE_URL 是 Project Settings → API 的 Project URL"; fi
   fi
 
   if is_placeholder "$(env_value "$BACKEND_ENV" DATABASE_URL)"; then
