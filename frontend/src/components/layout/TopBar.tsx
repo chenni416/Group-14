@@ -1,5 +1,6 @@
 import { Settings } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
+import { LogoLockup } from '@/components/ui';
 import { useCurrentUser } from '@/hooks/queries';
 import { cn } from '@/lib/cn';
 import { isLead } from '@/lib/permissions';
@@ -11,13 +12,7 @@ import { UserSwitcher } from './UserSwitcher';
 function Logo() {
   return (
     <NavLink to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Taskline 首頁">
-      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900">
-        <span className="h-3.5 w-3.5 rounded-full border-2 border-white" />
-      </span>
-      <span className="leading-tight">
-        <span className="block text-base font-semibold tracking-tight text-gray-900">taskline</span>
-        <span className="block text-[11px] text-gray-600">NYCU ATLAB</span>
-      </span>
+      <LogoLockup />
     </NavLink>
   );
 }

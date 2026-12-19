@@ -1,6 +1,7 @@
 import { GitBranch, Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { LogoLockup } from '@/components/ui';
 import { useSession } from '@/hooks/useSession';
 import { rememberReturnTo } from '@/lib/authRedirect';
 import { AUTH_CALLBACK_PATH, AUTH_CONFIGURED, AUTH_ENABLED, supabase } from '@/lib/supabase';
@@ -49,13 +50,7 @@ export function LoginPage() {
       <div className="w-full max-w-md rounded-3xl bg-white p-8 sm:p-10">
         {/* Logo */}
         <div className="mb-8 flex items-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900">
-            <span className="h-3.5 w-3.5 rounded-full border-2 border-white" />
-          </span>
-          <span className="leading-tight">
-            <span className="block text-base font-semibold tracking-tight text-gray-900">taskline</span>
-            <span className="block text-[11px] text-gray-600">NYCU ATLAB</span>
-          </span>
+          <LogoLockup />
         </div>
 
         <h1 className="text-3xl font-semibold tracking-tight text-gray-900">歡迎使用 Taskline</h1>
