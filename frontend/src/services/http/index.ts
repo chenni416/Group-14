@@ -146,6 +146,7 @@ export const httpServices: Services = {
   acceptance: {
     check: (taskId) => data(http.post(`/tasks/${taskId}/acceptance/check`, undefined, AI_REQUEST)),
     records: (taskId) => data(http.get(`/tasks/${taskId}/acceptance/records`)),
+    setTick: (taskId, index, checked) => data(http.put(`/tasks/${taskId}/acceptance/ticks/${index}`, { checked })),
   },
   criteria: {
     list: (taskId) => data(http.get(`/tasks/${taskId}/criteria/changes`)),

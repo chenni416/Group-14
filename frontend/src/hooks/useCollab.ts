@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { patchCache, replaceTask, updateTasks } from '@/lib/optimistic';
 import { queryKeys } from '@/lib/queryKeys';
 import { api } from '@/services';
 import { toast } from '@/stores/toast.store';
@@ -42,6 +43,41 @@ export const useAcceptanceCheck = (taskId: string) =>
     staleTime: Infinity,
     gcTime: Infinity,
   });
+
+/**
+ * 勾選或取消勾選一條驗收條件（任何專案成員都可以）。每次請求後端都要讀寫整個專案，要等 1–3 秒，
+ * 所以先在畫面上打勾（樂觀更新），背景送出；失敗就還原並提示。
+ * 同一個任務的勾選排隊依序送出（scope），連續勾好幾條時後端照按的順序存，畫面不會跳回舊值
+ */
+export function useSetAcTick(taskId: string, meId: string | undefined) {
+  const qc = useQueryClient();
+  return useApiMutation({
+    mutationFn: ({ index, checked }: { index: number; checked: boolean }) => api.acceptance.setTick(taskId, index, checked),
+    mutationKey: ['acceptance', 'tick', taskId],
+    scope: `acceptance-tick-${taskId}`,
+    waitForRefetch: false,
+    invalidate: [queryKeys.tasks],
+    optimistic: ({ index, checked }, qc) =>
+      patchCache<Task[]>(
+        qc,
+        queryKeys.tasks,
+        updateTasks([taskId], (t) => ({
+          ...t,
+          acceptanceItems: t.acceptanceCriteria.map((_, i) => {
+            const current = t.acceptanceItems?.[i] ?? EMPTY_ITEM;
+            if (i !== index) return current;
+            return checked
+              ? { ...current, checked: true, byId: meId ?? null, at: new Date().toISOString() }
+              : { ...current, checked: false, byId: null, at: null };
+          }),
+        })),
+      ),
+    onSuccess: (t) => {
+      // 還有其他勾選在排隊時先不用回傳值覆蓋，免得蓋掉後面那幾條的樂觀更新
+      if (qc.isMutating({ mutationKey: ['acceptance', 'tick', taskId] }) <= 1) replaceTask(qc, t);
+    },
+  });
+}
 
 export function useRunAcceptanceCheck(taskId: string) {
   const qc = useQueryClient();

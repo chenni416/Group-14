@@ -1,7 +1,8 @@
-"""task_acceptance_items：每個任務、每一條驗收條件的目前狀態（AI 最近一次的判斷；舊的人工勾選欄位已停用）。
+"""task_acceptance_items：每個任務、每一條驗收條件的目前狀態（成員的勾選＋AI 最近一次的判斷）。
 
 - 一列對應一條驗收條件，用位置（position，0 起算）對應 tasks.acceptance_criteria 的順序
-- checked、checked_by_member_id、checked_at：以前的人工勾選，已停用（不寫入，也不讀取；欄位保留避免動共用資料庫）
+- checked、checked_by_member_id、checked_at：成員的勾選（任何專案成員都可以勾），記錄最後是誰、何時勾的；
+  只是「我確認這條做到了」的標記，不改變任務狀態
 - AI 判斷：最近一次「請 AI 幫我看」的結果與當時 PR 的 commit（ai_commit_sha），
   PR 之後出現新的 commit 時，用它判斷 AI 的結果是不是已經過期
 - 驗收條件被修改後要怎麼對應（穩定 id、版本）是之後「Leader 修改驗收條件」的事，這裡先用位置
