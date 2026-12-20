@@ -1,15 +1,15 @@
 import { CheckCircle2, ExternalLink, GitPullRequest, XCircle } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Badge, Callout, Card, CardHeader, EmptyState } from '@/components/ui';
-import { useProject } from '@/hooks/queries';
-import { useAcceptanceCheck, useAcceptanceRecords, useRunAcceptanceCheck } from '@/hooks/useCollab';
+import { useCurrentUser, useProject } from '@/hooks/queries';
+import { useAcceptanceCheck, useAcceptanceRecords, useRunAcceptanceCheck, useSetAcTick } from '@/hooks/useCollab';
 import { useTaskCommits } from '@/hooks/useGithubSync';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { AC_VERDICT, TEST_STATUS } from '@/lib/collab';
 import { mention, relativeTime } from '@/lib/format';
 import { USE_MOCK } from '@/services';
 import { BOARD_STATES, EMPTY_ITEM, type AcceptanceCheck, type AcceptanceItemState, type AcVerdict, type Member, type Task } from '@/types';
-import { AcceptanceCriteria, type CriteriaReview } from './AcceptanceCriteria';
+import { AcceptanceCriteria, type CriteriaReview, type CriteriaTick } from './AcceptanceCriteria';
 import { CriteriaChangeDialog, CriteriaHistory } from './CriteriaEditor';
 import { useCriteriaEditing } from '../hooks/useCriteriaEditing';
 import { GithubActivityCard } from './GithubActivityCard';
@@ -229,6 +229,8 @@ function Overview({ task, items, commits }: { task: Task; items: AcceptanceItemS
 export function DeliveryTab({ task, memberMap }: Props) {
   const { data: check } = useAcceptanceCheck(task.id);
   const runCheck = useRunAcceptanceCheck(task.id);
+  const { data: me } = useCurrentUser();
+  const setTick = useSetAcTick(task.id, me?.id);
   const { edit, changes: criteriaChanges, target: editTarget, closeDialog } = useCriteriaEditing(task);
   const { data: project } = useProject();
   const githubLinked = !!project?.gitIntegration && project.githubLinkStatus === 'linked';
@@ -254,12 +256,19 @@ export function DeliveryTab({ task, memberMap }: Props) {
       }
     : undefined;
 
+  // 任何專案成員都可以勾「這條做到了」，所有人看到同一份；只是標記，任務狀態仍由 GitHub 決定
+  const tick: CriteriaTick = {
+    items,
+    onToggle: (index, checked) => setTick.mutate({ index, checked }),
+    nameOf: (id) => memberMap.get(id)?.name,
+  };
+
   return (
     <div className="space-y-6">
       {/* 1. 概況：一排標籤看完 GitHub 進度與 AI 判斷 */}
       {board && <Overview task={task} items={items} commits={showGithub && commitData ? commitData.commits.length : null} />}
       {/* 2. 驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
-      <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
+      <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} tick={tick} />
       <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
       {/* 3. GitHub 的兩個區塊上下排列：上面 Commits（branch 上的提交，列表太長時在卡片內捲動），下面 Pull Request */}
       <div className="space-y-6">

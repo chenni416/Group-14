@@ -46,6 +46,15 @@ export interface CriteriaReview {
   stale: boolean;
 }
 
+/** 勾選驗收條件（任何專案成員都可以勾，所有人看到同一份）；沒有傳入時顯示編號、不能勾 */
+export interface CriteriaTick {
+  /** 每條驗收條件的狀態，長度與驗收條件相同 */
+  items: AcceptanceItemState[];
+  onToggle: (index: number, checked: boolean) => void;
+  /** 成員 id → 顯示名稱，用來顯示「誰勾的」 */
+  nameOf: (id: string) => string | undefined;
+}
+
 /** 修改驗收條件（每位成員都可以直接改，立刻生效並留下修改紀錄）；沒有傳入時不顯示編輯按鈕 */
 export interface CriteriaEdit {
   onEdit: (target: EditTarget) => void;
@@ -63,10 +72,12 @@ interface Props {
   className?: string;
   review?: CriteriaReview;
   edit?: CriteriaEdit;
+  tick?: CriteriaTick;
 }
 
-export function AcceptanceCriteria({ task, showDescription = true, goal, className, review, edit }: Props) {
+export function AcceptanceCriteria({ task, showDescription = true, goal, className, review, edit, tick }: Props) {
   const criteria = task.acceptanceCriteria;
+  const ticked = tick ? criteria.filter((_, i) => tick.items[i]?.checked).length : 0;
   const everChecked = review?.items.some((i) => i.ai);
   // 重新整理後只剩資料庫裡每條的結論，用它拼出「上次檢查」的一句總結，不必再花一次 AI 才知道大概狀況
   const judged = review?.items.filter((i) => i.ai) ?? [];
@@ -76,7 +87,13 @@ export function AcceptanceCriteria({ task, showDescription = true, goal, classNa
     <Card className={cn('flex min-h-0 flex-col p-5', className)}>
       <CardHeader
         title={goal != null ? '任務目標與驗收條件' : '驗收條件'}
-        description={review ? `AI 判斷符合 ${countOf('met')} / ${criteria.length} 條` : `共 ${criteria.length} 條`}
+        description={
+          tick
+            ? `已勾選 ${ticked} / ${criteria.length} 條${review ? ` · AI 判斷符合 ${countOf('met')} 條` : ''}`
+            : review
+              ? `AI 判斷符合 ${countOf('met')} / ${criteria.length} 條`
+              : `共 ${criteria.length} 條`
+        }
         className="mb-3 shrink-0"
         action={
           review?.canAsk ? (
@@ -153,12 +170,33 @@ export function AcceptanceCriteria({ task, showDescription = true, goal, classNa
           {criteria.map((ac, i) => {
             const state = review?.items[i];
             const href = state?.aiRef ? refLink(task, state) : null;
+            const mark = tick?.items[i];
+            const done = !!mark?.checked;
+            const boxId = `ac-${task.id}-${i}`;
             return (
               <li key={i} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-                <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs tabular-nums text-gray-600">{i + 1}</span>
+                {tick ? (
+                  // 原生 checkbox：鍵盤（Tab、空白鍵）與螢幕報讀都能用；文字是它的 label，點文字也能勾
+                  <input
+                    id={boxId}
+                    type="checkbox"
+                    checked={done}
+                    onChange={(e) => tick.onToggle(i, e.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 accent-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20"
+                  />
+                ) : (
+                  <span className="mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-100 text-xs tabular-nums text-gray-600">{i + 1}</span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="break-words text-sm leading-6 text-gray-900">
-                    {ac}
+                    {tick ? (
+                      <label htmlFor={boxId} className={cn('cursor-pointer transition-colors', done && 'text-gray-400 line-through decoration-gray-400')}>
+                        <span className="sr-only">第 {i + 1} 條：</span>
+                        {ac}
+                      </label>
+                    ) : (
+                      ac
+                    )}
                     {edit?.revised.has(ac) && <Badge tone="violet" className="ml-2 align-middle">已修改</Badge>}
                     {task.aiAddedCriteria?.includes(ac) && (
                       <Badge tone="violet" className="ml-2 align-middle" title="新 branch 的 AI 檢查新增的條件">
@@ -166,6 +204,11 @@ export function AcceptanceCriteria({ task, showDescription = true, goal, classNa
                       </Badge>
                     )}
                   </div>
+                  {done && mark?.byId && (
+                    <p className="mt-0.5 text-xs text-gray-400">
+                      {tick?.nameOf(mark.byId) ?? '成員'} 已勾選{mark.at && <span className="tabular-nums">・{absoluteTime(mark.at)}</span>}
+                    </p>
+                  )}
                   {state?.ai && (
                     <div className={cn('mt-1.5 grid gap-x-3 gap-y-1 text-sm text-gray-600 sm:grid-cols-[auto_minmax(0,1fr)_auto]', review?.stale && 'opacity-60')}>
                       <Badge tone={AC_VERDICT[state.ai].tone} className="self-start">

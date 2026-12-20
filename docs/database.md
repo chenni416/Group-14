@@ -41,7 +41,7 @@ Taskline 後端的資料表總覽、設計規則與新增資料表的步驟。�
 | `issues`、`issue_responses` | 問題回報（Blocker）與回應 | `Issue` |
 | `proposals`、`proposal_comments` | Idea 與改善提案、討論 | `Proposal` |
 | `notifications` | 通知 | `Notification` |
-| `task_acceptance_items` | 每條驗收條件 AI 最近一次的判斷（舊的勾選欄位不再使用） | `Task.acceptanceItems` |
+| `task_acceptance_items` | 每條驗收條件的成員勾選與 AI 最近一次的判斷 | `Task.acceptanceItems` |
 | `task_criteria_changes` | 驗收條件的修改紀錄與修改建議 | `CriteriaChange` |
 | `acceptance_records` | Reviewer 的驗收決定 | `AcceptanceRecord` |
 | `retros`、`retro_entries`、`retro_actions` | Sprint 回顧、成員填寫的內容、改善行動 | `Retro` |
@@ -540,9 +540,9 @@ CHECK：任務不能依賴自己。可以依賴上一個 Sprint 的任務。
 |---|---|---|---|---|
 | `task_id` | uuid | ✓ | | 主鍵之一；→ `tasks.id`（CASCADE） |
 | `position` | integer | ✓ | | 主鍵之一；第幾條驗收條件（0 起算），對應 `tasks.acceptance_criteria` 的順序 |
-| `checked` | boolean | ✓ | `false` | **已停用**：以前的人工勾選；驗收改以 GitHub 的 PR 為準 |
-| `checked_by_member_id` | uuid | | | 已停用；→ `members.id`（SET NULL） |
-| `checked_at` | timestamptz | | | |
+| `checked` | boolean | ✓ | `false` | 成員勾選「這條做到了」（任何專案成員都可以勾）；只是標記，不改變任務狀態 |
+| `checked_by_member_id` | uuid | | | 最後勾選的成員；取消勾選時為 NULL；→ `members.id`（SET NULL） |
+| `checked_at` | timestamptz | | | 勾選時間；取消勾選時為 NULL |
 | `ai_verdict` | text | | | `met`、`unclear`、`mismatch`；還沒檢查過為 NULL |
 | `ai_reason` | text | ✓ | `''` | AI 給的一句理由 |
 | `ai_checked_at` | timestamptz | | | AI 檢查（同步）時間，畫面顯示用 |
