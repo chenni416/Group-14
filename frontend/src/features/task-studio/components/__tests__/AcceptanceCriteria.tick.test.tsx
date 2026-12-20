@@ -1,5 +1,5 @@
 /**
- * 驗收條件的勾選：任何成員都可以勾，勾了之後文字劃線，AI 的判斷照樣顯示。
+ * 驗收條件的勾選：任何成員都可以勾，勾了之後文字反灰，AI 的判斷照樣顯示。
  *
  * 用真正的 useSetAcTick（與 DeliveryTab 相同的接法）搭配 AcceptanceCriteria，
  * 只把 api.acceptance.setTick 換成可控制的假回應，不會呼叫後端。
@@ -65,7 +65,7 @@ describe('驗收條件勾選', () => {
     server = TASK;
   });
 
-  it('勾選後立刻劃線並顯示誰勾的，AI 判斷仍在', async () => {
+  it('勾選後立刻反灰並顯示誰勾的，AI 判斷仍在', async () => {
     const pending = deferred<Task>();
     setTick.mockReturnValue(pending.promise);
     setup();
@@ -75,15 +75,16 @@ describe('驗收條件勾選', () => {
     expect(screen.getByText(/已勾選 0 \/ 2 條/)).toBeInTheDocument();
 
     await userEvent.click(box);
-    // 樂觀更新：還沒等後端回應就已經打勾、劃線
+    // 樂觀更新：還沒等後端回應就已經打勾、反灰
     expect(setTick).toHaveBeenCalledWith('S-200', 0, true);
     expect(box).toBeChecked();
-    expect(screen.getByText('可以用帳號密碼登入').closest('label')).toHaveClass('line-through');
+    expect(screen.getByText('可以用帳號密碼登入').closest('label')).toHaveClass('text-gray-400');
+    expect(screen.getByText('可以用帳號密碼登入').closest('label')).not.toHaveClass('line-through');
     expect(screen.getByText(/林念慈 已勾選/)).toBeInTheDocument();
     expect(screen.getByText(/已勾選 1 \/ 2 條/)).toBeInTheDocument();
     // AI 的「無法確認」不受影響
     expect(screen.getByText('無法確認')).toBeInTheDocument();
-    expect(screen.getByText('密碼錯誤回傳 401').closest('label')).not.toHaveClass('line-through');
+    expect(screen.getByText('密碼錯誤回傳 401').closest('label')).not.toHaveClass('text-gray-400');
 
     server = {
       ...TASK,

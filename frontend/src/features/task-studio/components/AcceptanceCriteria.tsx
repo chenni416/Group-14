@@ -190,7 +190,7 @@ export function AcceptanceCriteria({ task, showDescription = true, goal, classNa
                 <div className="min-w-0 flex-1">
                   <div className="break-words text-sm leading-6 text-gray-900">
                     {tick ? (
-                      <label htmlFor={boxId} className={cn('cursor-pointer transition-colors', done && 'text-gray-400 line-through decoration-gray-400')}>
+                      <label htmlFor={boxId} className={cn('cursor-pointer transition-colors', done && 'text-gray-400')}>
                         <span className="sr-only">第 {i + 1} 條：</span>
                         {ac}
                       </label>
