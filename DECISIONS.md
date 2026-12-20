@@ -241,13 +241,13 @@
 | 期間 | Steward | 交接 |
 |---|---|---|
 | 12/16–12/19 | @leafs2 | 從 @chenni416 接手；交接事項：open PR `docs/readme-local-db`、`docs/cp2-sessions-and-decisions`（作者 @ning415415） |
-| 12/20–12/24 | @ning415415 | 從 @leafs2 接手，到 CP3 繳交；交接當天在此補上交接事項 |
+| 12/20–12/24 | @ning415415 | 從 @leafs2 接手，到 CP3 繳交 |
 
 - 任期內每個由 steward 合併的 PR，approval 都要有具體留言；任期結束時在上表補上 review 過的 PR 編號。
 - Steward 規則（沿用 Decision 002，新增後兩條）：
   - 每次 approval 都要有具體留言（檔案或行數，加上問題、疑慮或建議）。
   - 有需要修改的地方就按 Request changes，作者修改後再 approve。
-  - 只有 steward 合併別人的 PR；steward 自己的 PR 由上一任 review 並合併。
+  - 有空的組員進行PR審核即可,approve後不需要由steward合併。
 
 ---
 
