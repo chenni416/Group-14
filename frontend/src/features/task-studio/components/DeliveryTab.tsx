@@ -258,35 +258,35 @@ export function DeliveryTab({ task, memberMap }: Props) {
     <div className="space-y-6">
       {/* 1. 概況：一排標籤看完 GitHub 進度與 AI 判斷 */}
       {board && <Overview task={task} items={items} commits={showGithub && commitData ? commitData.commits.length : null} />}
-      {/* 2. 左右兩欄：左邊驗收條件與 AI 檢查，右邊 GitHub（Commits 在上、Pull Request 在下）；窄螢幕時上下排列 */}
+      {/* 2. 左右兩欄：左邊 GitHub（Commits 在上、Pull Request 在下），右邊驗收條件與 AI 檢查；窄螢幕時上下排列 */}
       <div className="grid items-start gap-6 lg:grid-cols-2">
-      <div className="min-w-0">
-        <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
-        <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
-      </div>
-      <div className="min-w-0 space-y-6">
-        {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[18rem]" />}
-        {task.delivery ? (
-          <DeliverySummary task={task} />
-        ) : task.pr ? (
-          <Card className="space-y-3 p-5">
-            <CardHeader title="Pull Request" className="mb-0" />
-            <PullRequestDetail pr={task.pr} />
-          </Card>
-        ) : (
-          <Card>
-            <EmptyState
-              icon={GitPullRequest}
-              title="Pull Request：還沒有 PR"
-              description={
-                githubLinked
-                  ? '在任務的 branch 開 PR 後，這裡會自動顯示 PR 與交付內容；任務狀態也會跟著 GitHub：開 PR 進入 In Review，合併後完成。'
-                  : '專案沒有連結 GitHub，沒有 PR 可以顯示。'
-              }
-            />
-          </Card>
-        )}
-      </div>
+        <div className="order-2 min-w-0 space-y-6 lg:order-1">
+          {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[18rem]" />}
+          {task.delivery ? (
+            <DeliverySummary task={task} />
+          ) : task.pr ? (
+            <Card className="space-y-3 p-5">
+              <CardHeader title="Pull Request" className="mb-0" />
+              <PullRequestDetail pr={task.pr} />
+            </Card>
+          ) : (
+            <Card>
+              <EmptyState
+                icon={GitPullRequest}
+                title="Pull Request：還沒有 PR"
+                description={
+                  githubLinked
+                    ? '在任務的 branch 開 PR 後，這裡會自動顯示 PR 與交付內容；任務狀態也會跟著 GitHub：開 PR 進入 In Review，合併後完成。'
+                    : '專案沒有連結 GitHub，沒有 PR 可以顯示。'
+                }
+              />
+            </Card>
+          )}
+        </div>
+        <div className="order-1 min-w-0 lg:order-2">
+          <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
+          <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
+        </div>
       </div>
       {/* 4. 參考資料放最後，預設收合：AI 檢查細節、驗收條件的修改紀錄、驗收紀錄 */}
       {check && <CheckDetails check={check} />}
