@@ -1,4 +1,4 @@
-"""每條驗收條件的 AI 判斷（task_acceptance_items）：寫進資料庫、重新讀取還在（沒有人工勾選了）。"""
+"""每條驗收條件的勾選與 AI 判斷（task_acceptance_items）：寫進資料庫、重新讀取還在。"""
 
 import uuid
 from collections.abc import Iterator
@@ -83,13 +83,34 @@ def _task(h: dict[str, str], code: str) -> dict:
     return next(t for t in client.get("/api/tasks", headers=h).json() if t["id"] == code)
 
 
-def test_tick_endpoint_is_gone(db: Session) -> None:
-    """沒有人工勾選：驗收以 GitHub 的 PR 為準，AI 判斷只是參考"""
-    h, _pid, code, _me = _setup(db, state="IN_PROGRESS")
-    res = client.put(f"/api/tasks/{code}/acceptance/ticks/0", headers=h, json={"checked": True})
-    assert res.status_code in (404, 405)
+def test_tick_is_saved_and_does_not_change_state(db: Session) -> None:
+    """勾選存進資料庫（誰、何時），重新讀取還在；只是標記，任務狀態不變"""
+    h, _pid, code, me = _setup(db, state="TODO")
+    res = client.put(f"/api/tasks/{code}/acceptance/ticks/1", headers=h, json={"checked": True})
+    assert res.status_code == 200, res.json()
+    assert res.json()["state"] == "TODO"
+
+    rows = db.scalars(select(TaskAcceptanceItem)).all()
+    assert [(r.position, r.checked, str(r.checked_by_member_id)) for r in rows] == [(1, True, me)]
+    assert rows[0].checked_at is not None and rows[0].ai_verdict is None
+    items = _task(h, code)["acceptanceItems"]
+    assert items[1]["checked"] and items[1]["byId"] == me and items[1]["at"]
+    assert not items[0]["checked"]
+
+    res = client.put(f"/api/tasks/{code}/acceptance/ticks/1", headers=h, json={"checked": False})
+    assert res.status_code == 200
+    db.expire_all()
+    # 取消勾選、也沒有 AI 判斷：那一列不用存
     assert db.scalars(select(TaskAcceptanceItem)).all() == []
-    assert "checked" not in (_task(h, code)["acceptanceItems"] or [{}])[0]
+    # 沒有資料列的位置不會出現在清單裡（前端補預設值：沒勾）
+    items = _task(h, code)["acceptanceItems"]
+    assert len(items) < 2 or not items[1]["checked"]
+
+
+def test_tick_unknown_criterion_is_404(db: Session) -> None:
+    h, _pid, code, _me = _setup(db)
+    res = client.put(f"/api/tasks/{code}/acceptance/ticks/3", headers=h, json={"checked": True})
+    assert res.status_code == 404
 
 
 def test_ai_check_is_saved_with_its_time(db: Session) -> None:

@@ -337,6 +337,19 @@ export const acceptance: AcceptanceService = {
       return result;
     }, 500),
   records: (taskId) => respond(() => db.records.filter((r) => r.taskId === taskId).sort((a, b) => b.at.localeCompare(a.at))),
+  // 和後端 acceptance_state.set_tick 相同：任何成員都可以勾，不限任務狀態，記錄最後是誰、何時勾的
+  setTick: (taskId, index, checked) =>
+    respond(() => {
+      const task = findTask(taskId);
+      if (index < 0 || index >= task.acceptanceCriteria.length) throw new ApiError('找不到這條驗收條件');
+      const items = task.acceptanceCriteria.map((_, i) => task.acceptanceItems?.[i] ?? EMPTY_ITEM);
+      const current = items[index] ?? EMPTY_ITEM;
+      items[index] = checked
+        ? { ...current, checked: true, byId: db.sessionUserId, at: new Date().toISOString() }
+        : { ...current, checked: false, byId: null, at: null };
+      task.acceptanceItems = items;
+      return toTask(task);
+    }),
 };
 
 /* ---------- G7：回顧 ---------- */

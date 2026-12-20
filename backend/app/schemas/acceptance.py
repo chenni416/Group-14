@@ -15,9 +15,15 @@ class DeliverableItem(ApiModel):
 
 
 class AcceptanceItemState(ApiModel):
-    """一條驗收條件目前的狀態：AI 最近一次的判斷（任何成員都可以請 AI 檢查，結果存進資料庫、所有人看到同一份）。
-    存在 task_acceptance_items，順序與 acceptance_criteria 相同。沒有人工勾選：驗收以 GitHub 的 PR 為準"""
+    """一條驗收條件目前的狀態：成員的勾選＋AI 最近一次的判斷，兩者互不影響。
+    存在 task_acceptance_items，順序與 acceptance_criteria 相同。
+    勾選是任何專案成員「我確認這條做到了」的標記，不改變任務狀態（任務狀態仍由 GitHub 的 PR 決定）"""
 
+    checked: bool = False
+    by_id: str | None = None
+    """最後勾選的成員；取消勾選時為 null"""
+    at: str | None = None
+    """勾選的時間；取消勾選時為 null"""
     ai: AcVerdict | None = None
     """AI 最近一次的判斷；還沒檢查過為 null"""
     ai_reason: str = ""
@@ -31,6 +37,10 @@ class AcceptanceItemState(ApiModel):
     """重新判斷之前的結論；原本符合、現在變成可能不符時，畫面標示「比上次差」"""
     ai_added: bool = False
     """這條條件是新 branch 的 AI 檢查（services/branch_check.py）加的；有人改寫它之後就不再是 AI 新增"""
+
+
+class SetAcTickInput(ApiModel):
+    checked: bool
 
 
 class Delivery(ApiModel):

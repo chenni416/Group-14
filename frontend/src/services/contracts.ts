@@ -265,6 +265,8 @@ export interface CriteriaService {
 export interface AcceptanceService {
   check(taskId: string): Promise<AcceptanceCheck>;
   records(taskId: string): Promise<AcceptanceRecord[]>;
+  /** 勾選或取消勾選一條驗收條件（任何專案成員都可以；不改變任務狀態），回傳更新後的任務 */
+  setTick(taskId: string, index: number, checked: boolean): Promise<Task>;
 }
 
 /** G7：Sprint 回顧與改善行動 */

@@ -336,7 +336,8 @@ def test_acceptance_records_are_listed_newest_first(store: MemoryStore) -> None:
 
 
 def test_review_endpoints_are_gone(store: MemoryStore) -> None:
-    """狀態由 GitHub 決定：看板上沒有開始開發、送審、認領、核准、要求修改、補審查、勾選的 API"""
+    """狀態由 GitHub 決定：看板上沒有開始開發、送審、認領、核准、要求修改、補審查的 API
+    （驗收條件的勾選另外加回來了，但只是標記、不改變狀態，見 tests/test_acceptance_state.py）"""
     in_review(store)
     for method, url in [
         ("post", "/api/tasks/S-340/start"),
@@ -345,7 +346,6 @@ def test_review_endpoints_are_gone(store: MemoryStore) -> None:
         ("post", "/api/tasks/S-340/review/approve"),
         ("post", "/api/tasks/S-340/review/request-changes"),
         ("post", "/api/tasks/S-340/review/retroactive"),
-        ("put", "/api/tasks/S-340/acceptance/ticks/0"),
     ]:
         assert getattr(client, method)(url, headers=LEADER).status_code in (404, 405), url
     assert store.tasks["S-340"].state == "IN_REVIEW"

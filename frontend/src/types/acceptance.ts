@@ -15,10 +15,16 @@ export interface Delivery {
 }
 
 /**
- * 一條驗收條件目前的狀態：AI 最近一次的判斷（任何成員都可以請 AI 檢查，結果存在資料庫）。
- * 順序與 Task.acceptanceCriteria 相同；沒有的位置視為還沒檢查
+ * 一條驗收條件目前的狀態：成員的勾選＋AI 最近一次的判斷，兩者互不影響（都存在資料庫，所有人看到同一份）。
+ * 順序與 Task.acceptanceCriteria 相同；沒有的位置視為還沒勾、還沒檢查
  */
 export interface AcceptanceItemState {
+  /** 任何專案成員都可以勾，代表「我確認這條做到了」；只是標記，不改變任務狀態 */
+  checked: boolean;
+  /** 最後勾選的成員；沒勾時為 null */
+  byId: string | null;
+  /** 勾選的時間；沒勾時為 null */
+  at: string | null;
   /** AI 最近一次的判斷；還沒檢查過為 null */
   ai: AcVerdict | null;
   /** AI 給的一句理由 */
@@ -32,7 +38,7 @@ export interface AcceptanceItemState {
   aiPrev: AcVerdict | null;
 }
 
-export const EMPTY_ITEM: AcceptanceItemState = { ai: null, aiReason: '', aiAt: null, aiCommit: null, aiRef: null, aiPrev: null };
+export const EMPTY_ITEM: AcceptanceItemState = { checked: false, byId: null, at: null, ai: null, aiReason: '', aiAt: null, aiCommit: null, aiRef: null, aiPrev: null };
 
 export interface AcceptanceItem {
   ac: string;
