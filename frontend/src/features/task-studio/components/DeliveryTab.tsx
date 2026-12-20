@@ -258,11 +258,13 @@ export function DeliveryTab({ task, memberMap }: Props) {
     <div className="space-y-6">
       {/* 1. 概況：一排標籤看完 GitHub 進度與 AI 判斷 */}
       {board && <Overview task={task} items={items} commits={showGithub && commitData ? commitData.commits.length : null} />}
-      {/* 2. 驗收條件單獨一欄、整列寬度，AI 的判斷、理由、程式碼位置與檢查時間才有地方完整顯示 */}
-      <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
-      <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
-      {/* 3. GitHub 的兩個區塊上下排列：上面 Commits（branch 上的提交，列表太長時在卡片內捲動），下面 Pull Request */}
-      <div className="space-y-6">
+      {/* 2. 左右兩欄：左邊驗收條件與 AI 檢查，右邊 GitHub（Commits 在上、Pull Request 在下）；窄螢幕時上下排列 */}
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+      <div className="min-w-0">
+        <AcceptanceCriteria task={task} showDescription={false} review={review} edit={edit} />
+        <CriteriaChangeDialog task={task} target={editTarget} onClose={closeDialog} />
+      </div>
+      <div className="min-w-0 space-y-6">
         {showGithub && <GithubActivityCard task={task} memberMap={memberMap} className="max-h-[18rem]" />}
         {task.delivery ? (
           <DeliverySummary task={task} />
@@ -284,6 +286,7 @@ export function DeliveryTab({ task, memberMap }: Props) {
             />
           </Card>
         )}
+      </div>
       </div>
       {/* 4. 參考資料放最後，預設收合：AI 檢查細節、驗收條件的修改紀錄、驗收紀錄 */}
       {check && <CheckDetails check={check} />}
