@@ -111,6 +111,19 @@ def test_dependencies_tab_reads_dependencies_from_the_database(db: Session) -> N
     assert client.get("/api/sprints/99/dependencies", headers=team.lead).status_code == 404
 
 
+def test_dependencies_of_a_closed_sprint_are_still_returned(db: Session) -> None:
+    """已結束的 Sprint：Task 總覽的「依賴與平行」仍從資料庫讀到相依（下一輪開始後，看板只顯示新的 Sprint）"""
+    team, _ = decomposed_team()
+    post(team.lead, "/api/sprints/1/decompose")
+    sprint = db.scalars(select(SprintRow)).one()
+    sprint.status = "closed"
+    db.commit()
+
+    res = client.get("/api/sprints/1/dependencies", headers=team.lead)
+    assert res.status_code == 200, res.json()
+    assert [(d["taskId"], d["dependsOnId"]) for d in res.json()] == [("S-112", "S-111")]
+
+
 def test_decompose_again_keeps_tasks_edited_by_the_leader(db: Session) -> None:
     team, _ = decomposed_team()
     post(team.lead, "/api/sprints/1/decompose")

@@ -376,3 +376,18 @@ def test_chat_failure_leaves_no_half_conversation(client, store) -> None:
     assert res.status_code == 500
     assert res.json()["code"] == "INTERNAL_ERROR"
     assert [m.role for m in store.thread("S-212").chat] == ["assistant"]  # 只有問候，沒有孤立的使用者訊息
+
+
+def test_dependencies_still_listed_after_the_sprint_ends(client, store) -> None:
+    """Sprint 結束、下一輪開始後，Task 總覽仍要看得到舊 Sprint 的依賴與平行：結束不影響相依的讀取"""
+    prepare_and_decompose(client, planning_llm())
+    before = client.get("/api/sprints/3/dependencies").json()
+    assert before
+
+    store.sprints[3].status = "closed"
+    store.tasks["S-311"].state = "IN_PROGRESS"  # 結束時前置任務還沒完成
+
+    after = client.get("/api/sprints/3/dependencies").json()
+    got = {(d["taskId"], d["dependsOnId"]): d["risk"] for d in after}
+    assert set(got) == {(d["taskId"], d["dependsOnId"]) for d in before}
+    assert got[("S-312", "S-311")] == "mid"  # 回顧時看得出哪個任務還卡在前置任務
