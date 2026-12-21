@@ -1,6 +1,6 @@
 import { ClipboardList, GitPullRequest } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Avatar, Badge, Button, Callout, Card, EmptyState, Input, PageHeader, PageSkeleton, SegmentedControl, StatusBadge } from '@/components/ui';
 import { useCurrentUser, useDependencies, useMemberMap, useSprintContext, useSprints } from '@/hooks/queries';
 import { useTaskActions } from '@/hooks/useTaskActions';
@@ -138,6 +138,7 @@ function DeferredRow({ task, me, memberMap }: { task: Task; me: Member; memberMa
 export function BriefPage() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const [params] = useSearchParams();
   const sprintId = Number(id);
   const ctx = useSprintContext();
   const { data: me } = useCurrentUser();
@@ -147,7 +148,8 @@ export function BriefPage() {
   const sprint = sprints?.find((s) => s.id === sprintId);
   const tasks = useMemo(() => ctx.allTasks.filter((t) => t.sprintId === sprintId), [ctx.allTasks, sprintId]);
   // 任務／依賴與平行：Sprint 結束、下一個 Sprint 開始後，Active Board 會換成新的 Sprint，這裡仍看得到每個 Sprint 的相依圖
-  const [view, setView] = useState<'tasks' | 'deps'>('tasks');
+  // Sprint 列表的「依賴與平行」按鈕帶 ?view=deps，直接打開依賴圖
+  const [view, setView] = useState<'tasks' | 'deps'>(params.get('view') === 'deps' ? 'deps' : 'tasks');
   const { data: dependencies = [] } = useDependencies(sprint?.id);
   // 前置任務可能在上一個 Sprint：用全部任務找依賴圖的節點
   const taskMap = useMemo(() => new Map<string, Task>(ctx.allTasks.map((t) => [t.id, t])), [ctx.allTasks]);
