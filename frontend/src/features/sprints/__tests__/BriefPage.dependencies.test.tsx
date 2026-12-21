@@ -60,9 +60,9 @@ vi.mock('../components/SprintTimeInfo', () => ({ SprintTimeInfo: () => null }));
 
 const deps = vi.mocked(useDependencies);
 
-function renderBrief(sprintId: number) {
+function renderBrief(sprintId: number, search = '') {
   return render(
-    <MemoryRouter initialEntries={[`/sprints/${sprintId}/brief`]}>
+    <MemoryRouter initialEntries={[`/sprints/${sprintId}/brief${search}`]}>
       <Routes>
         <Route path="/sprints/:id/brief" element={<BriefPage />} />
       </Routes>
@@ -104,6 +104,12 @@ describe('Task 總覽：已結束的 Sprint 也看得到依賴與平行', () => 
     await userEvent.click(screen.getByRole('button', { name: 'AI 相依性分析說明' }));
     expect(screen.queryByText(/這個 Sprint 已結束/)).toBeNull();
     expect(screen.getByText(/前置任務完成後會自動更新/)).toBeInTheDocument();
+  });
+
+  it('從 Sprint 列表的「依賴與平行」按鈕進來（?view=deps）：直接顯示依賴圖', () => {
+    renderBrief(2, '?view=deps');
+    expect(screen.getByRole('img', { name: '任務依賴圖' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: '依賴與平行（1）' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('這個 Sprint 沒有任務時不顯示切換', () => {

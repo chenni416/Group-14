@@ -1,4 +1,4 @@
-import { CalendarClock, ClipboardList, History, Layers, ListChecks, Plus, Sparkles, SquareKanban, X } from 'lucide-react';
+import { CalendarClock, ClipboardList, History, Layers, ListChecks, Plus, Sparkles, SquareKanban, Workflow, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, Badge, Button, Card, CardHeader, PageHeader, PageSkeleton, ProgressBar } from '@/components/ui';
 import { useBacklog, useCurrentUser, useMemberMap, useMembers, useSprintContext, useSprints } from '@/hooks/queries';
@@ -155,10 +155,17 @@ export function SprintListPage() {
                         )
                       )}
                       {s.status === 'closed' && (
-                        <Button onClick={() => navigate(`/sprints/${s.id}/retro`)}>
-                          <History className="h-4 w-4" strokeWidth={1.75} />
-                          Sprint 回顧
-                        </Button>
+                        <>
+                          <Button onClick={() => navigate(`/sprints/${s.id}/retro`)}>
+                            <History className="h-4 w-4" strokeWidth={1.75} />
+                            Sprint 回顧
+                          </Button>
+                          {/* 已結束的 Sprint 不在 Active Board 上：直接開 Task 總覽的依賴與平行 */}
+                          <Button onClick={() => navigate(`/sprints/${s.id}/brief?view=deps`)}>
+                            <Workflow className="h-4 w-4" strokeWidth={1.75} />
+                            依賴與平行
+                          </Button>
+                        </>
                       )}
                       <Button onClick={() => navigate(`/sprints/${s.id}/brief`)}>
                         <ListChecks className="h-4 w-4" strokeWidth={1.75} />
