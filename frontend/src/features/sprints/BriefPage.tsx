@@ -1,13 +1,14 @@
 import { ClipboardList, GitPullRequest } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Avatar, Badge, Button, Callout, Card, EmptyState, Input, PageHeader, PageSkeleton, StatusBadge } from '@/components/ui';
-import { useCurrentUser, useMemberMap, useSprintContext, useSprints } from '@/hooks/queries';
+import { Avatar, Badge, Button, Callout, Card, EmptyState, Input, PageHeader, PageSkeleton, SegmentedControl, StatusBadge } from '@/components/ui';
+import { useCurrentUser, useDependencies, useMemberMap, useSprintContext, useSprints } from '@/hooks/queries';
 import { useTaskActions } from '@/hooks/useTaskActions';
 import { useTaskDrawer } from '@/hooks/useTaskDrawer';
 import { NEGOTIATE_TARGETS } from '@/lib/constants';
 import { mention, relativeTime } from '@/lib/format';
 import { isLead } from '@/lib/permissions';
+import { DependencyPanel } from '@/features/planning/components/DependencyPanel';
 import { PullRequestDetail } from '@/features/task-studio/components/PullRequestDetail';
 import type { Member, Task } from '@/types';
 import { SprintGoalCard } from './components/SprintGoalCard';
@@ -145,6 +146,11 @@ export function BriefPage() {
 
   const sprint = sprints?.find((s) => s.id === sprintId);
   const tasks = useMemo(() => ctx.allTasks.filter((t) => t.sprintId === sprintId), [ctx.allTasks, sprintId]);
+  // 任務／依賴與平行：Sprint 結束、下一個 Sprint 開始後，Active Board 會換成新的 Sprint，這裡仍看得到每個 Sprint 的相依圖
+  const [view, setView] = useState<'tasks' | 'deps'>('tasks');
+  const { data: dependencies = [] } = useDependencies(sprint?.id);
+  // 前置任務可能在上一個 Sprint：用全部任務找依賴圖的節點
+  const taskMap = useMemo(() => new Map<string, Task>(ctx.allTasks.map((t) => [t.id, t])), [ctx.allTasks]);
 
   if (!me || !sprints || ctx.isLoading) return <PageSkeleton />;
   if (!sprint)
@@ -169,6 +175,20 @@ export function BriefPage() {
       <PageHeader
         eyebrow={`${sprint.name} · ${sprint.start} – ${sprint.end}`}
         title="Task 總覽"
+        titleAside={
+          visible.length > 0 && (
+            <SegmentedControl<'tasks' | 'deps'>
+              size="sm"
+              aria-label="檢視"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'tasks', label: '任務' },
+                { value: 'deps', label: `依賴與平行（${dependencies.length}）` },
+              ]}
+            />
+          )
+        }
         actions={
           <>
             <Button size="sm" onClick={() => navigate('/board')}>
@@ -197,6 +217,16 @@ export function BriefPage() {
             description={sprint.status === 'planning' ? 'Leader 在 Sprint 規劃核准並發送指派邀請後，任務會顯示在這裡。' : '這個 Sprint 沒有任務。'}
           />
         </Card>
+      ) : view === 'deps' ? (
+        // 已結束的 Sprint 唯讀回顧；進行中或規劃中的 Sprint 和 Active Board 一樣唯讀查看
+        <DependencyPanel
+          tasks={visible}
+          dependencies={dependencies}
+          taskMap={taskMap}
+          memberMap={memberMap}
+          isLead={lead}
+          context={sprint.status === 'closed' ? 'history' : 'board'}
+        />
       ) : (
         <div className="space-y-4">
           {visible.map((t) => (

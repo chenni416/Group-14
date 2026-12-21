@@ -172,7 +172,7 @@ export function BoardPage() {
           taskMap={taskMap}
           memberMap={members}
           isLead={isLead(me)}
-          context="board"
+          context={ended ? 'history' : 'board'}
         />
       ) : (
         <BoardSwimlanes

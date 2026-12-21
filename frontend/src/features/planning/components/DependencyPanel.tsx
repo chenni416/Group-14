@@ -22,8 +22,8 @@ interface Props {
   taskMap: Map<string, Task>;
   memberMap: Map<string, Member>;
   isLead: boolean;
-  /** planning：Sprint 規劃（Leader 可以延後任務）；board：Active Board（所有人唯讀查看） */
-  context?: 'planning' | 'board';
+  /** planning：Sprint 規劃（Leader 可以延後任務）；board：Active Board（所有人唯讀查看）；history：已結束的 Sprint（唯讀回顧） */
+  context?: 'planning' | 'board' | 'history';
 }
 
 // 節點：任務編號＋負責人頭像一行、標題最多兩行（太長才截斷，滑鼠移上去看完整標題）
@@ -241,9 +241,11 @@ export function DependencyPanel({ tasks, dependencies, taskMap, memberMap, isLea
           <p className="mb-1 font-semibold text-violet-700">AI 相依性分析</p>
           {!dependencies.length
             ? '沒有發現相依性，所有任務都可以平行開始。'
-            : context === 'board'
-              ? '依任務之間與上一個 Sprint 的相依性分組：可平行的任務可以同時進行；需等待的要等前置任務完成；前置任務已延後的，請和 Leader 討論怎麼處理。前置任務完成後會自動更新。'
-              : '依任務之間與上一個 Sprint 的相依性分組：可平行的任務優先安排；需等待的排在後面；前置任務已延後的建議一併延後。延後或調整會通知負責人，由他同意或提出異議。'}
+            : context === 'history'
+              ? '這個 Sprint 已結束，依目前的任務狀態顯示相依：仍在「需等待」或「建議延後」的任務，代表前置任務在 Sprint 結束時還沒完成，可以在回顧時討論原因。'
+              : context === 'board'
+                ? '依任務之間與上一個 Sprint 的相依性分組：可平行的任務可以同時進行；需等待的要等前置任務完成；前置任務已延後的，請和 Leader 討論怎麼處理。前置任務完成後會自動更新。'
+                : '依任務之間與上一個 Sprint 的相依性分組：可平行的任務優先安排；需等待的排在後面；前置任務已延後的建議一併延後。延後或調整會通知負責人，由他同意或提出異議。'}
         </InfoTip>
       </div>
       <Graph dependencies={dependencies} taskMap={taskMap} memberMap={memberMap} />
