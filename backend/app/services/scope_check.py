@@ -1,6 +1,7 @@
 """任務的 branch 有新 commit 時，AI 檢查有沒有做了現有驗收條件沒涵蓋的事，有的話自動新增驗收條件。
 
-- 觸發：GitHub 同步（「同步 GitHub」按鈕與 webhook 共用 github_sync.sync_project）發現某個**已經對應到任務**的 branch
+- 觸發：GitHub 同步（webhook 與補救用的 POST /github/sync 共用 github_sync.sync_project）發現
+  某個**已經對應到任務**的 branch
   有新的 commit 或 PR 的 head 變了（`SyncResult.new_commit_tasks`），接著在背景請 AI 檢查。
   和 services/auto_check.py（重新判定既有條件）、services/branch_check.py（沒有對應任務的新 branch）是同一套背景作法；
   這裡先執行，auto_check 之後照它自己的規則判定

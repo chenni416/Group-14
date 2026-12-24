@@ -5,7 +5,7 @@
    - 會影響任務的事件（HANDLED_EVENTS）記為 received，等待處理；其他事件（例如設定 webhook 時的 ping）記為 ignored
 2. process：回應 GitHub 之後在背景執行（GitHub 等超過 10 秒就當作失敗）
    - 以事件的 installation 與 repo 找出已連結的專案；找不到 → ignored
-   - 每個專案執行一次完整同步（github_sync.sync_project，和「同步 GitHub」按鈕同一套規則）。
+   - 每個專案執行一次完整同步（github_sync.sync_project，和補救用的 POST /github/sync 同一套規則）。
      同步可以重複執行、結果不變，所以不必依事件種類分別處理；專案的鎖讓同一專案的事件依序進行
    - 全部成功 → processed；任何一個專案失敗 → failed，原因寫在 error（該專案的變更不寫入）
    - 同步發現 PR 有新 commit 的任務，接著重新判定驗收條件（auto_check，S112；事件狀態先寫好，不等 AI）
@@ -89,7 +89,8 @@ def sync_now(project_id: uuid.UUID) -> None:
     """新增任務（填了 branch）之後立刻同步一次，不用等下一次 push 或 PR 事件。
 
     成員填的是「已經存在、已經有 commit 或 PR」的 branch 時，GitHub 不會再送事件，沒有這一步任務會一直停在 To Do。
-    和 webhook、「同步 GitHub」按鈕走同一套（同步後續一樣會請 AI 檢查新 branch）。背景工作：專案沒有連結 GitHub、
+    和 webhook、補救用的 POST /github/sync 走同一套（同步後續一樣會請 AI 檢查新 branch）。
+    背景工作：專案沒有連結 GitHub、
     GitHub 或資料庫暫時有問題都只記錄，不影響已經成功的新增
     """
     session = get_sessionmaker()
