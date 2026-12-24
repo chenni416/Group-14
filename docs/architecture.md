@@ -10,7 +10,7 @@
    ├─ 請求範圍的資料層 ─── 任務、規劃、派工、審查（MemoryStore：請求開始從資料庫載入、成功後寫回；示範成員用全域記憶體）
    ├─ Supabase Auth ───── GitHub 登入，後端只驗證 JWT
    ├─ Anthropic API ───── LLM（Claude，預設 claude-sonnet-5-5，結構化輸出）
-   └─ GitHub App ──────── 安裝與 repo 連結（PR 同步與 webhook 尚未實作）
+   └─ GitHub App ──────── 安裝與 repo 連結、PR／commit 同步（webhook 自動同步，手動同步保留作補救）
 ```
 
 ## 已決定的技術選擇
@@ -43,16 +43,16 @@
 
 ## 尚未實作的設計
 
-這些原本規劃的元件目前**沒有程式碼**（空殼已移除，避免誤導）。要實作時照下面的設計：
+這些是原本規劃的元件。標示「**已完成**」的已經實作，留在這裡是為了保留設計的原因與注意事項；其餘（檔案儲存、背景工作、RAG）目前**沒有程式碼**（空殼已移除，避免誤導）。要實作時照下面的設計：
 
 | 項目 | 設計 | 備註 |
 |---|---|---|
 | 檔案儲存 | Supabase Storage，bucket 名稱 `documents`（設定 `STORAGE_BUCKET`、`SUPABASE_SERVICE_ROLE_KEY` 已預留）；介面保持與 S3 類似（upload／download／delete），之後換服務只改實作 | 目前 `documents` 只存 metadata，`storage_path` 是預定位置，刪除資料列時要另外刪檔案 |
 | 背景工作 | 文件解析、AI 拆解、驗收檢查等耗時工作放進佇列，前端查詢進度；Redis + RQ 或 arq | 目前 AI 呼叫在請求內同步等待（路由用同步函式，由 thread pool 執行），前端逾時放寬為 120 秒 |
 | RAG／脈絡組裝 | 目前文件全文直接帶入 prompt（`DocSnippet`，見 `app/ai/context.py`）；要加入檢索時，只需要換掉取得片段的方式 | 資料庫映像檔已內建 pgvector |
-| GitHub PR／commit 同步、webhook | 手動同步已完成（`services/github_sync.py`）：任務狀態完全由 GitHub 決定（commit → 進行中、PR → In Review、GitHub 要求修改 → 退回進行中、合併到預設 branch → 完成；看板沒有手動改狀態的按鈕），規格見 [github.md](github.md) 第 9 節。名稱對不上任務的新 branch 由 AI 檢查（`services/branch_check.py`，只改作者自己的任務，見 9.6），判斷不出屬於哪個任務的可以補成任務、新增任務前也能請 AI 檢查重複（`services/branch_task.py`、`services/task_overlap.py`，見 9.7） | webhook 尚未開始（需要部署後的公開網址） |
-| 即時通知 | 目前前端每 60 秒輪詢 | |
-| 最新動態（Dashboard） | 後端還沒有動態紀錄，真實模式的畫面顯示「動態紀錄尚未提供」；需要先定義動態的來源（任務完成、審查、PR…） | |
+| GitHub PR／commit 同步、webhook | **已完成**（webhook 與手動同步共用 `services/github_sync.py`，webhook 見 [github.md](github.md) 第 9 節）：任務狀態完全由 GitHub 決定（commit → 進行中、PR → In Review、GitHub 要求修改 → 退回進行中、合併到預設 branch → 完成；看板沒有手動改狀態的按鈕），規格見 [github.md](github.md) 第 9 節。名稱對不上任務的新 branch 由 AI 檢查（`services/branch_check.py`，只改作者自己的任務，見 9.6），判斷不出屬於哪個任務的可以補成任務、新增任務前也能請 AI 檢查重複（`services/branch_task.py`、`services/task_overlap.py`，見 9.7） | webhook 需要部署後的公開網址，本機開發收不到，只有線上版本會自動同步 |
+| 即時通知 | **已完成**：`GET /api/realtime` 以 SSE 推送，後端每 2 秒查一次資料庫摘要、有變動才推送（見 DECISIONS.md Decision 020） | Caddy 對該路徑不可壓縮，否則事件會被累積 |
+| 最新動態（Dashboard） | **已完成**：`GET /api/activity`（`services/activity.py`），不另存動態表，從任務完成、PR、認領審查、審查結果四個來源即時整理 | |
 
 ## 開發順序建議
 

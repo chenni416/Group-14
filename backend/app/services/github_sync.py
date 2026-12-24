@@ -1,6 +1,7 @@
 """同步 GitHub 的 branch、commit、PR，並依結果推進任務狀態（規格見 docs/github.md 第 1 節、3.6、3.7）。
 
-目前由「同步 GitHub」按鈕手動觸發（POST /github/sync）；之後接 webhook 時，事件處理同樣呼叫這裡的函式。
+平常由 webhook 觸發（services/github_webhook.py 呼叫 `sync_project`）；畫面上沒有同步按鈕，
+POST /github/sync 保留在 API，作為漏掉事件時的補救，兩者執行同一套同步。
 所有寫入都以 GitHub 的資料為準、可以重複執行：同一份資料同步兩次，結果不變。
 
 流程：

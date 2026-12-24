@@ -1,6 +1,7 @@
 """偵測到新 commit 後，在背景重新判定驗收條件（S112）。
 
-- 觸發：GitHub 同步發現某任務 PR 的 head commit 變了。同步來自「同步 GitHub」按鈕，或 webhook 收到事件後的背景同步
+- 觸發：GitHub 同步發現某任務 PR 的 head commit 變了。
+  同步平常來自 webhook 收到事件後的背景同步，也可能來自補救用的 POST /github/sync
   （app/services/github_webhook.py），所以有 webhook 時，push 之後就會自動重新判定
 - 只處理：進行中或審查中、而且**已經有任一成員按過「請 AI 幫我看」**的任務
   （結果存在資料庫，所有人共用；避免默默替沒人要的任務花錢）
